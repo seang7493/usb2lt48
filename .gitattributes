@@ -1,0 +1,17 @@
+* text=auto
+
+# Windows-centric sources: keep CRLF in the working tree
+*.c    text eol=crlf
+*.h    text eol=crlf
+*.a51  text eol=crlf
+*.A51  text eol=crlf
+*.i51  text eol=crlf
+*.mcu  text eol=crlf
+*.def  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Specs in binary formats
+*.pdf  binary
+*.docx binary
+*.odt  binary

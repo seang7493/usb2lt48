@@ -1,0 +1,29 @@
+# Third-party sources (haftmann#software USB2LPT etc.) - local only
+third_party/*
+!third_party/README.md
+
+# Proprietary LabTool-48 software and drivers - never commit
+LT48WDR*
+*.sys
+
+# Build output
+*.exe
+*.dll
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.hex
+*.bix
+*.lst
+build/
+out/
+
+# Editors / OS
+.vs/
+*.suo
+*.user
+Thumbs.db
+.DS_Store
