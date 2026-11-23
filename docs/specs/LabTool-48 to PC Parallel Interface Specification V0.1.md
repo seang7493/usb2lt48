@@ -176,9 +176,9 @@ When **nCommand** is logic '0', data written to the LT48 is interpreted by a com
 
 The **nCommand** pin is ignored when the command decoder is interpreting opcode parameters or returning opcode data. The opcode could presumably use this as a ninth data bit, but no built-in opcodes work this way. The possibility exists to program soft-opcodes that could behave differently, so it is not known if the **nCommand** signal is _never_ used by the command interpreter code.
 
-## 8. Command Refernce
+## 8. Command Reference
 
-**WARNING** It would seem to be possible to simultaniously connect multiple supply voltages to some pins with a dangerous sequence of operations, resulting in a short circuit between suply rails. There are no internal checks to prevent this and it is not clear if **hardware damage** is possible. Only ever set ONE VCC, VHH or GND for a given pin.
+**WARNING** It would seem to be possible to simultaniously connect multiple supply voltages to some pins with a dangerous sequence of operations, resulting in a short circuit between supply rails. There are no internal checks to prevent this and it is not clear if **hardware damage** is possible. Only ever set ONE VCC, VHH or GND for a given pin.
 
 Symbols used for parameter bytes in the command definitions below.
 
