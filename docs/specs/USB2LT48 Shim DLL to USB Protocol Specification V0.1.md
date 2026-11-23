@@ -97,8 +97,17 @@ Use config manager API (Cfgmgr32.h) ...
     );
 
 
-Normal parallel ports are similarly named so the user space application needs to open each port in turn and probe for a USB2LPT protocol response. 
-**FIXME** This may couse instability. other devices may implement IOCTLs differently. How to identify FX2 specifically? (usb2lpt.dll(prop.cpp) uses the first byte of IIC (==0xC2) to identify CY7C68013A) **FIXME** how to identify the kernel-mode driver without having to talk to the remote device?
+**USB2LT48 method (adopted; implemented in `tools/usb2lpt_probe`).** Opening every `\\.\LPTn` in turn and probing it is not acceptable: it sends USB2LPT-private IOCTLs to ports served by other drivers. LPT names are also unreliable: the driver creates its `\DosDevices\LPTn` link from its own instance count, independently of the name the Ports class installer shows. (On the development PC, Device Manager shows "h#s USB to LPT converter (LPT3)", but the device opens as `\\.\LPT1`.) Instead, the adapter is found with the Configuration Manager API (cfgmgr32.h), without talking to any device until the right one is identified:
+
+1. **CM_Get_Device_Interface_List** with the driver's interface class GUID (Vlpt_GUID = GUID_DEVINTERFACE_PARALLEL) and CM_GET_DEVICE_INTERFACE_LIST_PRESENT. This also lists real parallel ports.
+2. For each interface: **DEVPKEY_Device_InstanceId** (CM_Get_Device_Interface_Property), **CM_Locate_DevNode**, then **DEVPKEY_Device_Service** (CM_Get_DevNode_Property). Keep only devices whose service is **"usb2lpt"** (the AddService name in usb2lpt.inf). This identifies the kernel-mode driver without opening anything.
+3. Check the first hardware ID (**DEVPKEY_Device_HardwareIds**): it must be USB\VID_16C0&PID_06B3&**REV_4620** or **REV_4621**. USB2LPT.SYS also serves adapters built on other chips (PIDs 06B4, 06B5, 06B6, and PID 06B3 with REV_0513 for the AVR version). These are rejected with a message saying the adapter is not the FX2 (CY7C68013A) version.
+4. Open the **device interface path** with CreateFile, not an LPT name.
+5. Read the XRAM from 0x0000 (IOCTL_VLPT_XramRead) and check the firmware fingerprint: LJMP (0x02) at 0x0000, firmware date 2011-09-22 (bytes 0x36 0x3F at 0x0006) and the RESUME interrupt routine at 0x0033 (0xC2 0xDC 0x32). This is needed because the older EZ-USB AN2131 firmware (USB2LPT.A51) shares VID, PID and REV with the FX2 version. A mismatch gives a message saying the adapter does not run the firmware USB2LT48 is built for.
+
+Each step has its own error message, so a user with the wrong adapter is told so instead of the software "just not working". Confirmed on the development adapter: REV_4621, fingerprint matches.
+
+The firmware date can be read and displayed as follows (from [3]):
 
     // Read the 8051 XRAM or ATmega flash address 6 where you get the firmware date as FAT date.
     // If this fails, this is not a USB2LPT.
@@ -134,20 +143,31 @@ The shim must confirm that the extension is loaded before sending any opcode >= 
 
 The usb2lpt.sys driver implements the IOCTLs listed in the table below, but only one is of significance here. IOCTL_VLPT_OutIn is the primary method of sending and receiving protocol packets to and from the FX2. The kernel driver (usb2lpt.sys) takes the DeviceIoControl(), lpOutBuffer, if provided, and sends it to the FX2 over USB pipe 0 to USB endpoint 2. if DeviceIoControl is provided with lpInBuffer, the driver reads any returned packet on USB pipe 1 from USB endpoint 6 into that buffer. If the outgoing buffer is greater than the maximum USB packet size, the DeviceIoControl() call returns with an error (STATUS_INVALID_PARAMETER). If the incoming buffer is smaller than the next incomming packet, bytes are dropped??. It is best to always provide a buffer that can contain the maximum packet size. If the DeviceIoControl() lpBytesReturned parameter is given, the driver sets the USBD_SHORT_TRANSFER_OK flag in the USB request packet, but otherwise does nothing differently.
 
-DevicecIoControl() seems to support OVERLAPPED io, but this needs to be tested. To use this, the FILE_FLAG_OVERLAPPED flag will need to be passed to CreateFile() when the device is being opened. Also, OVERLAPPED structures will need to be passed to the DeviceIoControl() call and waited on appropriately.
+**OVERLAPPED io is supported (tested 2026-11-23, `usb2lpt_probe --overlapped`).** Open the device with FILE_FLAG_OVERLAPPED and pass an OVERLAPPED structure to each DeviceIoControl() call. IOCTL_VLPT_OutIn returns ERROR_IO_PENDING and completes later. Several requests can be in flight at once, and replies pair with requests in submission order (8 in flight, 296 requests, no mismatch), provided every request that asks for a reply gets exactly one reply packet. Keeping requests in flight hides most of the USB round trip:
+
+```plaintext
+| Requests in flight | 1-byte status read, time per request
+|-------------------:|:-------------------------------------
+|                  1 | 117 us
+|                  2 |  56 us
+|                  4 |  38 us
+|                  8 |  28 us
+```
+
+The driver has **no cancel routine**: CancelIoEx() cannot cancel a pending request. A request whose reply never comes (for example an opcode >= 0x21 sent to the stock firmware, which discards it silently) can only be finished with **IOCTL_VLPT_AbortPipe** on the IN pipe. **Warning:** the driver uses the pipe number passed to IOCTL_VLPT_AbortPipe as an array index without a range check. Only 0 (OUT) or 1 (IN) may ever be passed; any other value can crash Windows. (Recovery with AbortPipe is implemented as `usb2lpt_probe --overlapped-abort` but not yet tested.)
 
 | IOCTL name                | literal    | IOCTL Symbolic Value
 |:--------------------------|-----------:|:--------------------
 | IOCTL_VLPT_UserCfg        | 0x00222008 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(    2 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>used by usb2lpt.dll ( configuration GUI ) to configure the driver. See Usb2lpt.h: TUserCfg<br>
 | IOCTL_VLPT_AccessCnt      | 0x0022200C | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(    3 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>Returns statistics for use in device driver development. See Usb2lpt.h: TAccessCnt<br>
 | IOCTL_VLPT_OutIn          | 0x00222010 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(    4 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>The **USB2LPT API** handler. User space method to send and receive commands to the FX2<br>
-| IOCTL_VLPT_AbortPipe      | 0x00222054 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(   15 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>Flush out any pending requests on the pipe<br>
-| IOCTL_VLPT_GetLastError   | 0x0022208C | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(   23 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>Return LastFailedUrbStatus. Saved from UrbHeader.Status<br>
+| IOCTL_VLPT_AbortPipe      | 0x0022203C | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(   15 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>Flush out any pending requests on the pipe<br>
+| IOCTL_VLPT_GetLastError   | 0x0022205C | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+(   23 ),METHOD_BUFFERED,   FILE_ANY_ACCESS)<br>Return LastFailedUrbStatus. Saved from UrbHeader.Status<br>
 | IOCTL_VLPT_AnchorDownload | 0x00222281 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA0 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>Expose Cypress-defined "Firmware Load" (0xA0) vendor request for endpoint zero of the FX2<br>
-| IOCTL_VLPT_RamRead        | 0x0022228A | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA1 ),METHOD_OUT_DIRECT, FILE_ANY_ACCESS)<br>(Not implemented on the USB2LPT published firmware)<br>
-| IOCTL_VLPT_RamWrite       | 0x00222289 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA1 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>(Not implemented on the USB2LPT published firmware)<br>
-| IOCTL_VLPT_EepromRead     | 0x00222002 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA2 ),METHOD_OUT_DIRECT, FILE_ANY_ACCESS)<br>Read or write the I2C EEPROM. Careful! this chip holds the firmware.<br>
-| IOCTL_VLPT_EepromWrite    | 0x00222001 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA2 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>Read or write the I2C EEPROM. Careful! this chip holds the firmware.<br>
+| IOCTL_VLPT_RamRead        | 0x00222286 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA1 ),METHOD_OUT_DIRECT, FILE_ANY_ACCESS)<br>(Not implemented on the USB2LPT published firmware)<br>
+| IOCTL_VLPT_RamWrite       | 0x00222285 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA1 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>(Not implemented on the USB2LPT published firmware)<br>
+| IOCTL_VLPT_EepromRead     | 0x0022228A | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA2 ),METHOD_OUT_DIRECT, FILE_ANY_ACCESS)<br>Read or write the I2C EEPROM. Careful! this chip holds the firmware.<br>
+| IOCTL_VLPT_EepromWrite    | 0x00222289 | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA2 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>Read or write the I2C EEPROM. Careful! this chip holds the firmware.<br>
 | IOCTL_VLPT_XramRead       | 0x0022228E | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA3 ),METHOD_OUT_DIRECT, FILE_ANY_ACCESS)<br>Read or write the XRAM memory of the FX2<br>
 | IOCTL_VLPT_XramWrite      | 0x0022228D | CTL_CODE(FILE_DEVICE_UNKNOWN,0x0800+( 0xA3 ),METHOD_IN_DIRECT,  FILE_ANY_ACCESS)<br>Read or write the XRAM memory of the FX2<br>
 

@@ -96,3 +96,15 @@ Derived:
   timer, not instruction counting, for timing in the extension.
 - OUT-only packets are paced by firmware processing time (EP2 is NAKed
   while both buffers are busy), not by USB.
+
+## OVERLAPPED I/O (2026-11-23, `usb2lpt_probe --overlapped`)
+
+- OutIn with OVERLAPPED returns ERROR_IO_PENDING and completes later: works.
+- 8 requests in flight, 37 rounds (296 requests): every reply paired with its
+  request (length and contents checked).
+- Time per 1-byte status read by requests in flight: 1 → 117 µs, 2 → 56 µs,
+  4 → 38 µs, 8 → 28 µs. Pipelining packets is worth ~4×.
+- From the source: no cancel routine (CancelIoEx can't cancel); a request
+  whose reply never comes needs IOCTL_VLPT_AbortPipe(1). The pipe index is not
+  range-checked by the driver: pass only 0 or 1. Abort recovery not yet tested
+  (`--overlapped-abort`).

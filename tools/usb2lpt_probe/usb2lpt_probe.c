@@ -36,6 +36,13 @@
  * EZ-USB AN2131 firmware, which shares the hardware ID).
  *     -n N          iterations per timing test, default 300
  *     --no-timing   skip the timing tests
+ *     --overlapped  test OVERLAPPED I/O: asynchronous completion, several
+ *                   requests in flight (reply pairing), throughput by depth
+ *     --overlapped-abort
+ *                   as --overlapped, plus a request whose reply never comes,
+ *                   recovered with IOCTL_VLPT_AbortPipe. If that recovery
+ *                   fails, the program may hang on exit until the adapter
+ *                   is unplugged.
  *     --out OP VAL  send one OUT microcode command first (OP 00h-0Eh, hex),
  *                   e.g. "--out 00 55" writes 55h to the data port
  *
@@ -337,6 +344,200 @@ static void timing(HANDLE h, int n)
     printf("\n");
 }
 
+/* ---- 5. OVERLAPPED I/O tests (--overlapped, --overlapped-abort) ---------- */
+/* What the driver source (Usb2lpt.c) leads us to expect:
+ *  - IOCTL_VLPT_OutIn calls IoMarkIrpPending() and returns STATUS_PENDING,
+ *    completing the IRP from the URB completion routine. So OVERLAPPED calls
+ *    should return ERROR_IO_PENDING and complete later.
+ *  - The mutex is only held while the URBs are submitted, so several calls
+ *    can be in flight at once. OUT and IN URBs queue per endpoint, so replies
+ *    should pair with requests in order, as long as every request that asks
+ *    for a reply gets exactly one reply packet.
+ *  - There is no cancel routine: CancelIoEx() should have no effect. The only
+ *    way to finish a request whose reply never comes is IOCTL_VLPT_AbortPipe
+ *    on the IN pipe (index 1). The driver does NOT range-check the pipe index,
+ *    so only 0 or 1 may ever be passed. */
+
+#define IOCTL_VLPT_AbortPipe VLPT_CTL(15, METHOD_BUFFERED)
+#define OVL_DEPTH 8
+
+typedef struct {
+    OVERLAPPED ov;
+    BYTE out[MAX_PKT];
+    BYTE in[MAX_PKT];
+    DWORD olen, ilen;
+} OvlReq;
+
+/* Starts one OutIn. Returns 1 if pending or already complete, 0 on error. */
+static int ovl_start(HANDLE h, OvlReq *r)
+{
+    DWORD n = 0;
+    ResetEvent(r->ov.hEvent);
+    r->ov.Internal = r->ov.InternalHigh = 0;
+    r->ov.Offset = r->ov.OffsetHigh = 0;
+    if (DeviceIoControl(h, IOCTL_VLPT_OutIn, r->out, r->olen, r->ilen ? r->in : NULL, r->ilen,
+                        &n, &r->ov))
+        return 1;                              /* completed synchronously */
+    return GetLastError() == ERROR_IO_PENDING;
+}
+
+/* Waits for completion. Returns bytes received, or -1 on error. */
+static long ovl_finish(HANDLE h, OvlReq *r)
+{
+    DWORD n = 0;
+    if (!GetOverlappedResult(h, &r->ov, &n, TRUE)) return -1;
+    return (long)n;
+}
+
+static void overlapped_tests(const WCHAR *path, int abort_test, int n)
+{
+    /* stable, read-only registers: control, ECR, three direction regs, feature */
+    static const BYTE regs[6] = { OP_IN_CTRL, OP_IN_ECR, OP_IN_DIR0, OP_IN_DIR1, OP_IN_DIR2, OP_IN_FEATURE };
+    BYTE snap[6];
+    OvlReq req[OVL_DEPTH];
+    HANDLE h;
+    int k, j, round, depth;
+    long got;
+    DWORD dummy;
+
+    printf("[5] OVERLAPPED I/O\n");
+    h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        printf("    CreateFile with FILE_FLAG_OVERLAPPED failed: Win32 error %lu\n\n",
+               (unsigned long)GetLastError());
+        return;
+    }
+    memset(req, 0, sizeof req);
+    for (k = 0; k < OVL_DEPTH; k++) {
+        req[k].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+        if (!req[k].ov.hEvent) { printf("    CreateEvent failed\n\n"); goto done; }
+    }
+
+    /* A: one request, is it really asynchronous? Also takes the snapshot. */
+    memcpy(req[0].out, regs, 6);
+    req[0].olen = req[0].ilen = 6;
+    if (!ovl_start(h, &req[0])) {
+        report_error(h, "A: DeviceIoControl (OVERLAPPED)");
+        goto done;
+    }
+    printf("    A  single request: %s\n",
+           HasOverlappedIoCompleted(&req[0].ov) ? "completed at once" : "returned ERROR_IO_PENDING (asynchronous)");
+    got = ovl_finish(h, &req[0]);
+    if (got != 6) {
+        printf("       FAILED: GetOverlappedResult gave %ld bytes, expected 6\n\n", got);
+        goto done;
+    }
+    memcpy(snap, req[0].in, 6);
+    printf("       completed, 6 bytes: %02X %02X %02X %02X %02X %02X  OK\n",
+           snap[0], snap[1], snap[2], snap[3], snap[4], snap[5]);
+
+    /* B: OVL_DEPTH requests in flight at once. Request k reads k+1 registers
+       starting at a different register, so a reply paired with the wrong
+       request shows up as a wrong length or wrong contents. */
+    {
+        int bad = 0, rounds = n / OVL_DEPTH;
+        if (rounds < 10) rounds = 10;
+        for (round = 0; round < rounds && bad < 5; round++) {
+            for (k = 0; k < OVL_DEPTH; k++) {
+                req[k].olen = req[k].ilen = (DWORD)(k + 1);
+                for (j = 0; j <= k; j++) req[k].out[j] = regs[(k + j) % 6];
+                if (!ovl_start(h, &req[k])) {
+                    report_error(h, "B: DeviceIoControl");
+                    bad++;
+                    req[k].ilen = 0xFFFF;       /* mark: not started */
+                }
+            }
+            for (k = 0; k < OVL_DEPTH; k++) {
+                if (req[k].ilen == 0xFFFF) continue;
+                got = ovl_finish(h, &req[k]);
+                if (got != (long)(k + 1)) {
+                    if (bad++ < 5) printf("       round %d request %d: %ld bytes, expected %d\n", round, k, got, k + 1);
+                    continue;
+                }
+                for (j = 0; j <= k; j++)
+                    if (req[k].in[j] != snap[(k + j) % 6]) {
+                        if (bad++ < 5) printf("       round %d request %d byte %d: %02X, expected %02X\n",
+                                              round, k, j, req[k].in[j], snap[(k + j) % 6]);
+                        break;
+                    }
+            }
+        }
+        printf("    B  %d requests in flight, %d rounds: %s\n", OVL_DEPTH, round,
+               bad ? "MISMATCHES - replies do not pair reliably" : "all replies paired correctly");
+    }
+
+    /* C: throughput, 1-byte status reads, keeping `depth` requests in flight */
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    printf("    C  throughput, %d status reads each:\n", n);
+    for (depth = 1; depth <= OVL_DEPTH; depth *= 2) {
+        int issued = 0, done_n = 0, errors = 0;
+        double t0, t1;
+        for (k = 0; k < depth; k++) { req[k].out[0] = OP_IN_STATUS; req[k].olen = req[k].ilen = 1; }
+        t0 = now_us();
+        for (k = 0; k < depth && issued < n; k++, issued++)
+            if (!ovl_start(h, &req[k])) errors++;
+        while (done_n < issued) {
+            k = done_n % depth;                 /* complete in submission order */
+            if (ovl_finish(h, &req[k]) != 1) errors++;
+            done_n++;
+            if (issued < n) { if (!ovl_start(h, &req[k])) errors++; issued++; }
+        }
+        t1 = now_us();
+        printf("       depth %d: %7.1f us per request%s\n", depth, (t1 - t0) / n,
+               errors ? "  (ERRORS)" : "");
+        if (errors) break;
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+
+    /* D (opt-in): a request whose reply never comes, and recovery from it */
+    if (abort_test) {
+        DWORD pipe = 1;                         /* IN pipe. Never pass anything but 0 or 1! */
+        BYTE wait0[2] = { OP_WAIT, 0 };
+        memcpy(req[0].out, wait0, 2);
+        req[0].olen = 2;
+        req[0].ilen = 1;                        /* asks for a reply that will never be sent */
+        printf("    D  request without reply (as the stock firmware does for opcodes >= 21h)\n");
+        if (!ovl_start(h, &req[0])) { report_error(h, "D: DeviceIoControl"); goto done; }
+        Sleep(200);
+        printf("       after 200 ms: %s\n", HasOverlappedIoCompleted(&req[0].ov) ? "completed (unexpected)" : "still pending (expected)");
+        if (!HasOverlappedIoCompleted(&req[0].ov)) {
+            CancelIoEx(h, &req[0].ov);
+            Sleep(200);
+            printf("       CancelIoEx: %s\n", HasOverlappedIoCompleted(&req[0].ov)
+                   ? "request cancelled" : "no effect (driver has no cancel routine)");
+        }
+        if (!HasOverlappedIoCompleted(&req[0].ov)) {
+            if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, NULL, 0, &dummy, NULL)
+                && GetLastError() != ERROR_IO_PENDING)
+                report_error(h, "IOCTL_VLPT_AbortPipe");
+            if (WaitForSingleObject(req[0].ov.hEvent, 2000) == WAIT_OBJECT_0) {
+                got = ovl_finish(h, &req[0]);
+                printf("       AbortPipe(IN): request finished, %s (Win32 error %lu)\n",
+                       got < 0 ? "with an error as expected" : "with data (unexpected)",
+                       (unsigned long)(got < 0 ? GetLastError() : 0));
+            } else {
+                printf("       AbortPipe(IN): request STILL pending. Closing the handle may hang\n"
+                       "       until the adapter is unplugged.\n");
+            }
+        }
+        /* is the pipe still usable? */
+        req[1].out[0] = OP_IN_FEATURE;
+        req[1].olen = req[1].ilen = 1;
+        if (ovl_start(h, &req[1]) && WaitForSingleObject(req[1].ov.hEvent, 2000) == WAIT_OBJECT_0
+            && ovl_finish(h, &req[1]) == 1)
+            printf("       afterwards: normal request works (feature = %02Xh)\n", req[1].in[0]);
+        else
+            printf("       afterwards: normal request FAILED or timed out\n");
+    }
+    printf("\n");
+
+done:
+    for (k = 0; k < OVL_DEPTH; k++)
+        if (req[k].ov.hEvent) CloseHandle(req[k].ov.hEvent);
+    CloseHandle(h);
+}
+
 /* ---- 0. discovery via the Configuration Manager -------------------------- */
 typedef struct {
     WCHAR path[512];                 /* device interface path, for CreateFileW */
@@ -450,7 +651,7 @@ int main(int argc, char **argv)
 {
     Adapter ad[8];
     int found, index = -1, list_only = 0;
-    int n = 300, do_timing = 1, have_out = 0, i;
+    int n = 300, do_timing = 1, have_out = 0, do_ovl = 0, ovl_abort = 0, i;
     unsigned out_op = 0, out_val = 0;
     HANDLE h;
 
@@ -464,12 +665,16 @@ int main(int argc, char **argv)
             out_op  = (unsigned)strtoul(argv[++i], NULL, 16);
             out_val = (unsigned)strtoul(argv[++i], NULL, 16);
             have_out = 1;
+        } else if (!strcmp(argv[i], "--overlapped")) {
+            do_ovl = 1;
+        } else if (!strcmp(argv[i], "--overlapped-abort")) {
+            do_ovl = ovl_abort = 1;
         } else if (!strcmp(argv[i], "--list")) {
             list_only = 1;
         } else if (!strcmp(argv[i], "--index") && i + 1 < argc) {
             index = atoi(argv[++i]);
         } else {
-            fprintf(stderr, "usage: %s [--list] [--index K] [-n N] [--no-timing] [--out OP VAL]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--list] [--index K] [-n N] [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]\n", argv[0]);
             return 2;
         }
     }
@@ -544,5 +749,6 @@ int main(int argc, char **argv)
     if (do_timing) timing(h, n);
 
     CloseHandle(h);
+    if (do_ovl) overlapped_tests(ad[index].path, ovl_abort, n);
     return 0;
 }
