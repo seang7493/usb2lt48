@@ -14,7 +14,12 @@ Read from `USB2LPT2.A51` (firmware, 2011-09-22) and `Usb2lpt.c` / `Usb2lpt.h`
 | `IOCTL_VLPT_XramWrite` | 0x0022228D | `WORD` address | data (vendor request A3h, OUT) |
 | `IOCTL_VLPT_EepromRead/Write` | 0x0022228A / 0x00222289 | `WORD` address (+ `WORD` wIndex) | data (A2h) |
 
-- Device: `\\.\LPTn` (symlink `\DosDevices\LPTn` → `\Device\ParallelN-1`).
+- Device: the driver links `\DosDevices\LPTn` → `\Device\ParallelN-1` from its own
+  instance count, which need not match the LPT name Windows displays (dev PC:
+  shown as LPT3, opens as LPT1). Don't open by LPT name: find the adapter via
+  the Configuration Manager (interface class `GUID_DEVINTERFACE_PARALLEL`,
+  service `usb2lpt`, hardware ID `USB\VID_16C0&PID_06B3&REV_4620/4621`), open
+  the interface path, then check the firmware fingerprint. See shim spec §2.
 - `OutIn` passes the bytes through untouched, so extension opcodes reach the
   firmware. It flushes the driver's write cache first.
 - Port trapping (debug registers / `READ_PORT_UCHAR` hook) is x86-only and

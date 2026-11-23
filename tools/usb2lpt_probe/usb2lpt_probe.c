@@ -4,6 +4,10 @@
  * Talks to USB2LPT.SYS (haftmann#software) through its user-mode IOCTLs and
  * checks what the rest of the USB2LT48 design depends on:
  *
+ *   0. Find the adapter with the Configuration Manager: enumerate parallel
+ *      port device interfaces and keep only those whose device node is
+ *      served by the "usb2lpt" driver. No other port is ever opened, so no
+ *      IOCTL is ever sent to a real parallel port or another driver.
  *   1. The device is really USB2LPT.SYS            (IOCTL_VLPT_UserCfg, read only)
  *   2. XRAM can be read over EP0                   (IOCTL_VLPT_XramRead, vendor req A3h)
  *      -> firmware date, main entry, user hook stubs at 002Fh/0031h/0036h
@@ -17,12 +21,19 @@
  * because the firmware burns it into the boot EEPROM on every change.
  *
  * Build (32- or 64-bit, either works):
- *   MSVC : cl /W4 /O2 usb2lpt_probe.c
- *   MinGW: gcc -O2 -Wall -o usb2lpt_probe.exe usb2lpt_probe.c
+ *   MSVC : cl /W4 /O2 usb2lpt_probe.c          (cfgmgr32.lib via #pragma)
+ *   MinGW: gcc -O2 -Wall -o usb2lpt_probe.exe usb2lpt_probe.c -lcfgmgr32
  *
  * Usage:
- *   usb2lpt_probe [LPTn] [-n N] [--no-timing] [--out OP VAL]
- *     LPTn          device to open, default LPT1
+ *   usb2lpt_probe [--list] [--index K] [-n N] [--no-timing] [--out OP VAL]
+ *     --list        list the USB2LPT adapters found, then exit
+ *     --index K     use the K-th adapter listed (default: first supported one)
+ *
+ * Only the FX2 (CY7C68013A) USB2LPT is supported. Adapters are filtered in
+ * three steps, each with its own error message: driver service "usb2lpt",
+ * hardware ID VID 16C0 / PID 06B3 / REV 4620 or 4621 (excludes the AVR
+ * versions), then the firmware fingerprint in XRAM (excludes the older
+ * EZ-USB AN2131 firmware, which shares the hardware ID).
  *     -n N          iterations per timing test, default 300
  *     --no-timing   skip the timing tests
  *     --out OP VAL  send one OUT microcode command first (OP 00h-0Eh, hex),
@@ -41,11 +52,25 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winioctl.h>
+#include <cfgmgr32.h>
+#include <initguid.h>      /* before devpkey.h: instantiate the DEVPKEYs and our GUID */
+#include <devpkey.h>
+#include <wchar.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _MSC_VER
+#pragma comment(lib, "cfgmgr32.lib")
+#endif
+
 /* ---- from Usb2lpt.h ------------------------------------------------------ */
+/* Device interface class registered by USB2LPT.SYS (IoRegisterDeviceInterface).
+   It is the standard GUID_DEVINTERFACE_PARALLEL, so real parallel ports show
+   up in the same list; they are filtered out by driver service name below. */
+DEFINE_GUID(GUID_USB2LPT_INTERFACE,
+            0x97F76EF0L, 0xF883, 0x11D0, 0xAF, 0x1F, 0x00, 0x00, 0xF8, 0x00, 0x84, 0x5C);
+#define USB2LPT_SERVICE   L"usb2lpt"              /* AddService name in usb2lpt.inf */
 #define VLPT_CTL(f, m) CTL_CODE(FILE_DEVICE_UNKNOWN, 0x0800 + (f), (m), FILE_ANY_ACCESS)
 #define IOCTL_VLPT_UserCfg      VLPT_CTL(2,    METHOD_BUFFERED)
 #define IOCTL_VLPT_OutIn        VLPT_CTL(4,    METHOD_BUFFERED)   /* in = bulk OUT, out = bulk IN */
@@ -132,7 +157,9 @@ static int check_driver(HANDLE h)
 }
 
 /* ---- 2. XRAM: firmware fingerprint and user hooks ------------------------ */
-static void check_xram(HANDLE h)
+/* Returns 1 if this is the USB2LPT2.A51 FX2 firmware the extension is built
+   for (date 2011-09-22), whether or not the hooks are already patched. */
+static int check_xram(HANDLE h)
 {
     BYTE m[64];
     DWORD got = 0;
@@ -142,7 +169,7 @@ static void check_xram(HANDLE h)
     if (!xram_read(h, 0x0000, m, sizeof m, &got) || got != sizeof m) {
         report_error(h, "IOCTL_VLPT_XramRead");
         printf("    -> Runtime code upload would NOT be possible this way.\n\n");
-        return;
+        return 0;
     }
     for (i = 0; i < 64; i++)
         printf("%s%02X", (i % 16) ? " " : (i ? "\n    " : "    "), m[i]);
@@ -173,10 +200,15 @@ static void check_xram(HANDLE h)
                isr ? "matches source" : "DIFFERENT from source");
         printf("    0036h usr36 (main loop):     %02X  %s\n", m[0x36],
                s36 ? "stock RET stub" : "patched/unexpected");
-        if (s2f && s31 && isr && s36)
+        int date_ok = (m[6] == 0x36 && m[7] == 0x3F);   /* 2011-09-22 */
+        int fx2_ok = (m[0] == 0x02 && date_ok && isr);
+        if (fx2_ok && s2f && s31 && s36)
             printf("    -> Firmware matches USB2LPT2.A51; the extension hooks are free.\n");
+        else if (fx2_ok)
+            printf("    -> Firmware is USB2LPT2.A51, but hooks are already patched (extension loaded?).\n");
+        printf("\n");
+        return fx2_ok;
     }
-    printf("\n");
 }
 
 /* ---- 3. registers -------------------------------------------------------- */
@@ -305,10 +337,119 @@ static void timing(HANDLE h, int n)
     printf("\n");
 }
 
+/* ---- 0. discovery via the Configuration Manager -------------------------- */
+typedef struct {
+    WCHAR path[512];                 /* device interface path, for CreateFileW */
+    WCHAR instance[MAX_DEVICE_ID_LEN];
+    WCHAR name[128];                 /* friendly name, e.g. "USB2LPT (LPT1)" */
+    unsigned vid, pid, rev;          /* from the hardware IDs, 0 if not found */
+    int supported;                   /* 1 = FX2 hardware ID; firmware checked after opening */
+    const char *what;                /* human-readable verdict */
+} Adapter;
+
+static unsigned hex_after(const WCHAR *s, const WCHAR *key)
+{
+    const WCHAR *p = wcsstr(s, key);
+    return p ? (unsigned)wcstoul(p + wcslen(key), NULL, 16) : 0;
+}
+
+/* USB2LPT.SYS serves several adapters built on different chips (see
+   usb2lpt.inf). Only the FX2 (CY7C68013A) version can run our extension. */
+static void classify(Adapter *x)
+{
+    x->supported = 0;
+    if (x->vid != 0x16C0)
+        x->what = "unknown USB vendor ID: not a supported USB2LPT";
+    else if (x->pid == 0x06B3 && (x->rev == 0x4620 || x->rev == 0x4621)) {
+        x->supported = 1;
+        x->what = "EZ-USB family (FX2 expected; firmware is checked after opening)";
+    } else if (x->pid == 0x06B3)
+        x->what = "USB2LPT on a different chip (low-speed AVR version): NOT supported";
+    else if (x->pid == 0x06B4 || x->pid == 0x06B5 || x->pid == 0x06B6)
+        x->what = "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported";
+    else
+        x->what = "unknown USB2LPT variant: NOT supported";
+}
+
+/* Fills up to max adapters, returns how many USB2LPT.SYS devices were found,
+   or -1 if the Configuration Manager call failed. */
+static int find_adapters(Adapter *a, int max)
+{
+    ULONG len = 0;
+    WCHAR *list = NULL, *p;
+    CONFIGRET cr;
+    int found = 0;
+
+    do {
+        cr = CM_Get_Device_Interface_List_SizeW(&len, (LPGUID)&GUID_USB2LPT_INTERFACE, NULL,
+                                                CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+        if (cr != CR_SUCCESS) return -1;
+        free(list);
+        list = (WCHAR *)malloc(len * sizeof(WCHAR));
+        if (!list) return -1;
+        cr = CM_Get_Device_Interface_ListW((LPGUID)&GUID_USB2LPT_INTERFACE, NULL, list, len,
+                                           CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+    } while (cr == CR_BUFFER_SMALL);   /* list changed between the two calls */
+    if (cr != CR_SUCCESS) { free(list); return -1; }
+
+    for (p = list; *p; p += wcslen(p) + 1) {
+        WCHAR inst[MAX_DEVICE_ID_LEN], svc[64];
+        DEVPROPTYPE type;
+        ULONG size;
+        DEVINST dn;
+
+        size = sizeof inst;
+        if (CM_Get_Device_Interface_PropertyW(p, &DEVPKEY_Device_InstanceId, &type,
+                                              (PBYTE)inst, &size, 0) != CR_SUCCESS)
+            continue;
+        if (CM_Locate_DevNodeW(&dn, inst, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+            continue;
+        size = sizeof svc;
+        if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_Service, &type,
+                                     (PBYTE)svc, &size, 0) != CR_SUCCESS)
+            continue;
+        if (_wcsicmp(svc, USB2LPT_SERVICE) != 0)
+            continue;                  /* a real parallel port or another driver: leave it alone */
+
+        if (found < max) {
+            Adapter *x = &a[found];
+            wcsncpy(x->path, p, 511);      x->path[511] = 0;
+            wcsncpy(x->instance, inst, MAX_DEVICE_ID_LEN - 1);
+            x->instance[MAX_DEVICE_ID_LEN - 1] = 0;
+            WCHAR hwids[1024];
+            size = sizeof x->name;
+            if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_FriendlyName, &type,
+                                         (PBYTE)x->name, &size, 0) != CR_SUCCESS)
+                x->name[0] = 0;
+            /* first hardware ID is the most specific: USB\VID_xxxx&PID_xxxx&REV_xxxx[&MI_xx] */
+            size = sizeof hwids;
+            memset(hwids, 0, sizeof hwids);
+            if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_HardwareIds, &type,
+                                         (PBYTE)hwids, &size, 0) != CR_SUCCESS)
+                hwids[0] = 0;
+            x->vid = hex_after(hwids, L"VID_");
+            x->pid = hex_after(hwids, L"PID_");
+            x->rev = hex_after(hwids, L"REV_");
+            classify(x);
+        }
+        found++;
+    }
+    free(list);
+    return found;
+}
+
+static void print_adapter(int k, const Adapter *x)
+{
+    printf("  [%d] %ls\n      %ls\n      VID %04X  PID %04X  REV %04X: %s\n", k,
+           x->name[0] ? x->name : L"(no friendly name)", x->instance,
+           x->vid, x->pid, x->rev, x->what);
+}
+
 /* ---- main ---------------------------------------------------------------- */
 int main(int argc, char **argv)
 {
-    char dev[32] = "\\\\.\\LPT1";
+    Adapter ad[8];
+    int found, index = -1, list_only = 0;
     int n = 300, do_timing = 1, have_out = 0, i;
     unsigned out_op = 0, out_val = 0;
     HANDLE h;
@@ -323,11 +464,12 @@ int main(int argc, char **argv)
             out_op  = (unsigned)strtoul(argv[++i], NULL, 16);
             out_val = (unsigned)strtoul(argv[++i], NULL, 16);
             have_out = 1;
-        } else if (!_strnicmp(argv[i], "LPT", 3)) {
-            _snprintf(dev, sizeof dev - 1, "\\\\.\\%s", argv[i]);
-            dev[sizeof dev - 1] = 0;
+        } else if (!strcmp(argv[i], "--list")) {
+            list_only = 1;
+        } else if (!strcmp(argv[i], "--index") && i + 1 < argc) {
+            index = atoi(argv[++i]);
         } else {
-            fprintf(stderr, "usage: %s [LPTn] [-n N] [--no-timing] [--out OP VAL]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--list] [--index K] [-n N] [--no-timing] [--out OP VAL]\n", argv[0]);
             return 2;
         }
     }
@@ -337,15 +479,58 @@ int main(int argc, char **argv)
     }
 
     QueryPerformanceFrequency(&g_freq);
-    printf("USB2LPT probe - opening %s\n\n", dev);
-    h = CreateFileA(dev, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    printf("USB2LPT probe\n\n[0] Adapters served by USB2LPT.SYS\n");
+    found = find_adapters(ad, 8);
+    if (found < 0) {
+        fprintf(stderr, "  Configuration Manager query failed\n");
+        return 1;
+    }
+    if (found == 0) {
+        fprintf(stderr, "  none found (is the adapter plugged in and the USB2LPT driver installed?)\n");
+        return 1;
+    }
+    if (found > 8) found = 8;
+    for (i = 0; i < found; i++) print_adapter(i, &ad[i]);
+    printf("\n");
+    if (list_only) return 0;
+    if (index < 0) {                       /* default: first supported adapter */
+        for (i = 0; i < found && !ad[i].supported; i++)
+            ;
+        if (i == found) {
+            fprintf(stderr,
+                "No supported adapter found.\n"
+                "USB2LT48 needs the USB2LPT built on the Cypress FX2 (CY7C68013A), e.g. USB2LPT 1.7\n"
+                "(VID 16C0, PID 06B3). The adapter(s) listed above use a different chip and\n"
+                "cannot run the USB2LT48 firmware extension.\n");
+            return 1;
+        }
+        index = i;
+    }
+    if (index >= found) {
+        fprintf(stderr, "--index %d: only %d adapter(s) found\n", index, found);
+        return 2;
+    }
+    if (!ad[index].supported) {
+        fprintf(stderr, "Adapter [%d] is not supported: %s\n", index, ad[index].what);
+        return 1;
+    }
+
+    printf("Opening adapter [%d]\n\n", index);
+    h = CreateFileW(ad[index].path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        fprintf(stderr, "CreateFile(%s) failed: Win32 error %lu\n", dev, (unsigned long)GetLastError());
+        fprintf(stderr, "CreateFile failed: Win32 error %lu\n", (unsigned long)GetLastError());
         return 1;
     }
 
     if (!check_driver(h)) { CloseHandle(h); return 1; }
-    check_xram(h);
+    if (!check_xram(h)) {
+        fprintf(stderr,
+            "This adapter does not run the USB2LPT2 FX2 firmware of 2011-09-22 that USB2LT48\n"
+            "is built for (an older EZ-USB version, a clone with different firmware, or a\n"
+            "newer release). The USB2LT48 firmware extension cannot be used with it.\n");
+        CloseHandle(h);
+        return 1;
+    }
 
     if (have_out) {
         BYTE cmd[2];

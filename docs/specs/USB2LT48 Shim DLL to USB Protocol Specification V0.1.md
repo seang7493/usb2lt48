@@ -310,7 +310,7 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 
 1. Port D (PD0..PD7) all inputs. This removes the stock firmware's simulated ground pins on PD0..PD2 and leaves PD1 (Driver Board power) off.
 2. All signals towards the LT48 set to their idle level: Data 1-8 (port B) = 0xFF, nStrobe, nReset, BackMux and nCommand high.
-3. Take ownership of the control lines (see [4], footnote 3, still an open question). If port A drives them: first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time.
+3. Take ownership of the control lines from port A (see [4], footnote 3): first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time.
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1).
 5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM; both were found set on the development adapter). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
