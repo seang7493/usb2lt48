@@ -37,7 +37,8 @@
  *     -n N          iterations per timing test, default 300
  *     --no-timing   skip the timing tests
  *     --overlapped  test OVERLAPPED I/O: asynchronous completion, several
- *                   requests in flight (reply pairing), throughput by depth
+ *                   requests in flight (reply pairing), throughput by depth,
+ *                   and decoupled OUT-only writes with a pool of IN-only reads
  *     --overlapped-abort
  *                   as --overlapped, plus a request whose reply never comes,
  *                   recovered with IOCTL_VLPT_AbortPipe. If that recovery
@@ -356,7 +357,10 @@ static void timing(HANDLE h, int n)
  *  - There is no cancel routine: CancelIoEx() should have no effect. The only
  *    way to finish a request whose reply never comes is IOCTL_VLPT_AbortPipe
  *    on the IN pipe (index 1). The driver does NOT range-check the pipe index,
- *    so only 0 or 1 may ever be passed. */
+ *    so only 0 or 1 may ever be passed. It also wrongly checks the OUTPUT
+ *    buffer length (>= 4) for this IOCTL, so a dummy output buffer is needed.
+ *  - Until the stuck request is aborted, the next reply that arrives goes to
+ *    it (the oldest pending IN), so all later replies are one request late. */
 
 #define IOCTL_VLPT_AbortPipe VLPT_CTL(15, METHOD_BUFFERED)
 #define OVL_DEPTH 8
@@ -467,32 +471,153 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                bad ? "MISMATCHES - replies do not pair reliably" : "all replies paired correctly");
     }
 
-    /* C: throughput, 1-byte status reads, keeping `depth` requests in flight */
+    /* C: throughput by number of requests in flight, for a small packet
+       (1 status read) and a large one (60 status reads, ~360 us of FX2 work) */
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    printf("    C  throughput, %d status reads each:\n", n);
-    for (depth = 1; depth <= OVL_DEPTH; depth *= 2) {
-        int issued = 0, done_n = 0, errors = 0;
-        double t0, t1;
-        for (k = 0; k < depth; k++) { req[k].out[0] = OP_IN_STATUS; req[k].olen = req[k].ilen = 1; }
-        t0 = now_us();
-        for (k = 0; k < depth && issued < n; k++, issued++)
-            if (!ovl_start(h, &req[k])) errors++;
-        while (done_n < issued) {
-            k = done_n % depth;                 /* complete in submission order */
-            if (ovl_finish(h, &req[k]) != 1) errors++;
-            done_n++;
-            if (issued < n) { if (!ovl_start(h, &req[k])) errors++; issued++; }
+    {
+        static const int sizes[2] = { 1, 60 };
+        int si;
+        for (si = 0; si < 2; si++) {
+            int cmds = sizes[si];
+            printf("    C%d throughput, %d packets of %d status read%s each:\n",
+                   si + 1, n, cmds, cmds > 1 ? "s" : "");
+            for (depth = 1; depth <= OVL_DEPTH; depth *= 2) {
+                int issued = 0, done_n = 0, errors = 0;
+                double t0, t1;
+                for (k = 0; k < depth; k++) {
+                    memset(req[k].out, OP_IN_STATUS, (size_t)cmds);
+                    req[k].olen = req[k].ilen = (DWORD)cmds;
+                }
+                t0 = now_us();
+                for (k = 0; k < depth && issued < n; k++, issued++)
+                    if (!ovl_start(h, &req[k])) errors++;
+                while (done_n < issued) {
+                    k = done_n % depth;         /* complete in submission order */
+                    if (ovl_finish(h, &req[k]) != (long)cmds) errors++;
+                    done_n++;
+                    if (issued < n) { if (!ovl_start(h, &req[k])) errors++; issued++; }
+                }
+                t1 = now_us();
+                printf("       depth %d: %7.1f us per packet, %5.2f us per command%s\n", depth,
+                       (t1 - t0) / n, (t1 - t0) / n / cmds, errors ? "  (ERRORS)" : "");
+                if (errors) break;
+            }
         }
-        t1 = now_us();
-        printf("       depth %d: %7.1f us per request%s\n", depth, (t1 - t0) / n,
-               errors ? "  (ERRORS)" : "");
-        if (errors) break;
     }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+
+    /* E: requests and replies decoupled. Writes are OUT-only calls; replies are
+       collected by a pool of IN-only reads, each one max-size (512-byte) buffer
+       posted in advance. With USBD_SHORT_TRANSFER_OK (always set by the driver
+       on this path) a read must complete on the first short packet, or when a
+       full 512-byte packet fills it, without waiting for more data. */
+    {
+        static const int sizes[] = { 1, 60, 7, 512, 33, 2, 64, 511, 3, 256 };
+        enum { NSIZES = sizeof sizes / sizeof sizes[0], POOL = 4, ROUNDS = 20 };
+        typedef struct { OVERLAPPED ov; BYTE buf[512]; } Big;
+        Big rd[POOL], wr;
+        BYTE feat = snap[5];                    /* feature register, read in test A */
+        int posted = 0, next_rd = 0, w, bad = 0, hung = 0, total = 0;
+        DWORD pipe = 1, unused = 0;
+
+        memset(rd, 0, sizeof rd);
+        memset(&wr, 0, sizeof wr);
+        wr.ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+        for (k = 0; k < POOL; k++) rd[k].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+        printf("    E  decoupled: OUT-only writes, pool of %d IN-only 512-byte reads\n", POOL);
+        /* post the read pool */
+        for (k = 0; k < POOL; k++) {
+            ResetEvent(rd[k].ov.hEvent);
+            if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, NULL, 0, rd[k].buf, 512, &dummy, &rd[k].ov)
+                && GetLastError() != ERROR_IO_PENDING) {
+                report_error(h, "E: posting IN-only read");
+                bad++;
+                break;
+            }
+            posted++;
+        }
+        for (round = 0; round < ROUNDS && !bad && !hung; round++) {
+            for (w = 0; w < NSIZES && !bad && !hung; w++) {
+                int sz = sizes[w];
+                DWORD n2 = 0;
+                Big *r = &rd[next_rd];
+
+                /* OUT-only write: sz feature-register reads -> sz reply bytes */
+                memset(wr.buf, OP_IN_FEATURE, (size_t)sz);
+                ResetEvent(wr.ov.hEvent);
+                if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, wr.buf, (DWORD)sz, NULL, 0, &dummy, &wr.ov)
+                    && GetLastError() != ERROR_IO_PENDING) {
+                    report_error(h, "E: OUT-only write");
+                    bad++;
+                    break;
+                }
+                if (!GetOverlappedResult(h, &wr.ov, &n2, TRUE)) {
+                    report_error(h, "E: OUT-only write completion");
+                    bad++;
+                    break;
+                }
+                /* the oldest posted read must now complete with exactly sz bytes */
+                if (WaitForSingleObject(r->ov.hEvent, 2000) != WAIT_OBJECT_0) {
+                    printf("       round %d, reply of %d bytes: read did NOT complete within 2 s\n", round, sz);
+                    hung = 1;
+                    break;
+                }
+                if (!GetOverlappedResult(h, &r->ov, &n2, FALSE)) {
+                    printf("       round %d, reply of %d bytes: read failed, Win32 error %lu\n",
+                           round, sz, (unsigned long)GetLastError());
+                    bad++;
+                    break;
+                }
+                if ((int)n2 != sz) {
+                    printf("       round %d: read returned %lu bytes, expected %d\n", round, (unsigned long)n2, sz);
+                    bad++;
+                } else {
+                    for (j = 0; j < sz; j++)
+                        if (r->buf[j] != feat) {
+                            printf("       round %d, %d-byte reply: byte %d is %02X, expected %02X\n",
+                                   round, sz, j, r->buf[j], feat);
+                            bad++;
+                            break;
+                        }
+                }
+                total++;
+                /* re-post this read at the back of the queue */
+                ResetEvent(r->ov.hEvent);
+                memset(&r->ov.Internal, 0, sizeof r->ov.Internal);
+                if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, NULL, 0, r->buf, 512, &dummy, &r->ov)
+                    && GetLastError() != ERROR_IO_PENDING) {
+                    report_error(h, "E: re-posting read");
+                    posted--;
+                    bad++;
+                }
+                next_rd = (next_rd + 1) % POOL;
+            }
+        }
+        if (!bad && !hung)
+            printf("       %d replies of 1..512 bytes, each completed alone with the exact length: OK\n", total);
+        else
+            printf("       after %d good replies: %s\n", total, hung ? "a read waited for more data" : "errors");
+
+        /* shutdown path: the reads still posted are collected with AbortPipe(IN) */
+        if (posted > 0) {
+            int finished = 0;
+            if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, NULL)
+                && GetLastError() != ERROR_IO_PENDING)
+                report_error(h, "E: IOCTL_VLPT_AbortPipe");
+            for (k = 0; k < POOL; k++)
+                if (WaitForSingleObject(rd[k].ov.hEvent, 2000) == WAIT_OBJECT_0) finished++;
+            printf("       shutdown: AbortPipe(IN) finished %d of %d posted reads%s\n", finished, POOL,
+                   finished == POOL ? "" : " - closing may hang until the adapter is unplugged");
+        }
+        CloseHandle(wr.ov.hEvent);
+        for (k = 0; k < POOL; k++) CloseHandle(rd[k].ov.hEvent);
+    }
 
     /* D (opt-in): a request whose reply never comes, and recovery from it */
     if (abort_test) {
         DWORD pipe = 1;                         /* IN pipe. Never pass anything but 0 or 1! */
+        DWORD unused = 0;                       /* driver bug: needs an output buffer >= 4 bytes */
         BYTE wait0[2] = { OP_WAIT, 0 };
         memcpy(req[0].out, wait0, 2);
         req[0].olen = 2;
@@ -508,7 +633,11 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                    ? "request cancelled" : "no effect (driver has no cancel routine)");
         }
         if (!HasOverlappedIoCompleted(&req[0].ov)) {
-            if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, NULL, 0, &dummy, NULL)
+            /* Usb2lpt.c checks OutputBufferLength >= 4 although it reads the pipe
+               number from the input buffer (and Usb2lpt.h says the output buffer is
+               unused). So the pipe number goes in, and a 4-byte dummy output buffer
+               must be supplied as well, or the call fails with error 87. */
+            if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, NULL)
                 && GetLastError() != ERROR_IO_PENDING)
                 report_error(h, "IOCTL_VLPT_AbortPipe");
             if (WaitForSingleObject(req[0].ov.hEvent, 2000) == WAIT_OBJECT_0) {

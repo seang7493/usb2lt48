@@ -77,9 +77,9 @@ The **"Allocated function"** column has the signal label from [1].
 |   3  |  52  | PD7  |  11  |  N | Busy
 |   8  |   1  | RDY0 | (11) |  - | [GPIF - unused (Busy)]
 |   9  |   2  | RDY1 | (10) |  - | [GPIF - unused (BackData 4)]
-|  36  |  29  | CTL0 | ( 1) |  - | [GPIF - unused (nStrobe), See footnote (3) ]
-|  37  |  30  | CTL1 | (14) |  - | [GPIF - unused (nReset), See footnote (3) ]
-|  38  |  31  | CTL2 | (17) |  - | [GPIF - unused (nSelectIn), See footnote (3) ]
+|  36  |  29  | CTL0 | ( 1) |  - | [GPIF - not used in USB2LT48_MODE (nStrobe), See footnote (3) ]
+|  37  |  30  | CTL1 | (14) |  - | [GPIF - not used in USB2LT48_MODE (nReset), See footnote (3) ]
+|  38  |  31  | CTL2 | (17) |  - | [GPIF - not used in USB2LT48_MODE (nSelectIn), See footnote (3) ]
 |  20  |  13  |IFCLK | (16) |  - | [GPIF - unused (nCommand)]
 |   5  |  54  |CLKOUT| (16) |  - | [GPIF - unused (nCommand)]
 |  22  |  15  | SCL  |   -  |  - | [SCL I2C EEPROM clock]
@@ -93,7 +93,7 @@ The **"Allocated function"** column has the signal label from [1].
 
 (2) The LED colours stated above are as specified on the USB2LPT schematic [2]. All USB2LPT boards on the market today are clones of the original and actual LED colours seem random. 
 
-(3) **FIXME** The stock USB2LPT firmware uses the GPIF peripheral registers to drive some of the control outputs. It's not clear what the rationale is here. Maybe because these CTL lines have a "TRUE" pullup mode. Maybe because the USB2LPC author wanted to use the GPIF in future - but never did. GPIF is of no benefit to us. The process to read a byte from the LT48 is too complicated for the GPIF state machine and GPIF level throughput is not required. Try to implement the USB2LT48 in the way least disruptive to the factory firmare but compatibility is not worth a high price in efficiency. Leave this as an **open question**.
+(3) **DECIDED:** in USB2LT48_MODE, nStrobe, nReset and nSelectIn (BackMux) are driven from **PA0, PA1 and PA3**, not from the GPIF CTL0..2 outputs used by the stock USB2LPT firmware. The stock firmware probably uses CTLx for their true open-drain mode and per-pin output enables, but the Driver Board already provides open-collector outputs, so neither is of any benefit to us. Port A is faster: each pin is a single bit-addressable SFR operation, where the CTL lines need a MOVX to the GPIF idle-control register. The GPIF state machine is of no use either: reading a byte from the LT48 is too complicated for it, and GPIF-level throughput is not required. CTLx and PAx are wired to the same DB25 pins, so they must never drive at the same time: the ChangeOperatingMode command (Shim DLL to USB Protocol Specification, section 4.4.1) disables CTL0..2 before enabling PA0/1/3 as outputs, and puts everything back the way the factory firmware expects when leaving USB2LT48_MODE.
 
 Pin allocations have been made such that **PA** has the same bit layout as the traditional PC printer card CONTROL register, but there are no logic inversions from the register to the pin. **PD** has the same bit layout as the traditional PC printer card STATUS register, but there are no logic inversions from the pin to the register bit.
 
@@ -120,6 +120,8 @@ Power-up sequence:
 3. Make PD1 a logic high output.
 4. Wait at least 2ms for the supply to settle.
 5. Optionally verify the buffers work: pulse nStrobe low. PD2 should follow it low while the strobe is applied, since the divider is on the LT48 side of the buffer. (This produces a real strobe at the LT48, so it should only be done when a strobe is acceptable, e.g. with a NOP opcode on the data bus in Command Mode.)
+
+**FIXME** measure settling times on a CRO and apply a safety margin.
 
 Power-down: set all signals to the Driver Board high, then drive PD1 low. The capacitors discharge through the FX2 pin. Allow the same 2ms before running the detection checks again. While unpowered, the LVC07A outputs are high-impedance, so the LT48 sees all its inputs pulled high by its own pull-up resistors, which is its idle state.
 

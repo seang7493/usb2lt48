@@ -146,15 +146,27 @@ The usb2lpt.sys driver implements the IOCTLs listed in the table below, but only
 **OVERLAPPED io is supported (tested 2026-11-23, `usb2lpt_probe --overlapped`).** Open the device with FILE_FLAG_OVERLAPPED and pass an OVERLAPPED structure to each DeviceIoControl() call. IOCTL_VLPT_OutIn returns ERROR_IO_PENDING and completes later. Several requests can be in flight at once, and replies pair with requests in submission order (8 in flight, 296 requests, no mismatch), provided every request that asks for a reply gets exactly one reply packet. Keeping requests in flight hides most of the USB round trip:
 
 ```plaintext
-| Requests in flight | 1-byte status read, time per request
-|-------------------:|:-------------------------------------
-|                  1 | 117 us
-|                  2 |  56 us
-|                  4 |  38 us
-|                  8 |  28 us
+| Requests in flight | Packet of 1 status read | Packet of 60 status reads
+|-------------------:|:------------------------|:--------------------------
+|                  1 | 111..117 us per packet  | 479 us per packet
+|                  2 |  56..57 us              | 351 us
+|                  4 |  36..38 us              | 351 us
+|                  8 |  28..31 us              | 351 us
 ```
 
-The driver has **no cancel routine**: CancelIoEx() cannot cancel a pending request. A request whose reply never comes (for example an opcode >= 0x21 sent to the stock firmware, which discards it silently) can only be finished with **IOCTL_VLPT_AbortPipe** on the IN pipe. **Warning:** the driver uses the pipe number passed to IOCTL_VLPT_AbortPipe as an array index without a range check. Only 0 (OUT) or 1 (IN) may ever be passed; any other value can crash Windows. (Recovery with AbortPipe is implemented as `usb2lpt_probe --overlapped-abort` but not yet tested.)
+Small packets gain from a deep queue because the host's turnaround (~100 us) dominates. Large packets are limited by the FX2 from a depth of 2: one packet is processed while the next waits in the FX2's second endpoint buffer. Fitting both series gives a fixed cost of **~26 us per packet** on the FX2 plus **~5.4 us per stock opcode**. Conclusion for the shim: pack as much as possible into each packet, and keep 2 to 4 packets in flight.
+
+The driver has **no cancel routine**: CancelIoEx() cannot cancel a pending request. A request whose reply never comes (for example an opcode >= 0x21 sent to the stock firmware, which discards it silently) can only be finished with **IOCTL_VLPT_AbortPipe** on the IN pipe. **Warning:** the driver uses the pipe number passed to IOCTL_VLPT_AbortPipe as an array index without a range check. Only 0 (OUT) or 1 (IN) may ever be passed; any other value can crash Windows. **Second driver bug:** for this IOCTL the driver checks the *output* buffer length (it must be >= 4 bytes) although it reads the pipe number from the *input* buffer and never uses the output buffer. Without a 4-byte dummy output buffer the call fails with error 87 (invalid parameter).
+
+Recovery tested (`usb2lpt_probe --overlapped-abort`): a request whose reply never comes stays pending, CancelIoEx() has no effect, and IOCTL_VLPT_AbortPipe(1) finishes it with error 995 (ERROR_OPERATION_ABORTED). Normal requests work again afterwards. Until the abort, the stuck request is the oldest pending IN, so the **next reply that arrives is given to it** and every later reply is one request late. The shim must therefore never carry on after a missing reply: abort the IN pipe first, then resynchronize. If the abort itself fails, the process cannot close the handle (it hangs) until the adapter is unplugged.
+
+**Decoupled requests and replies (tested 2026-11-23, `usb2lpt_probe --overlapped`, test E).** IOCTL_VLPT_OutIn also works with only an OUT buffer (a pure write) or only an IN buffer (a pure read). The shim can therefore send requests as OUT-only calls and collect replies with a pool of IN-only reads posted in advance, matching replies to requests by **sequence number** instead of by which read they land in. A missing reply then shows up as a gap in the sequence numbers rather than shifting all later replies, and IOCTL_VLPT_AbortPipe is only needed at shutdown to collect the reads still posted. Test result: a pool of 4 reads, each with a 512-byte buffer; 200 replies of 1 to 512 bytes, each completed on its own with exactly the right length, and AbortPipe(IN) finished all 4 posted reads at shutdown.
+
+Rules for the read buffers:
+
+- Each IN-only read uses a buffer of **exactly one maximum packet size** (512 bytes at high speed). The driver always sets USBD_SHORT_TRANSFER_OK on this path, so the read completes on the first short packet, or when a full 512-byte packet fills it. It never waits for more data.
+- A buffer **larger** than one packet must not be used: a reply of exactly 512 bytes would then neither be short nor fill the buffer, and the read would wait for the next packet.
+- If the adapter runs at **full speed** (maximum packet 64 bytes), a 512-byte buffer would wait after a reply of exactly 64 bytes. **TENTATIVE:** to keep one buffer size safe at both speeds, the firmware extension either never sends a reply of exactly the maximum packet size, or follows such a reply with a zero-length packet.
 
 | IOCTL name                | literal    | IOCTL Symbolic Value
 |:--------------------------|-----------:|:--------------------

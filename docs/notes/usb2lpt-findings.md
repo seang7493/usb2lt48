@@ -103,8 +103,31 @@ Derived:
 - 8 requests in flight, 37 rounds (296 requests): every reply paired with its
   request (length and contents checked).
 - Time per 1-byte status read by requests in flight: 1 → 117 µs, 2 → 56 µs,
-  4 → 38 µs, 8 → 28 µs. Pipelining packets is worth ~4×.
-- From the source: no cancel routine (CancelIoEx can't cancel); a request
-  whose reply never comes needs IOCTL_VLPT_AbortPipe(1). The pipe index is not
-  range-checked by the driver: pass only 0 or 1. Abort recovery not yet tested
-  (`--overlapped-abort`).
+  4 → 38 µs, 8 → 28 µs. Pipelining small packets is worth ~4×.
+- Packets of 60 status reads: 1 → 479 µs, 2/4/8 → 351 µs per packet. Large
+  packets are FX2-bound from depth 2 (double-buffered EP2).
+- Fit of both: **~26 µs fixed per packet + ~5.4 µs per stock opcode** on the
+  FX2. Pack packets full; 2–4 in flight is enough.
+- No cancel routine: CancelIoEx has no effect (tested). A request whose reply
+  never comes is finished by IOCTL_VLPT_AbortPipe(1) with error 995; the pipe
+  works normally afterwards (tested).
+- Driver bugs in AbortPipe: pipe index not range-checked (pass only 0 or 1),
+  and it requires an OUTPUT buffer of >= 4 bytes although it only reads the
+  input buffer (error 87 without one).
+- A missing reply shifts all later replies by one request (the next reply goes
+  to the oldest pending IN). Recovery: abort the IN pipe, then resync.
+- If the stuck request can't be aborted, closing the handle hangs until the
+  adapter is unplugged (seen once, before the output-buffer workaround).
+- XRAM 0008h–002Dh changed slightly after a power cycle (random RAM, as
+  expected): the extension's check byte is needed.
+
+## Decoupled reads (2026-11-23, test E)
+
+- OutIn works OUT-only (pure write) and IN-only (pure read).
+- Pool of 4 IN-only reads with 512-byte buffers: 200 replies of 1–512 bytes,
+  each read completed alone with the exact length (short packet ends it; a
+  full 512-byte packet fills it). No waiting for more data.
+- AbortPipe(IN) at shutdown finished all 4 posted reads.
+- Design adopted: OUT-only requests, posted read pool, match by sequence
+  number. Read buffer = exactly one max packet. Full-speed caveat: avoid
+  replies of exactly 64 bytes (or send a ZLP) if the buffer stays 512.
