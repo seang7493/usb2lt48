@@ -27,3 +27,11 @@ out/
 *.user
 Thumbs.db
 .DS_Store
+
+# KiCad: automatic backups and local caches
+*-backups/
+DB25Harness/
+fp-info-cache
+_autosave-*
+*.kicad_sch.lck
+*.kicad_pcb.lck

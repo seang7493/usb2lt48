@@ -1,0 +1,19 @@
+### Footprint positions - created on 2025-04-11T14:19:37+1000 ###
+### Printed by KiCad version 9.0.0
+## Unit = mm, Angle = deg.
+## Side : top
+# Ref     Val                        Package                                           PosX       PosY       Rot  Side
+C1        100n_X7R_25V_0805          C_0805_2012Metric_Pad1.18x1.45mm_HandSolder   104.7500   -86.6500  -90.0000  top
+C2        100n_X7R_25V_0805          C_0805_2012Metric_Pad1.18x1.45mm_HandSolder   104.7500   -98.1500  -90.0000  top
+C3        100n_X7R_25V_0805          C_0805_2012Metric_Pad1.18x1.45mm_HandSolder   104.7500  -109.6500  -90.0000  top
+C4        1u_X7R_25V_0805            C_0805_2012Metric_Pad1.18x1.45mm_HandSolder   104.7500  -115.4000  -90.0000  top
+J1        DB25_Pins_MountingHoles    DSUB-25_Pins_EdgeMount_P2.77mm                100.0000  -100.0000  -90.0000  top
+J2        DB25_Socket_MountingHoles  DSUB-25_Socket_EdgeMount_P2.77mm              118.0000  -100.0000   90.0000  top
+R1        100K                       R_0805_2012Metric_Pad1.20x1.40mm_HandSolder   104.7500   -92.4000  -90.0000  top
+R2        100K                       R_0805_2012Metric_Pad1.20x1.40mm_HandSolder   108.7500   -94.1500    0.0000  top
+R3        100K                       R_0805_2012Metric_Pad1.20x1.40mm_HandSolder   108.7500  -105.6500    0.0000  top
+R4        100K                       R_0805_2012Metric_Pad1.20x1.40mm_HandSolder   104.7500  -103.9000  -90.0000  top
+U1        74LCX07                    TSSOP-14_4.4x5mm_P0.65mm                      110.0000   -88.5000   90.0000  top
+U2        74LCX07                    TSSOP-14_4.4x5mm_P0.65mm                      110.0000  -100.0000   90.0000  top
+U3        SN74LVC02APWR              TSSOP-14_4.4x5mm_P0.65mm                      110.0000  -111.5000   90.0000  top
+## End

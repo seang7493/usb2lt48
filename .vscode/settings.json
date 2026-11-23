@@ -1,0 +1,14 @@
+{
+    // Haftmann's USB2LPT sources are Windows-1252 (German comments)
+    "files.autoGuessEncoding": true,
+
+    // IntelliSense for the probe and the (32-bit) shim DLL
+    "C_Cpp.default.intelliSenseMode": "windows-msvc-x86",
+    "C_Cpp.default.cStandard": "c11",
+
+    // KiCad caches and backups (also in .gitignore)
+    "files.exclude": {
+        "**/fp-info-cache": true,
+        "**/*-backups": true
+    }
+}

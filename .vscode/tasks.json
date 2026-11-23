@@ -1,0 +1,23 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
+    },
+    "tasks": [
+        {
+            "label": "Build usb2lpt_probe (MSVC x86)",
+            "type": "shell",
+            "command": "(if not exist build mkdir build) & tools\\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\\ /Fe:build\\usb2lpt_probe.exe tools\\usb2lpt_probe\\usb2lpt_probe.c",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "Run usb2lpt_probe (LPT1)",
+            "type": "shell",
+            "command": "build\\usb2lpt_probe.exe LPT1",
+            "dependsOn": "Build usb2lpt_probe (MSVC x86)",
+            "problemMatcher": []
+        }
+    ]
+}

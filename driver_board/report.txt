@@ -1,0 +1,11 @@
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-F_Cu.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-B_Cu.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-F_Paste.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-B_Paste.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-F_Silkscreen.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-B_Silkscreen.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-F_Mask.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-B_Mask.gbr'.
+Plotted to 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-Edge_Cuts.gbr'.
+Created Gerber job file 'C:\Users\Sean Gallagher\Documents\USB2LT48\USB2LT48-job.gbrjob'.
+Info: Done.

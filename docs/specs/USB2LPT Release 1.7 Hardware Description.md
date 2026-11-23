@@ -1,0 +1,125 @@
+# USB2LPT Release 1.7 Hardware description
+USB2LT48 project - Sean Gallagher 2026
+
+## 1. Introduction
+
+The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model numbers.
+The LT48 interfaces to and is controlled by a personal computer running (obselete versions of) the Microsoft Windows operating system.
+
+The USB2LPT project is an open-source USB adapter exposing a parallel port interface for PC's running windows. Unlike most such adapters, the USB2LPT adapter contains a general purpose microcontroller that can be reprogrammed to run non-standard protocols. 
+
+The USB2LT48 project uses the USB2LPT hardware adapter as it's interface. This file is a textual description of the adapter and a specifically developed Open Collector driver board to make the electrical connection with the LabTool-48.
+
+## 2. References.
+
+[1] "The LabTool-48 to PC Parallel Interface Specification 0.1" describes the parallel interface on the **Labtool-48**.\
+[2] "USB2LPT Release 1.7 schematic" [https://heha.fwh.is/usb/USB2LPT/ul-17.gif](https://heha.fwh.is/usb/USB2LPT/ul-17.gif) 
+
+Details of the USB2LPT project can be found here :
+
+[ USB2LPT API Documentation ](https://heha.fwh.is/usb/USB2LPT/api.en.htm)\
+[ USB2LPT home page ](https://heha.fwh.is/usb/USB2LPT/index.en.htm?i=1)\
+[ USB2LPT software and source ](https://heha.fwh.is/usb/USB2LPT/usb2lpt.zip) Firmware source is in file "USB2LPT2.A51" \
+[ USB2LPT 1.7 Schematic ](https://heha.fwh.is/usb/USB2LPT/ul-17.gif) \
+or here ...\
+[ USB2LPT API Documentation mirror on github ](https://mike-shevchenko.github.io/usb2lpt/api.en.htm)\
+[ USB2LPT homepage mirror github ](https://mike-shevchenko.github.io/usb2lpt/index.en.htm)\
+[ USB2LPT 1.7 Schematic mirror on github](https://mike-shevchenko.github.io/usb2lpt/ul-17.gif)\
+[ USB2LPT 1.7 Firmware mirror on github](https://mike-shevchenko.github.io/usb2lpt/usb2lpt/src/firmware/USB2LPT2.IIC)
+
+## 3. Summary
+
+ - The Adapter is USB powered.
+ - It is based on the Cypress EZY-USB CY7C68013A-56LFXC Microcontroller
+ - PORT A - PA[7:4] - handles miscellaneous GPIOs.
+ - PORT A - PA[3:0] - handles "CONTROL_PORT" signals.
+ - PORT B - PB[7:0] - handles "DATA_PORT" signals.
+ - PORT D - PD[7:3] - handles "STATUS_PORT" signals. 
+ - PORT D - PD[2:0] - are exposed on the DB25 connector and, in USB2LT48 project are used to manage the separate driver board.
+ - GPIF INPUTS are connected to select "STATUS_PORT" signals, but are unused
+ - GPIF OUTPUTS are connected to select "CONTROL_PORT" signals, but are unused
+ - Other ports are not exposed on package pins of the MCU in the 56 pin package variant.
+
+ ## 4. Pin and Port Allocations
+
+Pin numbers are given for the QFN-56 package in the **"QFN"** column.\
+Pin numbers are given for the SSOP-56 package in the **"SSOP**" column.\
+**"Name"** column is the MCU Pin name given by Cypress and will generally agree with MCS-51 family documentation from Intel.\
+The **"DB25"** column is the parallel port pin that the MCU port connects to. Numbers in brackets indicate real connections to the parallel port but the MCU function is disabled on that pin.\
+The **"OC"** column indicates if the parallel port pin has an Open Collector driver on the Driver Board. These drivers are transparent to the software but MCU pin PD1 must be high for the driver to be enabled.\
+The **"Allocated function"** column has the signal label from [1].
+
+| SSOP |  QFN | Name | DB25 | OC |Allocated function
+|-----:|-----:|:-----|-----:|:--:|:------------------
+|  40  |  33  | PA0  |   1  |  Y | nStrobe 
+|  41  |  34  | PA1  |  14  |  Y | nReset
+|  42  |  35  | PA2  |  16  |  Y | nCommand
+|  43  |  36  | PA3  |  17  |  Y | nSelectIn
+|  44  |  37  | PA4  |   -  |  - | [LED-Green. ON when PA4 outputs LOW. OFF when PA4 set as input. See footnotes (1),(2) ]
+|  45  |  38  | PA5  |   -  |  - | [LED-Blue.  ON when PA5 outputs LOW. OFF when PA5 set as input. See footnotes (1),(2) ]
+|  46  |  39  | PA6  |   -  |  - | [Hardware Version Detection, link to PA7 on boards newer than "rev2" ]
+|  47  |  40  | PA7  |   -  |  - | [Pullup Voltage Control]
+|  25  |  18  | PB0  |   2  |  Y | Data 1
+|  26  |  19  | PB1  |   3  |  Y | Data 2
+|  27  |  20  | PB2  |   4  |  Y | Data 3
+|  28  |  21  | PB3  |   5  |  Y | Data 4
+|  29  |  22  | PB4  |   6  |  Y | Data 5
+|  30  |  23  | PB5  |   7  |  Y | Data 6
+|  31  |  24  | PB6  |   8  |  Y | Data 7
+|  32  |  25  | PB7  |   9  |  Y | Data 8
+|  52  |  45  | PD0  |  21  |  - | [Driver Board Detect, 100K Resistor to nStrobe on Driver Board] 
+|  53  |  46  | PD1  |  22  |  - | [Driver Board Power]
+|  54  |  47  | PD2  |  23  |  - | [Driver Board LT48 power detect. Resitive divider from nStrobe on LT48 side of driver board]
+|  55  |  48  | PD3  |  15  |  N | BackData 1
+|  56  |  49  | PD4  |  13  |  N | BackData 2
+|   1  |  50  | PD5  |  12  |  N | BackData 3
+|   2  |  51  | PD6  |  10  |  N | BackData 4
+|   3  |  52  | PD7  |  11  |  N | Busy
+|   8  |   1  | RDY0 | (11) |  - | [GPIF - unused (Busy)]
+|   9  |   2  | RDY1 | (10) |  - | [GPIF - unused (BackData 4)]
+|  36  |  29  | CTL0 | ( 1) |  - | [GPIF - unused (nStrobe), See footnote (3) ]
+|  37  |  30  | CTL1 | (14) |  - | [GPIF - unused (nReset), See footnote (3) ]
+|  38  |  31  | CTL2 | (17) |  - | [GPIF - unused (nSelectIn), See footnote (3) ]
+|  20  |  13  |IFCLK | (16) |  - | [GPIF - unused (nCommand)]
+|   5  |  54  |CLKOUT| (16) |  - | [GPIF - unused (nCommand)]
+|  22  |  15  | SCL  |   -  |  - | [SCL I2C EEPROM clock]
+|  23  |  16  | SDA  |   -  |  - | [SDA I2C EEPROM data]
+|  11  |  4   |XTALOUT|  -  |  - | [24 MHz Crystal, 22pF loading capacitor]
+|  12  |  5   |XTALIN|   -  |  - | [24 MHz Crystal, 22pF loading capacitor]
+|  15  |  8   |DPLUS |   -  |  - | [USB Data Plus to the PC]
+|  16  |  9   |DMINUS|   -  |  - | [USB Data Minus to the PC]
+
+(1) WARNING - Never output LEDs high. The LEDs are supplied from 5V. If a logic high (3.3 volts from the MCU) is used to turn an LED off, there is still 1.7V across the LED. This extremely close to a typical red / orange / green LED conduction threshold. Under these conditions some LEDs may glow when "off". _Inputs_ on the FX2 are 5 volt tolerant. If the PA4/PA5 port is set as an input to turn the LED off, any leakage current through the LED will pull the FX2 pin to 5V, reducing the LED voltage to below conduction threshold and the LED will reliably turn off.
+
+(2) The LED colours stated above are as specified on the USB2LPT schematic [2]. All USB2LPT boards on the market today are clones of the original and actual LED colours seem random. 
+
+(3) **FIXME** The stock USB2LPT firmware uses the GPIF peripheral registers to drive some of the control outputs. It's not clear what the rationale is here. Maybe because these CTL lines have a "TRUE" pullup mode. Maybe because the USB2LPC author wanted to use the GPIF in future - but never did. GPIF is of no benefit to us. The process to read a byte from the LT48 is too complicated for the GPIF state machine and GPIF level throughput is not required. Try to implement the USB2LT48 in the way least disruptive to the factory firmare but compatibility is not worth a high price in efficiency. Leave this as an **open question**.
+
+Pin allocations have been made such that **PA** has the same bit layout as the traditional PC printer card CONTROL register, but there are no logic inversions from the register to the pin. **PD** has the same bit layout as the traditional PC printer card STATUS register, but there are no logic inversions from the pin to the register bit.
+
+## 5. The Driver Board
+
+The Driver Board has two LVC07A Hex Open Collector driver ICs and one LVC02A Quad NOR logic gate to implement a latch on the nCommand signal as described in [1], section "5.2 External nCommand latch". These ICs draw extremely little power and are powered directly from the PD1 logic driver output.
+
+**CAUTION** DB25 pins 21, 22 and 23 are normally ground connections for regular parallel devices (including the LT48). As such, if any regular parallel device is connected to the DB25 connector without the Driver Board present, these pins will be short-circuited to ground. Setting pin PD1 to logic high while it is short circuited to ground will cause excessing currents to flow and could damage the MCU. In light of this some checks are required before setting PD1 logic high to power the driver board.
+
+Pin 21 of the Driver Board connects to Pin 1 of the Driver Board through a 100K resistor. (Both pins are on the FX2 side connector.) The resistor limits the current if both FX2 pins are driven as outputs at the same time. This happens with the stock USB2LPT firmware, which drives PD0 low as a simulated ground pin from power-up while nStrobe idles high: the current is then about 33 uA, which is harmless. If the Driver Board is connected, toggling the nStrobe pin will produce a toggling signal on PD0. If this signal is observed, It can be assumed that the Driver Board is present. The nStrobe pin will usually idle high, so PD0 should also be high almost all of the time.
+
+Pin 23 of the Driver Board connects to Pin 1 of the LT48's DB25 connector via a resistive divider: 100K from Pin 1 of the LT48 connector to Pin 23, and 200K from Pin 23 to ground (the various ground pins). Pin 1 of the LT48 connector is the nStrobe input to the LT48 and it will be pulled to 5V when the LT48 is connected and powered. The divider reduces this to about 3.3V (5V x 200K / 300K), a safe level for the FX2. If the PD2 register bit is logic high when the Driver Board is connected, It can be assumed that a powered device is connected to the "other" DB25 connector on the Driver Board.
+
+Therefore if Both PD0 and PD2 are logic inputs reading high, it is safe to make PD1 a logic high output to power the Driver Board. It can be seen from this arrangement that logic highs must be seen on pins either side of the power supply pin before the power supply pin is energized. This offers a high level of protection against accidentally driving into a short circuit.
+
+### 5.1. Power-up and settling time
+
+The Driver Board supply (GluePwr, DB25 pin 22) is fed directly from the FX2 pin PD1. It carries one 100nF decoupling capacitor per IC (C1, C2, C3) plus a 1uF bulk capacitor (C4): 1.3uF in total. When PD1 is switched high, this capacitance is charged through the FX2 output driver, which is current-limited. At the FX2's specified 4mA output current, charging 1.3uF to 3.3V takes about 1.1ms (1.3uF x 3.3V / 4mA). The real driver will usually source more current and be faster, but software should assume the worst case.
+
+Power-up sequence:
+
+1. Run the detection checks above with PD0, PD1 and PD2 as inputs.
+2. Put every signal going to the Driver Board in its idle state BEFORE applying power: nStrobe, nReset, nCommand, BackMux and Data 1-8 all logic high. With high inputs, the open-collector outputs stay off, so nothing reaches the LT48 while the supply is ramping.
+3. Make PD1 a logic high output.
+4. Wait at least 2ms for the supply to settle.
+5. Optionally verify the buffers work: pulse nStrobe low. PD2 should follow it low while the strobe is applied, since the divider is on the LT48 side of the buffer. (This produces a real strobe at the LT48, so it should only be done when a strobe is acceptable, e.g. with a NOP opcode on the data bus in Command Mode.)
+
+Power-down: set all signals to the Driver Board high, then drive PD1 low. The capacitors discharge through the FX2 pin. Allow the same 2ms before running the detection checks again. While unpowered, the LVC07A outputs are high-impedance, so the LT48 sees all its inputs pulled high by its own pull-up resistors, which is its idle state.
+

@@ -39,10 +39,10 @@ Read from `USB2LPT2.A51` (firmware, 2011-09-22) and `Usb2lpt.c` / `Usb2lpt.h`
 | 00–07 | value | OUT base+0…+7 (+5…+7 same as +4, EPP data) | – |
 | 08–0F | value | OUT +400h…+407h (0C–0E direction "backdoors", **0F feature register**) | – |
 | 10–1F | – | IN from the same registers | 1 byte |
-| 20 | n | busy-wait (routine: n+1 µs; table comment: n×4 µs; **to measure**) | – |
+| 20 | n | busy-wait, n+1 loop passes of **~1.33 µs measured** (source says 1 µs or 4 µs) | – |
 | ≥ 21 | ? | user hook `usr2f` at 002Fh (stock: discard rest of packet) | ? |
 
-Built-in commands run in roughly 1–3 µs each on the FX2; there is no
+Built-in commands take **~6 µs each** on the FX2 (measured, IN status); there is no
 conditional or polling command.
 
 ## Hooks and free memory
@@ -65,3 +65,29 @@ Code and XDATA share the FX2's RAM, so A3h writes can load code at runtime.
   bridge). Rev.3+: data = Port B, status = IOD.7–3, STB/AF/SEL = GPIF
   CTL0–2 (`GpifIdleCtl`), INIT = IOA.2. Check against the hardware
   description.
+
+## Measurements (2026-11-23, usb2lpt_probe, development adapter)
+
+Firmware: XRAM fingerprint matches `USB2LPT2.A51` exactly (date 2011-09-22,
+`LJMP 1901h`, all three hooks still stock). 0008h–002Dh hold random RAM
+contents, as expected (not loaded at boot).
+
+Feature register = **05h: OCData + OCControl set** (open-collector emulation
+on data and control lines, stored in EEPROM). DirectIo off. Port D direction
+07h (PD0–PD2 driven as simulated grounds).
+
+| Test (300 runs) | min | median | p99 | max |
+|---|---|---|---|---|
+| 1 IN, round trip | 52 µs | 100 µs | 250 µs | 330 µs |
+| 60 IN in one packet | 382 µs | 460 µs | 617 µs | 835 µs |
+| 30 × wait(0), OUT only | 53 µs | 186 µs | 234 µs | 270 µs |
+| 4 × wait(250) + 1 IN | 1122 µs | 1454 µs | 1574 µs | 1600 µs |
+
+Derived:
+- USB round trip through USB2LPT.SYS: **~100 µs median, ~250 µs at p99.**
+- Stock microcode: **~6.1 µs per IN command** on the FX2.
+- Opcode 20h: **~1.33 µs per count** (consistent with a 16-cycle loop at
+  12 MIPS, not the 12 cycles the source comment assumes). Use a hardware
+  timer, not instruction counting, for timing in the extension.
+- OUT-only packets are paced by firmware processing time (EP2 is NAKed
+  while both buffers are busy), not by USB.
