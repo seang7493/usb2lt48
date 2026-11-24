@@ -266,7 +266,10 @@ The **ChangeOperatingMode** configuration option prepares or undoes the hardware
 |       |               | '0' = return to normal "SIMPLE_MODE" (stock USB2LPT behaviour).
 |     1 | DRIVER_POWER  | '1' = detect and power up the Driver Board. Only valid together with bit 0 = '1'.
 |       |               | '0' = Driver Board unpowered.
-| 15..2 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
+|     2 | LOOPBACK      | '1' = diagnostic loopback: simulate an LT48 that returns what it was sent (see below).
+|       |               | Only valid together with bit 0 = '1' and bit 1 = '0'.
+|       |               | '0' = normal operation on the port pins.
+| 15..3 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
 ```
 
 **TENTATIVE** list of actions. More initialization is expected to be added here as the firmware develops.
@@ -281,6 +284,8 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
 7. The expected abort bit **a** is reset to '0'.
 
+With bit 2 (LOOPBACK) = '1', only steps 6 and 7 are performed. Steps 1 to 5 are skipped: the port pins, LEDs and Driver Board stay exactly as the stock firmware left them.
+
 Powering the Driver Board (bit 1 = '1', after the steps above). See [4] section 5 for the electrical background:
 
 1. With PD0..PD2 as inputs, toggle nStrobe and check that PD0 follows it, in both directions and several times (allow >= 10us settling through the 100K resistor). If not: **ReturnCode** = **NO_DRIVER_BOARD**, power stays off.
@@ -294,11 +299,22 @@ Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 3. Release the control lines: PA0, PA1, PA3 back to inputs, then CTL0..2 back to the stock firmware's idle configuration.
 4. Restore the remaining stock firmware state (port D directions, LEDs, the open-collector emulation as set in the feature register) so that SIMPLE_MODE opcodes behave as they did before.
 
+Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and the FX2's protocol handling without the Driver Board or the LT48 (see `docs/notes/test-plan.md`, section 7.1). Data transfer operations are executed as usual, except:
+
+- No port pin is driven or read. Command Mode selection and strobes have no effect outside the FX2.
+- Each byte "sent" is kept as the **last sent byte**. Every read opportunity of the Receive Schedule (over, mid, last) returns the last sent byte, with the Receive Nibble options applied as usual (unselected nibbles filled with '1' bits). After entering the mode, the last sent byte is 0xFF, the idle level of the data lines.
+- Busy is always ready, so BUSY_TIMEOUT cannot occur.
+- Assertion tests are applied to the returned byte as usual.
+
+**TENTATIVE**, later additions: a simulated Busy duration per byte, and a Busy that never clears, to test timeouts and resume.
+
 Corner cases:
 
 - Entering USB2LT48_MODE while already in it repeats the full initialization and returns **SUCCESS** (or a power-up error code). This lets a new session start cleanly after the application crashed without leaving the mode.
 - Leaving USB2LT48_MODE while not in it does nothing and returns **SUCCESS**.
 - Bit 1 = '1' with bit 0 = '0' is rejected with **BAD_PARAMETER**.
+- Bit 2 = '1' with bit 0 = '0', or with bit 1 = '1', is rejected with **BAD_PARAMETER**.
+- Switching between normal USB2LT48_MODE and loopback (re-entering with bit 2 changed) first performs the steps for leaving USB2LT48_MODE, so the Driver Board is powered down and the pins are released before loopback starts.
 - Any opcode >= 0x40 received while NOT in USB2LT48_MODE is rejected with **BAD_MODE** and nothing is driven.
 
 While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, except where this table allows them. The firmware cannot block them (the stock firmware handles opcodes 0x00..0x20 before the extension sees them), so the shim must obey these rules:

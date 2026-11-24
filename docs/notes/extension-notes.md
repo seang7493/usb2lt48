@@ -95,6 +95,27 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 - BusyDurationTimeout: count × BUSY_TIMEOUT_SCALE (T.B.D., 2 or 4) real
   microseconds, from a hardware timer.
 
+### Adjustable delays at no cost
+
+Longer cables may need longer delays (test plan §7.2), but the path from
+not-busy to the next strobe must stay fast. FX2 cycle counts (1 cycle =
+4 clocks = 83.3 ns):
+
+- `mov Rn,#data` and `mov Rn,direct` both take 2 cycles, and
+  `djnz Rn,rel` takes 3 cycles per pass.
+- So a delay loop whose count is loaded from a RAM variable costs exactly
+  the same as one with a fixed count. Every delay longer than a few NOPs
+  is a loop anyway (~1.1 µs = 13 cycles), so making it adjustable is free.
+- Only very short delays written as NOPs would get slower, because the
+  shortest loop is 5 cycles (417 ns).
+- Alternative with zero cost even there: code runs from XRAM, so the
+  extension can patch the `#data` operand of each `mov Rn,#data` when the
+  delays are configured (self-modifying code). Probably not needed.
+
+Decision: write the delays parametric from the start, with defaults for
+no cable, and find the real values by experiment (margin test, test plan
+§7.2).
+
 ## Long waits
 
 While the extension waits for Busy (up to ~6.5 s for LABTOOL_OP_4F, longer

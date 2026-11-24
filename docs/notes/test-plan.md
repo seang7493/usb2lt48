@@ -28,6 +28,7 @@ rather than the coverage test.
 | 3 | FX2 extension in an 8051 simulator + simulated LT48 | none | Byte loop, Receive Schedules, assertions, aborts, timeouts |
 | 4 | Shim + real FX2 + real LT48 running a test program | all | Everything end to end, with known answers |
 | 5 | LT48WDR.exe with the shim | all | Smoke test, and recordings for layers 1 and 2 |
+| S | Stress tests (section 7) | FX2, then all | Pseudo-random data at full speed for hours: bit faults, lost or repeated packets, hangs |
 
 Layers 1–3 run on any PC (layer 3 also in the Linux workspace) and
 belong in an automated test run.
@@ -203,7 +204,127 @@ the Busy-sampling delay, driver board power-up and settling (scope), the
 real value for BUSY_TIMEOUT_SCALE, and throughput with 2–4 packets in
 flight.
 
-## 7. Layer 5: LT48WDR.exe
+## 7. Stress tests
+
+Pseudo-random data flows in each direction at the highest possible speed
+for a long time (hours, overnight), and every byte is checked. The aim is
+to find faults that functional tests with known small data sets won't
+show: single bit errors, lost, repeated or reordered packets, hangs, and
+timing margins that only fail now and then.
+
+Two stages, each a separate tool mode:
+
+### 7.1 USB transport only (FX2, no driver board or LT48)
+
+Tests the USB link, usb2lpt.sys, the shim's posted-read machinery and
+the extension's packet handling.
+
+**Main mode: the FX2 simulates an LT48 that returns what it was sent.**
+Transfer types 1C, 38 and 45 already exchange data in place: each byte
+from the buffer is sent with a strobe, and what comes back replaces it in
+the same buffer. With a **loopback setting** in the extension (proposed:
+a diagnostic flag in ChangeOperatingMode, T.B.D.), every read opportunity
+returns the byte the FX2 last put on the data lines, instead of reading
+the pins, and Busy is always ready. The driver board and LT48 are not
+touched and need not be connected.
+
+The test then runs through the real path end to end: the shim core
+encodes ordinary data-transfer operations, the FX2 executes them, and the
+shim decodes the replies. Using the full-byte form (Receive Byte,
+ArrayRead) gives 8 bits in each direction for every byte. Every other
+Receive Schedule and nibble option can be run the same way, and the
+result is always predictable from the data sent.
+
+Later extensions of the same setting: a simulated Busy time, and a Busy
+that never clears, to test timeouts and resume on real USB without an
+LT48.
+
+**Additional modes**, if a fault needs to be located (numbers T.B.D.):
+
+- **Generate (IN only):** the FX2 produces pseudo-random data from a seed
+  in the request; the PC checks it.
+- **Check (OUT only):** the PC sends pseudo-random data; the FX2 checks
+  it, or returns a CRC-16 of each block, and reports the result.
+
+Loopback can't say which direction a fault happened in; these two can.
+
+Rules for the data and the bookkeeping:
+
+- The generator is a simple LFSR or xorshift that the 8051 can run
+  cheaply. Each packet is **seeded from its sequence number**, so a lost
+  or repeated packet is reported as exactly that and does not throw every
+  later comparison out of step.
+- Packet sizes include the edge cases (1, 63, 64, 65, 511, 512 bytes)
+  mixed with random sizes, and runs at fixed full size for maximum
+  throughput.
+- Requests are kept in flight at the depth the shim will use (2–4) and
+  also deeper, using the decoupled OUT-only / IN-only model.
+- Counted and reported: packets and bytes each way, bit errors (with
+  position and pattern of the first few), lost, repeated and out-of-order
+  sequence numbers, timeouts, failed calls, throughput, and a histogram of
+  reply latency. Progress is printed regularly so a run can be stopped at
+  any time with a result.
+
+### 7.2 Through the driver board and LT48
+
+Tests the parallel link: data lines, the nibble return path (BackMux,
+BackData), the Busy handshake and the driver board's open-collector
+edges. Needs the LT48 test program of layer 4 with an echo function
+(preferably returning a function of the byte, such as its complement, so
+a stuck or shorted line shows up), and the shim core with the real
+transport.
+
+- Data: pseudo-random, plus patterns aimed at the hardware: walking ones
+  and zeros, 00h/FFh alternating (all lines switching together, ground
+  bounce), 55h/AAh (adjacent lines switching opposite ways, crosstalk).
+- Both nCommand levels, Receive Schedules with and without returned
+  data, and long runs of 255-strobe operations.
+- **Margin test:** a diagnostic setting in the extension shortens the
+  delays (strobe width, Busy-sampling delay, BackMux settling) step by
+  step, to find where errors start. The nominal delays should have a
+  clear margin; how much is the useful result of this test.
+- Conditions worth varying: a USB hub in between, other USB traffic on
+  the same controller (for example copying to a USB disk), and CPU load on
+  the PC.
+
+**Cable lengths.** Run the margin test and a long stress run with each
+parallel cable between the driver board and the LT48: none (driver board
+plugged straight in), 0.3 m, 1.2 m, 1.8 m and 10 m. Optionally also with
+a cable between the FX2 and the driver board instead. What to expect and
+look for:
+
+- Propagation delay is small (about 5 ns/m, so ~50 ns each way on 10 m).
+- Cable capacitance matters more: roughly 50–100 pF/m, so a 10 m cable can
+  add the order of 1 nF to each line. The rising edges come from pull-up
+  resistors (driver board open collectors into the LT48's 1 kΩ inputs), so
+  they slow down in proportion: from under 1 µs at 0 m to several µs at
+  10 m. That eats directly into the strobe width, the Busy-sampling delay
+  and the BackMux settling time.
+- Falling edges stay fast, and on a long unterminated cable they can ring.
+  Ringing on nStrobe could be seen by the LT48 as two strobes: a doubled
+  or skipped byte rather than a bit error. Look at it on the scope, and
+  count bytes in the echo test.
+- Crosstalk between neighbouring wires grows with length (flat cables
+  without a ground between signals are worst); the 55h/AAh pattern is
+  aimed at this.
+- Busy and BackData come back from the LT48 through the same cable, so
+  the PC side sees them late and slow as well.
+
+**Slow mode.** If long cables need longer delays, they should not slow
+down the normal case (driver board plugged straight into the LT48).
+Rather than a fixed second mode, the delays could be **configuration
+options** (strobe width, Busy-sampling delay, BackMux settling; a spare
+configuration opcode in 0x36..0x3F, T.B.D.), set by the shim from a user
+setting such as "cable length" or "long cable". The margin test for each
+cable gives the values. A later refinement: the shim measures the margin
+at start-up with the LT48 echo function and picks the delays itself.
+For reference, the original setup used a PC parallel port and a cable,
+so the original LT48 timings already allowed for some cable.
+
+The diagnostic opcodes are a test feature. Whether they stay in release
+firmware, or only in a test build, is T.B.D.
+
+## 8. Layer 5: LT48WDR.exe
 
 - Program, read and verify real chips from several device families.
 - The shim has a **logging mode** that records every TT with its
@@ -213,7 +334,7 @@ flight.
 - The logs show which TTs the application actually uses, per device
   family. That decides priorities for anything not yet covered.
 
-## 8. Windows versions
+## 9. Windows versions
 
 Windows XP (32-bit) is the minimum target (see the shim spec §2). Layers
 1–3 don't depend on the Windows version. What does:
@@ -227,10 +348,13 @@ Windows XP (32-bit) is the minimum target (see the shim spec §2). Layers
 No XP machine is available now. These checks are left for a volunteer or
 an XP virtual machine with USB passthrough.
 
-## 9. Order of work
+## 10. Order of work
 
 1. Minimal firmware extension and loader (in progress: version bytes,
-   hook answering one test opcode).
+   hook answering one test opcode). A good first real slice after that:
+   ChangeOperatingMode with the loopback setting and one data-transfer
+   opcode (the TT 1C/38/45 shape), which makes the USB stress test of
+   section 7.1 available early.
 2. Shim core / transport split, and layer 1.
 3. Simulated LT48 and the reference model (layer 2).
 4. Layer 3, as the extension grows.
