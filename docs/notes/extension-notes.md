@@ -1,0 +1,111 @@
+# FX2 extension: implementation notes
+
+How the USB2LT48 firmware extension should be written. These are notes
+for the programmer, not specification: the behaviour is defined in the
+shim spec (§4) and the hardware description. Collected from the round-1
+and round-2 reviews and from `usb2lpt-findings.md`.
+
+## Memory layout and loading
+
+- Code goes in XRAM 0039h–0FFFh (free in the stock firmware; main firmware
+  starts at 1000h). Code and XDATA share the FX2's RAM, so vendor request
+  A3h (IOCTL_VLPT_XramWrite) loads code at run time. Nothing is flashed.
+- Version WORD at 0008h, check byte at 000Ah (shim spec §2). Keep the
+  version bytes below 000Bh: from 000Bh upward are the 8051 interrupt
+  vectors (000Bh timer 0, 0013h INT1, 001Bh timer 1, 0023h serial,
+  002Bh timer 2). They stay free in case the extension uses timer
+  interrupts. Check against the stock image before using any of them.
+- 0008h–002Dh is not initialised by the stock firmware (random at
+  power-up; changes slightly across power cycles), hence the check byte.
+- Load order: code, then version and check byte, then patch 002Fh last
+  (AJMP to the handler). Until 002Fh is patched, the stock stub
+  `D3 22` (SETB C; RET) discards opcodes >= 21h.
+
+## Hook contract (stock firmware, `usr2f` at 002Fh)
+
+- Called for every opcode >= 21h, bulk and HID paths. A = opcode.
+- Read arguments with `XAutoDat1` (auto-increment pointer, MPAGE:R0
+  as set up by the firmware); decrement `ep2lh:ep2ll` for every extra
+  argument byte consumed.
+- Write reply bytes to `XAutoDat2` (EP6 buffer). The firmware commits the
+  IN packet at the end of the OUT packet.
+- Return C = 0 to continue with the next opcode, C = 1 to discard the rest
+  of the packet.
+- Register bank 0 belongs to the firmware. 08h–1Fh (banks 1–3) are free.
+- No operation may straddle a USB packet: the firmware gives the hook one
+  packet at a time.
+- Other hooks: `usr31` at 0031h (unknown EP0 requests), `usr36` at 0036h
+  (every main-loop pass, stub `RET`).
+
+## Reply headers
+
+- The reply header (ReturnCode, SequenceNumber, PacketLength, StrobeCount)
+  is written before the InBytes, but PacketLength and StrobeCount are only
+  known at the end (an abort can cut the operation short). Keep the
+  header's address in the EP6 buffer and backpatch it, rather than
+  buffering InBytes elsewhere.
+- Check the reply-size limits before running an operation (per operation:
+  254 InBytes; per USB packet: one IN packet). See review 2, item 2.3.
+
+## Pins
+
+- In USB2LT48_MODE: nStrobe = PA0, nReset = PA1, nCommand = PA2,
+  BackMux = PA3, data = port B, Busy = PD7, BackData = PD3..PD6.
+- Use `setb`/`clr IOA.n`: one 2-cycle bit instruction per edge. The stock
+  firmware drives these lines from GPIF CTL0–2 via `GPIFIDLECTL` (a MOVX
+  with A loaded, about twice as slow, and no single-pin changes without a
+  shadow copy). Port A was chosen for speed; the GPIF state machine is no
+  use either, since reading a byte from the LT48 is too complex for it.
+- CTL0–2 and PA0/1/3 share the DB25 pins. Entry: GPIFIDLECTL = 00h (CTL
+  output enables off) first, then OEA |= 0Bh. Exit: OEA &= ~0Bh first, then
+  restore GpifIdleCtl. Set the idle (high) levels in both places before the
+  hand-over so the pins don't glitch.
+- Open-collector emulation (feature register bits OCData, OCControl; 05h on
+  the development adapter) works by toggling output enables: a '1' bit
+  floats. In USB2LT48_MODE drive OEB = FFh and the control-line enables
+  directly, push-pull. Never write the feature register: every change is
+  burned into the boot EEPROM (`SaveFeature`, ~5 ms) and changing DirectIo
+  also flips IOD.7.
+- LEDs: PA4/PA5, active low, supplied from 5 V. Off = input (OEA bit
+  cleared), never output high (3.3 V leaves ~1.7 V across the LED). The
+  stock firmware does drive them high (`setb Led`), so they may glow faintly
+  under stock firmware.
+- Stock opcode 11h (IN status) forces bits 2..0 to 1 unless DirectIo is
+  set, so the extension reads port D itself for the driver-board detect.
+
+## Timing
+
+- CPU: 48 MHz core clock (CPUCS = 10h), about 12 MIPS.
+- Use a hardware timer for timing, not instruction counting. Stock opcode
+  20h measured at ~1.33 µs per loop pass (16 cycles), not the 12 the source
+  comment assumes.
+- After releasing nStrobe, wait about T_rise_0 + T_send (≈ 830 + 200 ns,
+  use ~1.1 µs) before the first Busy sample: the driver board's open
+  collector into the LT48's 1 kΩ + 180 pF rises slowly, so an early sample
+  can still see the previous "not busy". Use a fixed delay, not "wait for
+  Busy high": Busy can be very short.
+- Per byte: write port B, strobe low ≥ T_strobe (500 ns + fall time),
+  release, wait ~1.1 µs, poll Busy, then read the nibbles (switch BackMux,
+  wait T_mux / T_back). Roughly 3–5 µs per byte, close to T_fpga (4.5 µs).
+- Driver board detect: PD0 sees nStrobe through 100 kΩ; allow ≥ 10 µs
+  before sampling, and test both levels several times (a floating PD0 can
+  read right once by chance).
+- Driver board power: PD1 charges 1.3 µF; wait ≥ 2 ms (hardware
+  description §5.1).
+- BusyDurationTimeout: count × BUSY_TIMEOUT_SCALE (T.B.D., 2 or 4) real
+  microseconds, from a hardware timer.
+
+## Long waits
+
+While the extension waits for Busy (up to ~6.5 s for LABTOOL_OP_4F, longer
+with a large timeout), the stock main loop doesn't run: EP0 requests,
+SOF/LED handling and suspend are not serviced. Acceptable for v1 as long
+as the shim sends no EP0 requests (XramRead etc.) while transfers are in
+flight. Later option: a non-blocking state machine driven from the `usr36`
+main-loop hook.
+
+## Assembler
+
+ASEM-51 v1.3. Include names are case-sensitive on Linux (lowercase copies
+`ezusbfx2.mcu`, `makros.i51`); the MCU include path is given with `-i`.
+The stock `USB2LPT2.A51` assembles byte-identical to `USB2LPT2.IIC`.

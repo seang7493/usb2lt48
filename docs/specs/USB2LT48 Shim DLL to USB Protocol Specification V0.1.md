@@ -43,7 +43,7 @@ The USB2LPT project offers serveral ways for the PC to communicate with the remo
 
 **Method 2**. The USB2LPT project attempts to make _any_ program designed to access a parallel port with io register accesses run over USB. The approach taken here is to trap accesses to the relevant io ports using the debug capture registers of the CPU and send those accesses over USB to a small processor that then emulates the original PC parallel port and has a physical printer port to connect the parallel device. This approach does not work very well for extremely IO-heavy applications such as the LT48. Additionaly, the Debug hardware is not well managed in the operating system leading to reliability issues. This is best avoided.
 
-**Method 3**. HID access is extremely limited. packets must fit in 8 bytes and are bandwidth limited. This would be fine to toggle a few IOs but we need high bandwidth.
+**Method 3**. HID access is limited. The firmware's HID report descriptor defines feature reports with IDs 1 to 7, carrying 1 to 7 microcode bytes (at most 8 bytes including the report ID, compatible with the low-speed USB2LPT versions), which are sent over the control endpoint. The FX2 version adds report ID 8, carrying up to 62 microcode bytes over a 64-byte interrupt endpoint. Either way, every report is a small transfer that Windows schedules at a fixed polling interval, so throughput is far below the bulk endpoints used by Method 4. This would be fine to toggle a few IOs but we need high bandwidth.
 
 **Method 4**. Direct Driver access seems to be the best option for us.
 
@@ -51,53 +51,7 @@ The USB2LPT project has several "Releases". These are not simple bug fixes or fe
 
 The USB2LPT adapter devices have USB vendor / product strings of "USB\VID_16C0&PID_06B3&MI_00". The USB2LPT windows installer causes the "usb2lpt[.ntx86|.ntamd64].sys" kernel driver to be loaded when the device is inserted. The kernel driver creates a "\\\\.\LPTn" parallel port for user space applications to open. An unprogrammed FX2 device will be at "USB\VID_04B4&PID_8613"
 
-The documented [3] method of opening the device.
-
-    HANDLE hAccess;
-    
-    for (int n=9; n; n--) {	// try backwards
-        TCHAR DevName[12];
-        wsprintf(DevName,"\\\\.\\LPT%u",n);
-        hAccess = CreateFile(DevName,GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,0 /* FILE_FLAG_OVERLAPPED ? */,0);
-        if (hAccess!=INVALID_HANDLE_VALUE) goto found;
-     }
-     hAccess = 0;
-     found:
-
-The property page DLL way of opening the device with Win32 API.
-
-    TCHAR dev_ID[200],dev_interface[MAX_PATH];
-    PDEVINST pdid; // passed to EnumPropPages() in PSP_PROPSHEETPAGE_REQUEST.DeviceInfoData parameter
-
-    if (CM_Get_Device_ID(pdid->DevInst,dev_ID,elemof(dev_ID),0)!=CR_SUCCESS) {
-        return false;
-    }
-    // DEFINE_GUID(Vlpt_GUID,0x97F76EF0L,0xF883,0x11D0,0xAF,0x1F,0x00,0x00,0xF8,0x00,0x84,0x5C);
-    // == ntddpar.h: GUID_DEVINTERFACE_PARALLEL - any IEEE1284.4 parallel port
-    if (CM_Get_Device_Interface_List((LPGUID)&Vlpt_GUID,
-         device_ID,dev_interface,elemof(dev_interface),0)!=CR_SUCCESS) {
-        return false;
-    }
-    S->dev=CreateFile(dev_interface,GENERIC_READ|GENERIC_WRITE,
-          FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,0);
-    if (S->dev==INVALID_HANDLE_VALUE) {
-        S->dev=0;	// hier: 0 = kein Handle
-        return false;
-    }
-
-Devguid.h: DEFINE_GUID( GUID_DEVCLASS_PORTS,               0x4d36e978L, 0xe325, 0x11ce, 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 );
-Cfgmgr32.h
-Use config manager API (Cfgmgr32.h) ...
-    CM_Get_Device_ID_List_Size
-    CMAPI CONFIGRET CM_Get_Device_ID_ListA(
-        [in, optional] PCSTR  pszFilter,
-        [out]          PZZSTR Buffer,
-        [in]           ULONG  BufferLen,
-        [in]           ULONG  ulFlags
-    );
-
-
-**USB2LT48 method (adopted; implemented in `tools/usb2lpt_probe`).** Opening every `\\.\LPTn` in turn and probing it is not acceptable: it sends USB2LPT-private IOCTLs to ports served by other drivers. LPT names are also unreliable: the driver creates its `\DosDevices\LPTn` link from its own instance count, independently of the name the Ports class installer shows. (On the development PC, Device Manager shows "h#s USB to LPT converter (LPT3)", but the device opens as `\\.\LPT1`.) Instead, the adapter is found with SetupAPI (setupapi.h), without talking to any device until the right one is identified.
+**Finding the adapter.** Opening every `\\.\LPTn` in turn and probing it, as documented in [3], is not acceptable: it sends USB2LPT-private IOCTLs to ports served by other drivers. LPT names are also unreliable: the driver numbers its `\DosDevices\LPTn` links itself, independently of the name Windows displays. Instead, the adapter is found with SetupAPI (setupapi.h), without talking to any device until the right one is identified.
 
 **Supported Windows versions:** Windows XP (32-bit) and later. XP is the last version on which the original LT48 software ran with its own driver, so it is the most likely test platform. The shim may therefore only link functions that exist on XP. Newer functions (for example CancelIoEx, or the DEVPKEY property functions CM_Get_Device_Interface_Property and CM_Get_DevNode_Property, all Vista and later) may only be used if looked up at run time with a working fallback. The discovery steps below use only functions available on XP:
 
@@ -107,27 +61,9 @@ Use config manager API (Cfgmgr32.h) ...
 4. Open the **device interface path** with CreateFile, not an LPT name.
 5. Read the XRAM from 0x0000 (IOCTL_VLPT_XramRead) and check the firmware fingerprint: LJMP (0x02) at 0x0000, firmware date 2011-09-22 (bytes 0x36 0x3F at 0x0006) and the RESUME interrupt routine at 0x0033 (0xC2 0xDC 0x32). This is needed because the older EZ-USB AN2131 firmware (USB2LPT.A51) shares VID, PID and REV with the FX2 version. A mismatch gives a message saying the adapter does not run the firmware USB2LT48 is built for.
 
-Each step has its own error message, so a user with the wrong adapter is told so instead of the software "just not working". Confirmed on the development adapter: REV_4621, fingerprint matches.
+Each step has its own error message, so a user with the wrong adapter is told so instead of the software "just not working".
 
-The firmware date can be read and displayed as follows (from [3]):
-
-    // Read the 8051 XRAM or ATmega flash address 6 where you get the firmware date as FAT date.
-    // If this fails, this is not a USB2LPT.
-    #include "usb2lpt.h"
-    WORD addr = 6;
-    WORD date = 0;		// Date as FAT date
-    DWORD BytesRet;
-    if (DeviceIoControl(hAccess,IOCTL_VLPT_XramRead,&adr,sizeof(adr),&date,sizeof(date),&BytesRet,NULL)) {
-        // this is a USB2LPT device of any version! Check firmware date .. and the firmware date can be made visible using
-        FILETIME ft;
-        DosDateTimeToFileTime(date,0,&ft);
-        SYSTEMTIME st;
-        FileTimeToSystemTime(&ft,&st);
-        TCHAR s[20];		// the string buffer where the date is put
-        GetDateFormat(LOCALE_USER_DEFAULT,0,&st,NULL,s,20);
-    } else {
-        // this is a standard parallel port or something else
-    }
+The firmware date at 0x0006 is a FAT (MS-DOS) date, as described in [3].
 
 **Extension version (TENTATIVE).** The USB2LT48 firmware extension stores its version next to the firmware date, so both can be read with one **IOCTL_VLPT_XramRead** of 5 bytes at address 0x0006:
 
@@ -139,36 +75,31 @@ The firmware date can be read and displayed as follows (from [3]):
 | 0x000A  | BYTE | Check byte: low byte of the version XOR 0xA5
 ```
 
-The stock firmware does not initialize 0x0008..0x002D (the firmware image has a gap there), so after power-up these bytes hold whatever the RAM contains. The check byte guards against random contents being taken for a version. The extension counts as loaded only if the check byte matches AND the hook at 0x002F has been patched (it reads 0xD3 0x22, the stock `SETB C; RET`, otherwise). The loader writes the code first, then the version and check byte, and patches 0x002F last. Addresses from 0x000B upward are 8051 interrupt vectors and stay free in case the extension uses timer interrupts.
+The stock firmware does not initialize 0x0008..0x002D (the firmware image has a gap there), so after power-up these bytes hold whatever the RAM contains. The check byte guards against random contents being taken for a version. The extension counts as loaded only if the check byte matches AND the hook at 0x002F has been patched (it reads 0xD3 0x22, the stock `SETB C; RET`, otherwise). The loader writes the code first, then the version and check byte, and patches 0x002F last.
 
 The shim must confirm that the extension is loaded before sending any opcode >= 0x21. The stock firmware silently discards those and sends no reply, so the shim's read of the reply would never complete.
 
-The usb2lpt.sys driver implements the IOCTLs listed in the table below, but only one is of significance here. IOCTL_VLPT_OutIn is the primary method of sending and receiving protocol packets to and from the FX2. The kernel driver (usb2lpt.sys) takes the DeviceIoControl(), lpOutBuffer, if provided, and sends it to the FX2 over USB pipe 0 to USB endpoint 2. if DeviceIoControl is provided with lpInBuffer, the driver reads any returned packet on USB pipe 1 from USB endpoint 6 into that buffer. If the outgoing buffer is greater than the maximum USB packet size, the DeviceIoControl() call returns with an error (STATUS_INVALID_PARAMETER). If the incoming buffer is smaller than the next incomming packet, bytes are dropped??. It is best to always provide a buffer that can contain the maximum packet size. If the DeviceIoControl() lpBytesReturned parameter is given, the driver sets the USBD_SHORT_TRANSFER_OK flag in the USB request packet, but otherwise does nothing differently.
+**Using IOCTL_VLPT_OutIn.** Of the IOCTLs implemented by usb2lpt.sys (table below), only IOCTL_VLPT_OutIn carries the protocol. The DeviceIoControl input buffer (lpInBuffer) is sent to the FX2 over USB pipe 0 to endpoint 2. The output buffer (lpOutBuffer) receives one packet from endpoint 6 over USB pipe 1. Rules:
 
-**OVERLAPPED io is supported (tested 2026-11-23, `usb2lpt_probe --overlapped`).** Open the device with FILE_FLAG_OVERLAPPED and pass an OVERLAPPED structure to each DeviceIoControl() call. IOCTL_VLPT_OutIn returns ERROR_IO_PENDING and completes later. Several requests can be in flight at once, and replies pair with requests in submission order (8 in flight, 296 requests, no mismatch), provided every request that asks for a reply gets exactly one reply packet. Keeping requests in flight hides most of the USB round trip:
+- **One call sends at most one USB packet** (512 bytes at high speed, 64 at full speed). The driver itself accepts up to 65535 bytes and lets the USB stack split them, but the firmware processes and answers each packet separately, so a call spanning several packets breaks the pairing of requests and replies.
+- A call may have only an input buffer (a pure write), only an output buffer (a pure read), or both.
+- An output buffer smaller than the packet the FX2 sends is a USB data overrun: the call fails. The size rules for read buffers are given below.
+- **OVERLAPPED I/O is supported.** With the device opened with FILE_FLAG_OVERLAPPED, IOCTL_VLPT_OutIn returns ERROR_IO_PENDING and completes later, and requests complete in submission order. Packing each packet as full as possible and keeping 2 to 4 packets in flight hides most of the USB round trip. Measurements are in `docs/notes/usb2lpt-findings.md`.
 
-```plaintext
-| Requests in flight | Packet of 1 status read | Packet of 60 status reads
-|-------------------:|:------------------------|:--------------------------
-|                  1 | 111..117 us per packet  | 479 us per packet
-|                  2 |  56..57 us              | 351 us
-|                  4 |  36..38 us              | 351 us
-|                  8 |  28..31 us              | 351 us
-```
-
-Small packets gain from a deep queue because the host's turnaround (~100 us) dominates. Large packets are limited by the FX2 from a depth of 2: one packet is processed while the next waits in the FX2's second endpoint buffer. Fitting both series gives a fixed cost of **~26 us per packet** on the FX2 plus **~5.4 us per stock opcode**. Conclusion for the shim: pack as much as possible into each packet, and keep 2 to 4 packets in flight.
-
-The driver has **no cancel routine**: CancelIoEx() cannot cancel a pending request. A request whose reply never comes (for example an opcode >= 0x21 sent to the stock firmware, which discards it silently) can only be finished with **IOCTL_VLPT_AbortPipe** on the IN pipe. **Warning:** the driver uses the pipe number passed to IOCTL_VLPT_AbortPipe as an array index without a range check. Only 0 (OUT) or 1 (IN) may ever be passed; any other value can crash Windows. **Second driver bug:** for this IOCTL the driver checks the *output* buffer length (it must be >= 4 bytes) although it reads the pipe number from the *input* buffer and never uses the output buffer. Without a 4-byte dummy output buffer the call fails with error 87 (invalid parameter).
-
-Recovery tested (`usb2lpt_probe --overlapped-abort`): a request whose reply never comes stays pending, CancelIoEx() has no effect, and IOCTL_VLPT_AbortPipe(1) finishes it with error 995 (ERROR_OPERATION_ABORTED). Normal requests work again afterwards. Until the abort, the stuck request is the oldest pending IN, so the **next reply that arrives is given to it** and every later reply is one request late. The shim must therefore never carry on after a missing reply: abort the IN pipe first, then resynchronize. If the abort itself fails, the process cannot close the handle (it hangs) until the adapter is unplugged.
-
-**Decoupled requests and replies (tested 2026-11-23, `usb2lpt_probe --overlapped`, test E).** IOCTL_VLPT_OutIn also works with only an OUT buffer (a pure write) or only an IN buffer (a pure read). The shim can therefore send requests as OUT-only calls and collect replies with a pool of IN-only reads posted in advance, matching replies to requests by **sequence number** instead of by which read they land in. A missing reply then shows up as a gap in the sequence numbers rather than shifting all later replies, and IOCTL_VLPT_AbortPipe is only needed at shutdown to collect the reads still posted. Test result: a pool of 4 reads, each with a 512-byte buffer; 200 replies of 1 to 512 bytes, each completed on its own with exactly the right length, and AbortPipe(IN) finished all 4 posted reads at shutdown.
+**Request and reply model.** The shim sends requests as OUT-only calls and collects replies with a pool of IN-only reads posted in advance. Replies are matched to requests by **sequence number**, not by which read they land in. A missing reply then shows up as a gap in the sequence numbers instead of shifting all later replies onto the wrong requests.
 
 Rules for the read buffers:
 
 - Each IN-only read uses a buffer of **exactly one maximum packet size** (512 bytes at high speed). The driver always sets USBD_SHORT_TRANSFER_OK on this path, so the read completes on the first short packet, or when a full 512-byte packet fills it. It never waits for more data.
 - A buffer **larger** than one packet must not be used: a reply of exactly 512 bytes would then neither be short nor fill the buffer, and the read would wait for the next packet.
 - If the adapter runs at **full speed** (maximum packet 64 bytes), a 512-byte buffer would wait after a reply of exactly 64 bytes. **TENTATIVE:** to keep one buffer size safe at both speeds, the firmware extension either never sends a reply of exactly the maximum packet size, or follows such a reply with a zero-length packet.
+
+**Finishing posted reads.** The driver has no cancel routine, so CancelIo and CancelIoEx have no effect on a pending request. Reads still posted (at shutdown, or after a reply that will never come) are finished with **IOCTL_VLPT_AbortPipe** on the IN pipe; they complete with ERROR_OPERATION_ABORTED (995). Two driver bugs must be respected:
+
+- The pipe number is used as an array index without a range check. **Pass only 0 (OUT) or 1 (IN).** Any other value can crash Windows.
+- The driver requires an **output buffer of at least 4 bytes** for this IOCTL, although it reads the pipe number from the input buffer and never uses the output buffer. Without it the call fails with ERROR_INVALID_PARAMETER (87).
+
+If posted reads are not finished this way, closing the handle hangs until the adapter is unplugged.
 
 | IOCTL name                | literal    | IOCTL Symbolic Value
 |:--------------------------|-----------:|:--------------------
@@ -213,7 +144,7 @@ To access the protocol from user-space
 
 ### 3.1. USB2LPT opcodes
 
-The USB2LPT API documentation defines Opcodes bytes over the range 0x00..0x24, but the source code for Version 1.7 implements only up to and including Opcode 0x20. Higher opcodes are redirected to a user-defined opcode handler. Opcodes 0x00..0x0F encode writes to the emulated io address space, Opcodes 0x10..0x1F encode reads from the emulated io address space. Opcode 0x20 is a short delay with a 8-bit duration specifying the number of 4us increments. To err on the side of caution, we reserve all opcodes up to 0x2F for functions defined by the USB2LPT project. We define our own custom opcodes over the range 0x30..0xFF. These are documented in section 4.1 below.
+The USB2LPT API documentation defines Opcodes bytes over the range 0x00..0x24, but the source code for Version 1.7 implements only up to and including Opcode 0x20. Higher opcodes are redirected to a user-defined opcode handler. Opcodes 0x00..0x0F encode writes to the emulated io address space, Opcodes 0x10..0x1F encode reads from the emulated io address space. Opcode 0x20 is a short delay with an 8-bit duration parameter (see the table below). To err on the side of caution, we reserve all opcodes up to 0x2F for functions defined by the USB2LPT project. We define our own custom opcodes over the range 0x30..0xFF. These are documented in section 4.1 below.
 
 ```
 | bitfield |
@@ -253,7 +184,7 @@ The USB2LPT API documentation defines Opcodes bytes over the range 0x00..0x24, b
 ```plaintext
 | ----ffff | Description
 |---------:|:-----------
-| ----0000 | Wait. Parameter n gives n+1 delay loop passes of ~1.33us each (measured; the USB2LPT source comments say 1us or 4us)
+| ----0000 | Wait. Parameter n gives n+1 delay loop passes of ~1.33us each
 | ----???? | All other values reserved for USB2LPT project use.
 ```
 
@@ -282,7 +213,7 @@ Packets for the USB2LPT protocol are very simple. The maximum size for a single 
 | ------:|:---------------|:-------------
 |      0 | ReadValue      | Byte value read
 
-**Higher-Level Functions** (opcode 0x20..??) are two bytes, an opcode followed by a parameter byte, and nothing is returned (for currently defines operations).
+**Higher-Level Functions** (opcode 0x20) are two bytes, an opcode followed by a parameter byte, and nothing is returned (for currently defines operations).
 
 | Offset | FieldName      | (PC to FX2) Description
 | ------:|:---------------|:-----------------------
@@ -346,7 +277,7 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 2. All signals towards the LT48 set to their idle level: Data 1-8 (port B) = 0xFF, nStrobe, nReset, BackMux and nCommand high.
 3. Take ownership of the control lines from port A (see [4], footnote 3): first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time.
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1).
-5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM; both were found set on the development adapter). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
+5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
 7. The expected abort bit **a** is reset to '0'.
 
@@ -531,7 +462,7 @@ This section describes the USB packet formats sent between the PC and the FX2 re
 
 #### 4.7.2. Data Transfer Packets
 
-No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT48 (including USB2LPT) packets in a single USB packet. All the responses for all the USB2LT48 packets in a single USB packet must fit in a single USB response packet. USB2LT48 Response packets can exceed the size of request packets. Care must be taken when packing operations into USB packets to ensure that responses will fit in their USB packet.
+No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT48 (including USB2LPT) packets in a single USB packet. All the responses for all the USB2LT48 packets in a single USB packet must fit in a single USB response packet. USB2LT48 Response packets can exceed the size of request packets. Care must be taken when packing operations into USB packets. It is the requester's, i.e. shim DLL's responsibility to ensure that all responses will fit in their USB packet.
 
 ```plaintext
 | Offset | FieldName      | (PC to FX2) Description

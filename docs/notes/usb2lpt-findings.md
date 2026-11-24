@@ -1,7 +1,10 @@
 # USB2LPT: findings from the sources
 
 Read from `USB2LPT2.A51` (firmware, 2011-09-22) and `Usb2lpt.c` / `Usb2lpt.h`
-(driver, 2004–2015). Not yet confirmed on hardware unless noted.
+(driver, 2004–2015), and measured on the development adapter with
+`tools/usb2lpt_probe` (sections marked with a date). The normative rules
+that follow from these findings are in the shim spec §2; this file keeps
+the evidence.
 
 ## Driver interface (user mode)
 
@@ -25,17 +28,34 @@ Read from `USB2LPT2.A51` (firmware, 2011-09-22) and `Usb2lpt.c` / `Usb2lpt.h`
 - Port trapping (debug registers / `READ_PORT_UCHAR` hook) is x86-only and
   fragile; not used by this project.
 
-## Rules for calling OutIn
+## How the USB2LPT tools open the device
 
-1. **One call = at most one bulk packet** (64 bytes full speed, 512 high
-   speed). The firmware answers each OUT packet with its own IN packet. The
-   driver accepts short IN transfers, so a reply from a second packet is
-   left over and returned by the *next* call, putting all later replies out
-   of step. Also, METHOD_BUFFERED shares one kernel buffer, and OUT and IN
-   are started at the same time.
-2. **Ask for exactly as many IN bytes as the packet produces.** IN length
-   > 0 with no reply means the IN read never completes.
-3. **Don't split an extension opcode and its arguments across packets.**
+- The API documentation [3] tries `\\.\LPT9` down to `\\.\LPT1` and keeps
+  the first one that opens. Rejected for USB2LT48: it opens, and sends
+  private IOCTLs to, ports served by other drivers.
+- The property-page DLL gets the device instance from the property sheet
+  request, then the interface path with `CM_Get_Device_Interface_List`
+  (GUID_DEVINTERFACE_PARALLEL), and opens that path.
+- Development PC: Device Manager shows "h#s USB to LPT converter (LPT3)",
+  but the device opens as `\\.\LPT1`. The SetupAPI discovery in the shim
+  spec finds it as REV_4621 and the firmware fingerprint matches
+  (2026-11-24, also after the switch from the CM DEVPKEY calls to SetupAPI
+  for XP support).
+- The firmware date at 0006h is a FAT date; [3] shows how to display it
+  with DosDateTimeToFileTime / FileTimeToSystemTime / GetDateFormat.
+
+## OutIn behaviour (from the source)
+
+- The driver checks the OUT length against `MaximumTransferSize` = 65535,
+  not the packet size; longer buffers are split into packets by the USB
+  stack. The firmware answers per packet, so one call = one packet.
+- `USBD_SHORT_TRANSFER_OK` is always set on the IOCTL path.
+- An IN buffer smaller than the packet received is a data overrun: the call
+  fails, nothing is silently dropped.
+- METHOD_BUFFERED shares one kernel buffer; OUT and IN are started together.
+- Superseded rule (before the decoupled-read tests): "ask for exactly as
+  many IN bytes as the packet produces". The adopted design posts IN-only
+  reads of one max packet instead.
 
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
@@ -47,8 +67,8 @@ Read from `USB2LPT2.A51` (firmware, 2011-09-22) and `Usb2lpt.c` / `Usb2lpt.h`
 | 20 | n | busy-wait, n+1 loop passes of **~1.33 µs measured** (source says 1 µs or 4 µs) | – |
 | ≥ 21 | ? | user hook `usr2f` at 002Fh (stock: discard rest of packet) | ? |
 
-Built-in commands take **~6 µs each** on the FX2 (measured, IN status); there is no
-conditional or polling command.
+Built-in commands take **~5.4 µs each** plus ~26 µs per packet on the FX2
+(measured, see OVERLAPPED below); there is no conditional or polling command.
 
 ## Hooks and free memory
 
@@ -90,7 +110,9 @@ on data and control lines, stored in EEPROM). DirectIo off. Port D direction
 
 Derived:
 - USB round trip through USB2LPT.SYS: **~100 µs median, ~250 µs at p99.**
-- Stock microcode: **~6.1 µs per IN command** on the FX2.
+- Stock microcode: **~6.1 µs per IN command** on the FX2 (first estimate;
+  the later two-series fit separates it into ~26 µs per packet + ~5.4 µs
+  per command).
 - Opcode 20h: **~1.33 µs per count** (consistent with a 16-cycle loop at
   12 MIPS, not the 12 cycles the source comment assumes). Use a hardware
   timer, not instruction counting, for timing in the extension.

@@ -34,7 +34,7 @@ Severity tags as in round 1: **[SAFETY]** · **[DESIGN]** · **[FIX]** ·
 | 3.4 | Old timeout is an iteration count | **Decided** 2026-11-24: original units from the shim, scaling in the FX2. See 2.6. |
 | 3.5 | Shim notes: hooks process-wide, resume data, status image bits 2..0 | Hooks: **not in the shim spec** (the spec never says how the shim is attached; see 2.11). Resume data: covered by the reply's StrobeCount. Status bits 2..0: **open** (question 7). |
 | 4.1 | IOCTL table | **Done.** |
-| 4.2 | OutIn behaviour | **Open [FIX].** The OutIn paragraph in shim §2 (the one starting "The usb2lpt.sys driver implements the IOCTLs…") still says an oversized OUT buffer fails with STATUS_INVALID_PARAMETER and that a short IN buffer drops bytes ("??"). Both are wrong (limit is 65535; a short buffer is a data overrun). OVERLAPPED part is done. |
+| 4.2 | OutIn behaviour | **Done 2026-11-24** (OutIn paragraph rewritten as rules). Was: **Open [FIX].** The OutIn paragraph in shim §2 (the one starting "The usb2lpt.sys driver implements the IOCTLs…") still says an oversized OUT buffer fails with STATUS_INVALID_PARAMETER and that a short IN buffer drops bytes ("??"). Both are wrong (limit is 65535; a short buffer is a data overrun). OVERLAPPED part is done. |
 | 4.3 | Packet rules | **Partly.** Read-buffer rules are in. "One OutIn = one USB packet" is not stated explicitly. Rule 3 (every packet must produce a reply) is **obsolete** with decoupled reads — but see 2.1, which replaces it. |
 | 4.4 | Opcode 20h; 21h–2Fh; HID; feature register warning | 20h: table fixed, but §3.1 prose still says "number of 4us increments" **[FIX]**. 21h–2Fh: spec doesn't say the extension answers them with BAD_OPCODE **[GAP]**. HID "8 bytes" still there (minor). Feature-register warning only in the forbidden table, not at the register table (minor). |
 | 4.5 | Gaps | Board power/detect: **done** (0x31 bit 1); a status query is still not defined (minor). Reply size vs StrobeCount: **open**, and worse than thought (2.3). Assertion counter persists across operations/packets: **open**. Timeout location: **done** (reply StrobeCount = strobes produced). Discarded packets: **open**, but changed by the decoupled design (2.2). Long Busy waits block the main loop: implementation note (part 3). |
@@ -121,7 +121,7 @@ multiplies it by a small integer constant BUSY_TIMEOUT_SCALE (T.B.D.,
 probably 2 or 4) and times it in real microseconds. Written into shim §4.1;
 typo "BustDurationTImeout" fixed.
 
-### 2.7 [FIX] Small things in the shim spec
+### 2.7 [FIX] Small things in the shim spec (first three done 2026-11-24)
 - §3.1 prose: opcode 20h "number of 4us increments" → refer to the table
   (~1.33 µs per pass).
 - §3.2: "Higher-Level Functions (opcode 0x20..??)" → only 0x20 exists.
@@ -167,7 +167,7 @@ forgotten.
 - "Rules for calling OutIn" rule 2 ("ask for exactly as many IN bytes as
   the packet produces") contradicts the adopted 512-byte read rule.
 - "~6 µs each" vs the later fit of ~5.4 µs + 26 µs per packet.
-I'll fix these when the notes are reorganised (part 3).
+**Done 2026-11-24.**
 
 ---
 
@@ -217,8 +217,9 @@ the FIXME lines.
 
 ## 4. Decisions needed
 
-1. Part 3: OK to move the passages listed (I'd make the shim-spec edits and
-   create `extension-notes.md` in one go)?
+1. ~~Part 3: move the passages~~ **done 2026-11-24**: shim spec §2/§3/§4.4.1
+   and hardware description footnote 3 trimmed; evidence moved to
+   `usb2lpt-findings.md`, programming notes to the new `extension-notes.md`.
 2. 2.1: sequence numbers in configuration operations (layout change), the
    no-stock-reads-in-USB2LT48-packets rule, or both?
 3. 2.2: rest of the packet dropped after a discarded operation; config
