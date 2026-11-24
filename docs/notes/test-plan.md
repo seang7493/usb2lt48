@@ -300,10 +300,34 @@ look for:
   they slow down in proportion: from under 1 µs at 0 m to several µs at
   10 m. That eats directly into the strobe width, the Busy-sampling delay
   and the BackMux settling time.
-- Falling edges stay fast, and on a long unterminated cable they can ring.
-  Ringing on nStrobe could be seen by the LT48 as two strobes: a doubled
-  or skipped byte rather than a bit error. Look at it on the scope, and
-  count bytes in the echo test.
+- In the LT48, nStrobe goes through a 74HC14 Schmitt-trigger inverter
+  into a CPLD, which produces nBusy (to the MCU's P3.2) and, through a
+  second 74HC14 gate, Busy. Busy drives the DB25 pin and clocks a 74HC374
+  octal register that latches the data. So the data is latched a few gate
+  delays after nStrobe's *slow* rising edge crosses the Schmitt threshold.
+- The Schmitt input (about 1 V of hysteresis at 5 V) protects nStrobe from
+  double triggering on a slow, noisy rising edge, and from small ringing
+  after the fast falling edge. Only a ring large enough to go back above
+  the upper threshold (around 3 V) while nStrobe should be low would make
+  a false latch: a doubled byte rather than a bit error.
+- The data inputs of the 74HC374 have no hysteresis and need the CMOS
+  input-high level (3.5 V at 5 V supply) at the latch moment, more than
+  nStrobe needs to trigger. A data line going from 0 to 1 is released
+  before nStrobe goes low, so it has the strobe width plus nStrobe's own
+  rise time to get there. On a long cable both edges slow down together,
+  so the strobe width must grow with the cable's rise time to keep this
+  setup margin. Watch for this with patterns where many lines go 0 → 1
+  at once.
+- Busy comes back from a push-pull 74HC14 output: sharp edges, but on a
+  long cable they can ring at the driver board end. The FX2 samples
+  levels, not edges, so this only matters close to a sample.
+- If the FX2 samples Busy before the real rising edge has reached the
+  LT48, it still sees the previous "not busy" and moves on to the next
+  byte, changing the data before it was latched. The Busy-sampling delay
+  (T_rise + T_send, measured from releasing nStrobe) prevents this, and
+  must grow with the cable's rise time.
+- Look at nStrobe and Busy at the LT48 end on the scope, and count bytes
+  in the echo test.
 - Crosstalk between neighbouring wires grows with length (flat cables
   without a ground between signals are worst); the 55h/AAh pattern is
   aimed at this.

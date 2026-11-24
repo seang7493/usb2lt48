@@ -106,15 +106,23 @@ Note, the IEEE1284 standard defines several operating modes for a parallel inter
 
 Before a byte may be sent or acknowledged, the **nStrobe** pin must be high - logic '1' and the **Busy** pin must be low - logic '0'. The high voltage (5 Volts) on the **nStrobe** pin indicates the LT48 has power. The low voltage on the **Busy** pin indicates the LT48 is ready for the next byte transfer. As the LT48 is highly programmable, it is impossible in general to say how long one should wait for the **Busy** pin to return low. Slow commands should document maximum wait times. The **nStrobe** pin must be driven with an Open-Collector driver for it to also function as a Power-ON signal from the LT48 (and the PC must not be driving the **nStrobe** pin low). Standard Centronics parallel ports leave the **nStrobe** pin resting high while the interface is idle and apply a short low pulse to perform a byte transfer. This convention should also be followed when interfacing with the LT48 to allow sensing of the LT48 supply voltage by the PC on the **nStrobe** pin. It should be noted that standard Centronics parallel ports cannot read the logic level on this pin, this would require special logic. 
 
-The **Data N** and **nCommand** pins must be stable **T_setup** before a rising edge is applied to the **nStrobe** pin. 
-The **Data N** pins must be held stable for **T_hold** after a rising edge is applied to **nStrobe** pin.
-The **nCommand** pin must be held stable for **T_chold** after the **Busy** pin is sampled low.
+The **Data N** and **nCommand** pins must be stable **T_setup** before a rising edge is applied to the **nStrobe** pin.\
+The **Data N** pins must be held stable for **T_hold** after a rising edge is applied to **nStrobe** pin.\
+The **nCommand** pin must be held stable for **T_chold** after the **Busy** pin is sampled low.\
+The **Busy** signal for the previous transfer cycle will become invalid **T_persist** after a rising edge is applied to **nStrobe** pin.\
+The **Busy** signal for the in-progress transfer will become valid and may be sampled **T_send** after a rising edge is applied to **nStrobe**. Note, **Busy** may already be low by the time **T_send** expires.
 
-n.b. The value on the **Data N** pins is clocked into a register inside the LT48 by the rising edge of the **Busy** pin. The value on the **nCommand** pin is NOT clocked into a register and must be held stable for **T_chold** after **Busy** pin returns low. The rising edge of **Busy** follows the rising edge of **nStrobe** by a few logic propagation delays - i.e. a very short, hardware defined interval, less than **T_send**.
+n.b. The value on the **Data N** pins is clocked into a register inside the LT48 by the rising edge of the **Busy** pin. The value on the **nCommand** pin is NOT clocked into a register and must be held stable for **T_chold** after **Busy** pin returns low. See section "External nCommand latch (optional)" for more information.
 
-For a given byte transfer, the **Busy** pin becomes valid and may be sampled **T_send** after a rising edge is applied to **nStrobe**.
-
-n.b. **Busy** is NOT high DURING the rising edge of **nStrobe**. The LT48 follows the "Busy-after-Strobe" pattern described in IEEE1284 C.6. **T_send** is less than the minimum latency of the LT48 firmware servicing the request and clearing the **Busy** signal, so the **Busy** pin SHOULD always be high **T_send** after the **nStrobe** rising edge. However it is NOT safe to assume the **Busy** pin WILL always be high **T_send** after the **nStrobe** rising edge. The width of the **Busy** pulse is determined by when the LT48 firmware clears the flag. Abnormal conditions could cause the **Busy** pin to be cleared infintesimally soon after it is set and before the **T_send** delay has passed.
+> **An Aside** 
+> 
+> The LT48 **nStrobe** connector pin is first received by a 74HC14 Schmitt-trigger inverter and forwarded into a CPLD. The CPLD produces nBusy, which goes to the MCU (P3.2) and, through a second 74HC14 inverter, becomes the **Busy** signal. **Busy** drives the connector pin and also clocks a 74HC374 octal register, which samples the **Data N** pins. 
+>
+> High logic inputs to the 74HC374 register need to reach a valid CMOS high level (about 3.5 V at 5 V supply) before the register is clocked. High-going transitions are slower than low-going transitions because there are no high-side drivers, only pullup resistors. The high-going transitions determine worst-case timings. The **nStrobe** input has a lower threshold voltage than the data lines. It uses a Schmitt trigger receiver with hysteresis (about 1 V at 5 V supply), so a slow or noisy rising edge does not cause double clocking. This means the data setup times, **T_setup**, are longer than one might expect because the strobe threshold is lower than the data threshold - the strobe gets there faster. After **nStrobe** passes the initial receiving Schmitt trigger, the signal-cascade timing becomes less dependent on external conditions.
+>
+> For the programmer - **Busy** is NOT high DURING the rising edge of **nStrobe**. The LT48 follows the "Busy-after-Strobe" pattern described in IEEE1284 C.6. **T_send** is less than the minimum latency of the LT48 firmware servicing the request and clearing the **Busy** signal, so the **Busy** pin SHOULD always be high **T_send** after the **nStrobe** rising edge. However it is NOT safe to assume the **Busy** pin WILL always be high **T_send** after the **nStrobe** rising edge. The width of the **Busy** pulse is determined by when the LT48 firmware clears the flag. Abnormal conditions could cause the **Busy** pin to be cleared infintesimally soon after it is set and before the **T_send** delay has passed.
+>
+> So... when sending data to the LT48, Setup the data and let it settle **T_setup**. Generate a strobe, then spin for a while to let the strobe be received and the Busy signal to come back. Only then start polling the Busy signal.   
 
 After the **Busy** pin returns low and before another rising edge is applied to the **nStrobe** pin, return data may be read by the PC. Nibbles can be read in any order and there are no side-effects inside the LT48 associated with reading a nibble (or not). **BackData N** becomes valid **T_back** maximum after **Busy** returns low. After a change to **BackMux**, **BackData N** becomes valid **T_mux** later. The return data is held in a byte-wide register that will be loaded by the LT48 firmware coincident with the **Busy** pin being cleared. Continued reading of the same nibble-pair will return the same data byte. For a new data byte to become available, a new **nStobe** rising edge must be applied and **Busy** must once again return low.
 
@@ -131,8 +139,9 @@ If the PC does not require the return data (or padding), it does not need to be 
 |:---------|--------:|:------------------------
 | T_strobe |  500 ns | Minimum stobe pulse width, nStrobe falling edge to nStrobe rising edge
 | T_setup  |  100 ns | Minimum setup time, Data N and nCommand before nStobe rising edge
-| T_hold   |  100 ns | Minimum hold time, Data N after nStrobe rising edge
+| T_hold   |  300 ns | Minimum hold time, Data N after nStrobe rising edge
 | T_chold  |    0 ns | Minimum hold time, nCommand after Busy falling edge
+| T_persist|   50 ns | Minimum reaction delay, nStrobe rising to (previous cycle) Busy invalid  
 | T_send   |  200 ns | Minimum wait time after nStrobe rising edge before sampling Busy
 | T_back   |  500 ns | Minimum wait time after Busy falling before sampling BackData N
 | T_mux    |  100 ns | Maximum propagation delay BackMux to BackData
