@@ -4,9 +4,9 @@
  * Talks to USB2LPT.SYS (haftmann#software) through its user-mode IOCTLs and
  * checks what the rest of the USB2LT48 design depends on:
  *
- *   0. Find the adapter with the Configuration Manager: enumerate parallel
- *      port device interfaces and keep only those whose device node is
- *      served by the "usb2lpt" driver. No other port is ever opened, so no
+ *   0. Find the adapter with SetupAPI: enumerate parallel port device
+ *      interfaces and keep only those whose device node is served by the
+ *      "usb2lpt" driver. No other port is ever opened, so no
  *      IOCTL is ever sent to a real parallel port or another driver.
  *   1. The device is really USB2LPT.SYS            (IOCTL_VLPT_UserCfg, read only)
  *   2. XRAM can be read over EP0                   (IOCTL_VLPT_XramRead, vendor req A3h)
@@ -20,9 +20,15 @@
  * which touches no pins. Opcode 0Fh (feature register, port+407h) is refused
  * because the firmware burns it into the boot EEPROM on every change.
  *
+ * Runs on Windows XP and later. Only XP-era APIs are linked; CancelIoEx
+ * (Vista+) is looked up at run time and skipped if absent.
+ *
  * Build (32- or 64-bit, either works):
- *   MSVC : cl /W4 /O2 usb2lpt_probe.c          (cfgmgr32.lib via #pragma)
- *   MinGW: gcc -O2 -Wall -o usb2lpt_probe.exe usb2lpt_probe.c -lcfgmgr32
+ *   MSVC : cl /W4 /O2 usb2lpt_probe.c          (setupapi.lib via #pragma)
+ *   MinGW: gcc -O2 -Wall -o usb2lpt_probe.exe usb2lpt_probe.c -lsetupapi
+ * For XP the executable must be built with an XP-capable toolset (MSVC
+ * v141_xp, or MinGW with msvcrt): current MSVC toolsets produce programs
+ * that need Windows 7 or later.
  *
  * Usage:
  *   usb2lpt_probe [--list] [--index K] [-n N] [--no-timing] [--out OP VAL]
@@ -60,16 +66,18 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winioctl.h>
-#include <cfgmgr32.h>
-#include <initguid.h>      /* before devpkey.h: instantiate the DEVPKEYs and our GUID */
-#include <devpkey.h>
+#include <initguid.h>      /* instantiate our GUID */
+#include <setupapi.h>
+#ifndef MAX_DEVICE_ID_LEN
+#define MAX_DEVICE_ID_LEN 200   /* cfgmgr32.h */
+#endif
 #include <wchar.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef _MSC_VER
-#pragma comment(lib, "cfgmgr32.lib")
+#pragma comment(lib, "setupapi.lib")
 #endif
 
 /* ---- from Usb2lpt.h ------------------------------------------------------ */
@@ -627,10 +635,16 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
         Sleep(200);
         printf("       after 200 ms: %s\n", HasOverlappedIoCompleted(&req[0].ov) ? "completed (unexpected)" : "still pending (expected)");
         if (!HasOverlappedIoCompleted(&req[0].ov)) {
-            CancelIoEx(h, &req[0].ov);
-            Sleep(200);
-            printf("       CancelIoEx: %s\n", HasOverlappedIoCompleted(&req[0].ov)
-                   ? "request cancelled" : "no effect (driver has no cancel routine)");
+            /* CancelIoEx is Vista+: look it up so the program still loads on XP */
+            typedef BOOL (WINAPI *CancelIoEx_t)(HANDLE, LPOVERLAPPED);
+            CancelIoEx_t pCancelIoEx = (CancelIoEx_t)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CancelIoEx");
+            if (pCancelIoEx) {
+                pCancelIoEx(h, &req[0].ov);
+                Sleep(200);
+                printf("       CancelIoEx: %s\n", HasOverlappedIoCompleted(&req[0].ov)
+                       ? "request cancelled" : "no effect (driver has no cancel routine)");
+            } else
+                printf("       CancelIoEx: not available (Windows XP), skipped\n");
         }
         if (!HasOverlappedIoCompleted(&req[0].ov)) {
             /* Usb2lpt.c checks OutputBufferLength >= 4 although it reads the pipe
@@ -701,62 +715,50 @@ static void classify(Adapter *x)
         x->what = "unknown USB2LPT variant: NOT supported";
 }
 
+/* Reads a string (or multi-string) device registry property; "" if absent. */
+static void dev_prop(HDEVINFO hdi, SP_DEVINFO_DATA *dev, DWORD prop, WCHAR *buf, DWORD bytes)
+{
+    memset(buf, 0, bytes);
+    if (!SetupDiGetDeviceRegistryPropertyW(hdi, dev, prop, NULL, (PBYTE)buf, bytes - 2 * sizeof(WCHAR), NULL))
+        buf[0] = 0;
+}
+
 /* Fills up to max adapters, returns how many USB2LPT.SYS devices were found,
-   or -1 if the Configuration Manager call failed. */
+   or -1 if SetupAPI failed. Uses only calls available since Windows 2000/XP
+   (the DEVPKEY property calls of the Configuration Manager need Vista). */
 static int find_adapters(Adapter *a, int max)
 {
-    ULONG len = 0;
-    WCHAR *list = NULL, *p;
-    CONFIGRET cr;
+    HDEVINFO hdi;
+    SP_DEVICE_INTERFACE_DATA ifd;
+    DWORD i;
     int found = 0;
 
-    do {
-        cr = CM_Get_Device_Interface_List_SizeW(&len, (LPGUID)&GUID_USB2LPT_INTERFACE, NULL,
-                                                CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
-        if (cr != CR_SUCCESS) return -1;
-        free(list);
-        list = (WCHAR *)malloc(len * sizeof(WCHAR));
-        if (!list) return -1;
-        cr = CM_Get_Device_Interface_ListW((LPGUID)&GUID_USB2LPT_INTERFACE, NULL, list, len,
-                                           CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
-    } while (cr == CR_BUFFER_SMALL);   /* list changed between the two calls */
-    if (cr != CR_SUCCESS) { free(list); return -1; }
+    hdi = SetupDiGetClassDevsW(&GUID_USB2LPT_INTERFACE, NULL, NULL,
+                               DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (hdi == INVALID_HANDLE_VALUE) return -1;
 
-    for (p = list; *p; p += wcslen(p) + 1) {
-        WCHAR inst[MAX_DEVICE_ID_LEN], svc[64];
-        DEVPROPTYPE type;
-        ULONG size;
-        DEVINST dn;
+    ifd.cbSize = sizeof ifd;
+    for (i = 0; SetupDiEnumDeviceInterfaces(hdi, NULL, &GUID_USB2LPT_INTERFACE, i, &ifd); i++) {
+        union { SP_DEVICE_INTERFACE_DETAIL_DATA_W d; BYTE raw[sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W) + 1024]; } det;
+        SP_DEVINFO_DATA dev;
+        WCHAR svc[64], hwids[1024];
 
-        size = sizeof inst;
-        if (CM_Get_Device_Interface_PropertyW(p, &DEVPKEY_Device_InstanceId, &type,
-                                              (PBYTE)inst, &size, 0) != CR_SUCCESS)
+        det.d.cbSize = sizeof det.d;            /* size of the fixed part, not of the buffer */
+        dev.cbSize = sizeof dev;
+        if (!SetupDiGetDeviceInterfaceDetailW(hdi, &ifd, &det.d, sizeof det, NULL, &dev))
             continue;
-        if (CM_Locate_DevNodeW(&dn, inst, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
-            continue;
-        size = sizeof svc;
-        if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_Service, &type,
-                                     (PBYTE)svc, &size, 0) != CR_SUCCESS)
-            continue;
+        dev_prop(hdi, &dev, SPDRP_SERVICE, svc, sizeof svc);
         if (_wcsicmp(svc, USB2LPT_SERVICE) != 0)
             continue;                  /* a real parallel port or another driver: leave it alone */
 
         if (found < max) {
             Adapter *x = &a[found];
-            wcsncpy(x->path, p, 511);      x->path[511] = 0;
-            wcsncpy(x->instance, inst, MAX_DEVICE_ID_LEN - 1);
-            x->instance[MAX_DEVICE_ID_LEN - 1] = 0;
-            WCHAR hwids[1024];
-            size = sizeof x->name;
-            if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_FriendlyName, &type,
-                                         (PBYTE)x->name, &size, 0) != CR_SUCCESS)
-                x->name[0] = 0;
+            wcsncpy(x->path, det.d.DevicePath, 511);  x->path[511] = 0;
+            if (!SetupDiGetDeviceInstanceIdW(hdi, &dev, x->instance, MAX_DEVICE_ID_LEN, NULL))
+                x->instance[0] = 0;
+            dev_prop(hdi, &dev, SPDRP_FRIENDLYNAME, x->name, sizeof x->name);
             /* first hardware ID is the most specific: USB\VID_xxxx&PID_xxxx&REV_xxxx[&MI_xx] */
-            size = sizeof hwids;
-            memset(hwids, 0, sizeof hwids);
-            if (CM_Get_DevNode_PropertyW(dn, &DEVPKEY_Device_HardwareIds, &type,
-                                         (PBYTE)hwids, &size, 0) != CR_SUCCESS)
-                hwids[0] = 0;
+            dev_prop(hdi, &dev, SPDRP_HARDWAREID, hwids, sizeof hwids);
             x->vid = hex_after(hwids, L"VID_");
             x->pid = hex_after(hwids, L"PID_");
             x->rev = hex_after(hwids, L"REV_");
@@ -764,7 +766,7 @@ static int find_adapters(Adapter *a, int max)
         }
         found++;
     }
-    free(list);
+    SetupDiDestroyDeviceInfoList(hdi);
     return found;
 }
 

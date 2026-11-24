@@ -1,0 +1,238 @@
+# USB2LT48 test plan
+
+Status: draft, 2026-11-24. Nothing here is built yet.
+
+## 1. The problem
+
+LT48WDR.exe can't be used to test the shim and the FX2 extension
+completely:
+
+- It only issues the transfer types (TTs) that the device libraries for
+  the chips being programmed happen to use. We don't know how to make it
+  produce all of them.
+- It can't produce the error paths on demand: Busy timeouts, failed
+  assertions, resume after a timeout, aborts with operations in flight.
+- There is no reference system to compare against. The original driver
+  only runs on Windows XP and earlier, and no XP machine is available.
+
+So the shim and the extension are tested in layers, most of them without
+the LT48 or the FX2. The real application is the last step, a smoke test
+rather than the coverage test.
+
+## 2. Overview
+
+| Layer | What runs | Hardware | Tests |
+|---|---|---|---|
+| 1 | Shim core, linked into a test program | none | TT → packet encoding, reply → result decoding, error and resume handling |
+| 2 | Reference model of the original kernel plugin + simulated LT48 | none | The shim's results against what the original driver would have returned |
+| 3 | FX2 extension in an 8051 simulator + simulated LT48 | none | Byte loop, Receive Schedules, assertions, aborts, timeouts |
+| 4 | Shim + real FX2 + real LT48 running a test program | all | Everything end to end, with known answers |
+| 5 | LT48WDR.exe with the shim | all | Smoke test, and recordings for layers 1 and 2 |
+
+Layers 1–3 run on any PC (layer 3 also in the Linux workspace) and
+belong in an automated test run.
+
+## 3. Layer 1: shim core tests
+
+**Structure this requires.** The shim is split into:
+
+- a thin **hooking layer**: CreateFileA / DeviceIoControl / CloseHandle,
+  patched in LT48WDR.exe's import table only, plus the WinDriver IOCTL
+  dispatch. The device-library DLLs are not hooked: the application gives
+  them wrapper functions for the driver, and it is very unlikely that they
+  call the driver directly. (Process-wide inline hooks, suggested in the
+  round-1 review, are deferred unless that turns out to be wrong.);
+- a **core** with no Windows dependencies beyond plain C, that turns
+  `(TransferType, LtTransfer_t)` into USB2LT48 packets and turns reply
+  packets back into the `LtTransfer_t` results (BufferPtr, RequestSize,
+  ResumeData, return code);
+- a **transport** below the core (the real one calls IOCTL_VLPT_OutIn;
+  test ones are scripted or simulated).
+
+The test program links the core with a scripted transport.
+
+**Normal-DLL mode.** The shim DLL is also usable as an ordinary DLL,
+without the shim loader: a program (the test harness, or any other tool)
+loads it with LoadLibrary and calls exported functions directly. Loading
+the DLL must therefore not install any hooks by itself. Hooks are only
+installed when the shim loader asks for it, through an exported function
+called after injection (which also keeps hook installation out of
+DllMain).
+
+The exported API copies the **signatures of the Windows calls** the
+application uses on the old driver: `CreateFileA`, `DeviceIoControl` and
+`CloseHandle`, under the DLL's own names (prefix T.B.D., e.g.
+`U48_DeviceIoControl`), same parameters, same `WINAPI` calling convention,
+same return values and `SetLastError` codes. Code written for the old
+WinDriver kernel driver then works with the DLL after renaming the three
+calls. The hooks installed by the loader are thin wrappers that pass calls
+on `\\.\WINDRVR` handles to these same functions, so the hooked and the
+direct paths run the same code, and recorded application traffic can be
+replayed through the plain DLL unchanged.
+
+**Handles.** The DLL's CreateFileA returns a real handle to the NUL
+device (`\\.\NUL`, opened non-inheritable), so the application can pass
+it to any Windows function without harm. The DLL keeps a table of these
+handles; its DeviceIoControl and CloseHandle (and the hooks) route a call
+to the USB2LT48 session only if the handle is in the table, and pass
+anything else on unchanged. Points to watch:
+
+- The entry is removed from the table *before* the NUL handle is really
+  closed, because Windows may reuse the handle value straight away.
+- If the handle is closed some other way (plain CloseHandle in normal-DLL
+  mode, or NtClose), the table entry goes stale and the value may later
+  belong to an unrelated object. The DLL can check that a handle still
+  refers to `\Device\Null` (NtQueryObject, available on XP) before using
+  it. In normal-DLL mode the caller must use the DLL's CloseHandle.
+- A duplicated handle (DuplicateHandle) is not in the table, so calls on it
+  reach the real NUL device and fail harmlessly.
+
+**OVERLAPPED is not supported.** The DLL's DeviceIoControl fails with
+ERROR_NOT_SUPPORTED if lpOverlapped is not NULL; every call completes
+synchronously. (The application never passes one.) FILE_FLAG_OVERLAPPED
+in CreateFileA is accepted and ignored, because the application opens
+`\\.\WINDRVR` with that flag but still passes NULL to DeviceIoControl.
+
+**CreateFileW too.** The DLL exports both `CreateFileA` and
+`CreateFileW`, so code written for the old driver can use either form. Only
+the forms LT48WDR.exe actually imports are patched in its import table
+(CreateFileA, according to the driver spec). Each hooked call is handled by
+the DLL only if it opens `\\.\WINDRVR`; everything else goes to the
+original function.
+
+**Tests:**
+
+- Every TT, gen 1 and gen 2, with typical parameters: check the packets
+  produced byte for byte against expected values.
+- Boundary sizes: RequestSize 0, 1, 254, 255, 256, 7FFFh; vectors that
+  must be split across operations and USB packets; packets filled exactly
+  to the reply-size limit.
+- Assertion counter carried across operations and packets.
+- Replies fed back from a script: SUCCESS, ASSERT_FAILED at the first,
+  a middle and the last byte, BUSY_TIMEOUT at StrobeCount 0, k and n,
+  BAD_* codes, short replies, missing sequence numbers, replies out of
+  order.
+- Resume: a TT that timed out is restarted with the returned BufferPtr,
+  RequestSize and ResumeData, and the combined result equals an
+  uninterrupted run.
+- Abort handling: the a-bit toggles, operations already in flight are
+  accounted for, and the next transfer starts clean.
+
+## 4. Layer 2: reference model
+
+A small C model of the original kernel plugin, written from the Device
+Driver Interface Specification. For each TT it does what the old driver
+did: port reads and writes on a **simulated parallel port**, with the
+polling loop and the timeout counted the way the old driver counted it.
+
+The simulated parallel port is connected to a **simulated LT48**:
+
+- Busy goes high after each strobe and drops after a configurable time
+  (per byte, or from a script);
+- Busy can be made to stay high forever (hung LT48);
+- the returned byte for each strobe comes from a script, or by default
+  echoes the byte sent;
+- in Command Mode it can apply a pass/fail rule (bit 0) to test assertions;
+- it records every byte it received, with nCommand, in order.
+
+The same simulated LT48 is also attached behind the shim, through a
+transport that runs the USB2LT48 protocol in C (a software FX2). Each
+test runs a TT through both paths and compares:
+
+- the `LtTransfer_t` results returned to the application;
+- the byte stream the LT48 received (bytes and nCommand);
+- for errors: which byte failed, and where a timeout left the transfer.
+
+Writing the model is also a review of the driver spec: anything the model
+can't decide from the spec is a gap in the spec.
+
+The software FX2 is a test fixture, not product code. Layer 3 replaces it
+with the real extension.
+
+## 5. Layer 3: FX2 extension in an 8051 simulator
+
+Run the assembled extension (together with the stock firmware image) in
+an 8051 simulator, for example ucsim (s51) from SDCC. The simulated LT48
+from layer 2 is connected to the simulated port pins: port B (data), PA0
+nStrobe, PA1 nReset, PA2 nCommand, PA3 BackMux, PD7 Busy, PD3–PD6
+BackData, PD0–PD2 for the driver board detect.
+
+Packets go in through a simulated EP2 buffer and replies come out of EP6.
+Exactly how depends on what the simulator can model for the FX2's USB
+registers. If it can't, a small test entry point in the extension can call
+the hook directly with a packet in XRAM.
+
+Tests: the same scripts as layer 2, plus:
+
+- ChangeOperatingMode entry and exit, including NO_DRIVER_BOARD and
+  LT48_UNPOWERED;
+- pin sequencing: CTL0–2 and PA0/1/3 never both driving; nStrobe pulse
+  width; the delay before the first Busy sample after releasing nStrobe;
+- BAD_MODE, BAD_OPCODE, BAD_PARAMETER, BAD_PACKING;
+- the reply-size limit per operation and per USB packet;
+- timeouts, with the timeout count multiplied by BUSY_TIMEOUT_SCALE.
+
+Timing in the simulator is only approximate. Real timing is measured in
+layer 4.
+
+## 6. Layer 4: hardware in the loop
+
+Shim core + real transport + FX2 with the extension + driver board + LT48.
+
+**LT48 test program.** The LT48 runs code uploaded by the PC (soft opcodes
+LABTOOL_OP_70..77, code at XMem/CMem 4000h–47FFh). A small LT48-side test
+program would make every TT testable with known answers:
+
+- echo the byte received (or a function of it, e.g. its complement, so
+  stuck bits show);
+- hold Busy for a time given in the data;
+- never release Busy (timeout test);
+- return a chosen pass/fail pattern (assertion tests);
+- count bytes received, to check nothing was lost or repeated.
+
+**Clean-room note.** Writing this program needs the calling interface of
+the soft opcodes: entry point, how the program receives bytes, returns
+data and releases Busy. To keep with the project's working principle,
+this interface is written up as behaviour in the Parallel Interface
+Specification (by the author, who holds the firmware analysis). The
+program is then written from that specification. Alternatively the author
+writes this one small program himself.
+
+**Also measured here:** the timings marked T.B.C. in the parallel spec,
+the Busy-sampling delay, driver board power-up and settling (scope), the
+real value for BUSY_TIMEOUT_SCALE, and throughput with 2–4 packets in
+flight.
+
+## 7. Layer 5: LT48WDR.exe
+
+- Program, read and verify real chips from several device families.
+- The shim has a **logging mode** that records every TT with its
+  parameters and results (and optionally the USB packets) to a file.
+- Recorded sessions are converted into layer-1 and layer-2 test cases,
+  and replayed against every new build.
+- The logs show which TTs the application actually uses, per device
+  family. That decides priorities for anything not yet covered.
+
+## 8. Windows versions
+
+Windows XP (32-bit) is the minimum target (see the shim spec §2). Layers
+1–3 don't depend on the Windows version. What does:
+
+- the hooking layer and the build toolchain (XP needs an XP-capable
+  toolset: MSVC v141_xp, or MinGW with msvcrt);
+- the probe's `--overlapped` tests, which so far have only been run on the
+  development PC's Windows. XP's USB stack is older, so they must be
+  repeated there.
+
+No XP machine is available now. These checks are left for a volunteer or
+an XP virtual machine with USB passthrough.
+
+## 9. Order of work
+
+1. Minimal firmware extension and loader (in progress: version bytes,
+   hook answering one test opcode).
+2. Shim core / transport split, and layer 1.
+3. Simulated LT48 and the reference model (layer 2).
+4. Layer 3, as the extension grows.
+5. LT48 test program interface in the parallel spec, then layer 4.
+6. Layer 5 and the logging mode.
