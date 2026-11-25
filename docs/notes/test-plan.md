@@ -12,8 +12,9 @@ completely:
   produce all of them.
 - It can't produce the error paths on demand: Busy timeouts, failed
   assertions, resume after a timeout, aborts with operations in flight.
-- There is no reference system to compare against. The original driver
-  only runs on Windows XP and earlier, and no XP machine is available.
+- There is no reference system to compare against: no PC with a
+  suitable parallel port and a Windows version on which the original
+  driver runs is available.
 
 So the shim and the extension are tested in layers, most of them without
 the LT48 or the FX2. The real application is the last step, a smoke test

@@ -116,6 +116,50 @@ Decision: write the delays parametric from the start, with defaults for
 no cable, and find the real values by experiment (margin test, test plan
 §7.2).
 
+## Abort bit check
+
+Compare each USB2LT48 opcode's a bit (bit 3) with the expected a before
+dispatching. On a match, go straight on: RECOVERY_RESYNC needs no test in
+the main path, because a request that already matches is simply executed.
+Only on the mismatch path, which has to step over the operation anyway
+(configuration: 3 more bytes; data transfer: PacketLength more bytes),
+check whether it is ChangeOperatingMode (opcode bits 2..0 = 001) with
+RECOVERY_RESYNC (bit 3 of the parameter's low byte). If so, copy its a bit
+to the expected a and execute it normally; otherwise discard it. This
+keeps the exception handling out of the main-line code.
+
+## Driver board and LT48 monitoring
+
+Shim spec §4.4.1 ("Monitoring while powered"), hardware description §5.1.
+Implement it as a small **state machine**, not a subroutine that runs the
+whole test and waits inside it. Each call does at most one step and returns
+at once, so it can be called from the `usr36` main-loop hook and from inside
+the Busy-wait loops without stretching either.
+
+States (one byte of state, plus a timer reading):
+
+1. **WAIT** – nothing to do until the monitoring interval (~1 ms) has passed
+   since the last test. Then, if nStrobe is resting high, go to 2.
+2. **PULLED** – PD0 is driven low. On the next call: make PD0 an input
+   again, note the time, go to 3.
+3. **RELEASED** – once the settling delay (a few µs, T.B.D.) has passed,
+   read PD0 and PD2 and act on them:
+   - PD0 low → driver board gone: PD1 off, signals idle, set the
+     "board lost" flag.
+   - PD2 low → set the "LT48 unpowered" flag, otherwise clear it.
+   Go back to 1.
+
+Rules:
+- An operation that starts strobing must first put the machine back to WAIT,
+  releasing PD0 if it was in PULLED, so PD0 is never held low while nStrobe
+  moves. Simplest: the byte loop calls a one-instruction "monitor reset"
+  before its first strobe.
+- The data-transfer code only looks at the two flags (one bit test each), so
+  the main path stays fast: if "board lost" is set, fail with NO_DRIVER_BOARD;
+  if "LT48 unpowered" is set, fail with LT48_UNPOWERED.
+- Time comes from a free-running hardware timer, not from counting calls,
+  because the call rate differs between the main loop and the Busy wait.
+
 ## Long waits
 
 While the extension waits for Busy (up to ~6.5 s for LABTOOL_OP_4F, longer

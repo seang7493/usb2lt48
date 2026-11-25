@@ -1,11 +1,13 @@
 # USB2LT48
 
 Run the **LabTool-48 (LT48)** IC programmer from its original Windows
-software (`LT48WDR.exe`) on modern 64-bit Windows, without the original
-kernel-mode parallel-port driver, using a **USB2LPT** adapter
-(Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
+software (`LT48WDR.exe`) on Windows XP through to current 64-bit Windows,
+without the original kernel-mode parallel-port driver, using a **USB2LPT**
+adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 
-> Status: early bring-up. Private until ready; planned for release into the
+> Status: specification and bring-up. The specs are close to complete, the
+> adapter has been characterised with the probe tool, and the firmware
+> extension is next. Private until ready; planned for release into the
 > public domain.
 
 ## How it works
@@ -13,38 +15,67 @@ kernel-mode parallel-port driver, using a **USB2LPT** adapter
 ```
 LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.SYS ──USB──▶ FX2 firmware
   (no source)                    (intercepts,         (stock driver)       (stock USB2LPT +
-                                  batches)                                  LT48 extension) ──▶ driver board ──▶ LT48
+                                  translates)                               LT48 extension) ──▶ driver board ──▶ LT48
 ```
 
-- **Shim DLL** (`shim/`): injected into `LT48WDR.exe`. It catches the calls
-  meant for the old LT48 driver and turns them into USB2LPT microcode packets,
-  sent with `IOCTL_VLPT_OutIn`.
-- **Firmware extension** (`firmware/`): an 8051 module (ASEM-51) that the
-  shim uploads into the free user area (0039h–0FFFh) of the stock USB2LPT
-  firmware with `IOCTL_VLPT_XramWrite`, then hooks into the opcode ≥ 21h
-  entry at 002Fh. Handshake loops that depend on what the LT48 answers run on
-  the FX2 rather than costing a USB round trip each. Nothing is flashed:
-  unplug the adapter and it's back to stock.
-- **Tools** (`tools/`): bring-up and test utilities.
+- **Shim DLL** (`shim/`): loaded into `LT48WDR.exe` by a small loader, which
+  patches the program's import table so its calls on the old WinDriver device
+  go to the DLL. The DLL turns each transfer into USB2LT48 operations and
+  sends them through `IOCTL_VLPT_OutIn`, with several packets in flight and
+  replies matched by sequence number. It can also be used as an ordinary DLL
+  with the same call signatures as the Windows functions, so other code
+  written for the old driver can use it directly.
+- **Firmware extension** (`firmware/`): an 8051 module (ASEM-51) uploaded at
+  run time into the free area (0039h–0FFFh) of the stock USB2LPT firmware
+  with `IOCTL_VLPT_XramWrite`, and hooked into the opcode ≥ 21h entry at
+  002Fh. It runs the byte-by-byte handshake with the LT48 on the FX2, so a
+  whole block costs one USB round trip instead of one per byte. Nothing is
+  flashed: unplug the adapter and it's back to stock.
+- **Driver board** (`driver_board/`): sits between the adapter and the LT48.
+  74LVC07 open-collector drivers towards the LT48, a latch on the return
+  path, and detection of the board and of a powered LT48.
+
+## Current state
+
+| Part | State |
+|---|---|
+| Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written; second review mostly closed (`docs/notes/spec-review-2.md`) |
+| USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads (`docs/notes/usb2lpt-findings.md`) |
+| Driver board | Designed and built (KiCad files in `driver_board/`); power-up settling still to be measured |
+| Firmware extension | Next: minimal extension and loader, then ChangeOperatingMode with loopback for USB stress testing |
+| Shim DLL | Architecture agreed (protocol spec section 5); not started |
+| Test plan | `docs/notes/test-plan.md` |
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `docs/specs/` | Project specifications (interfaces, protocol, hardware) |
-| `docs/notes/` | Findings from reading the USB2LPT sources, measurements |
+| `docs/specs/` | Project specifications (see `docs/specs/README.md`) |
+| `docs/notes/` | Reviews, findings and measurements, test plan, notes for writing the firmware |
+| `driver_board/` | Driver board design: KiCad project, schematic, Gerbers, BOM |
 | `firmware/` | FX2 extension module (8051 assembly, ASEM-51) |
-| `shim/` | Shim DLL for `LT48WDR.exe` |
-| `tools/usb2lpt_probe/` | Step 1 probe: driver check, XRAM fingerprint, registers, timing |
-| `third_party/` | Local copies of third-party sources, **not committed** (see below) |
+| `shim/` | Shim DLL and loader for `LT48WDR.exe` |
+| `tools/usb2lpt_probe/` | Probe: adapter discovery, firmware fingerprint, registers, timing, overlapped I/O tests |
+| `tools/msvc.cmd` | Runs a command with the Visual Studio C/C++ build environment set up |
+| `third_party/` | Local copies of third-party sources and tools, **not committed** (see below) |
+
+## Building
+
+- **C tools and the DLL:** Visual Studio Build Tools (MSVC). From VS Code,
+  the build task in `.vscode/tasks.json` runs the compiler through
+  `tools/msvc.cmd`. Windows XP builds need an XP-capable toolset (MSVC
+  v141_xp, or MinGW with msvcrt).
+- **Firmware:** ASEM-51 v1.3. Put the Windows version in
+  `third_party/asem51/` and use `ASEMW.EXE`, the 32-bit console build
+  (`ASEM.EXE` and `ASEMX.EXE` are DOS programs).
 
 ## Third-party material
 
 The USB2LPT firmware, driver and their include files are by
 haftmann#software and are not part of this repository. Keep local copies in
 `third_party/` (ignored by git) and refer to them by name and version. The
-proprietary LabTool-48 software and its original driver are likewise never
-committed.
+same goes for ASEM-51. The proprietary LabTool-48 software and its original
+driver are never committed.
 
 ## License
 

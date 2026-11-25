@@ -125,3 +125,30 @@ Power-up sequence:
 
 Power-down: set all signals to the Driver Board high, then drive PD1 low. The capacitors discharge through the FX2 pin. Allow the same 2ms before running the detection checks again. While unpowered, the LVC07A outputs are high-impedance, so the LT48 sees all its inputs pulled high by its own pull-up resistors, which is its idle state.
 
+**Monitoring while powered.** The Driver Board could be unplugged after power is applied, and another parallel device plugged in its place would short PD1 to ground. To catch this, the board is checked regularly while powered, using the 100K resistor between nStrobe and PD0, without strobing the LT48:
+
+1. With nStrobe resting high, drive PD0 low for a moment, then make it an input again.
+2. After a short fixed delay, read PD0. With the board present, the 100K resistor pulls PD0 back to the high nStrobe level within a few microseconds (100K times roughly 10-20pF of pin and trace capacitance). Pulling PD0 low costs only about 33uA through the resistor.
+3. If PD0 still reads low, the board is gone: switch PD1 off at once.
+
+If another parallel device has been plugged in, pins 21-23 are grounded and PD0 stays low, so the dangerous case is always caught. If nothing at all is connected, PD0 floats and normally stays low for much longer than the delay, as the FX2 port pins have no pull-ups. Should leakage ever pull it high in time, the test passes wrongly, but then PD1 is not connected to anything and no harm is done.
+
+The same check reads PD2: if it is low, the LT48 has been switched off. This endangers nothing, so the board stays powered, but it lets the firmware report the condition at once instead of waiting for the LT48 to respond.
+
+**FIXME** measure how quickly PD0 returns high with the board present, and choose the delay with a margin.
+
+### 5.2. Timing through the Driver Board and cable
+
+The LT48 timings in [1] (section 5, T_setup, T_strobe, T_send and so on) are specified at the LT48's own DB25 connector. That connector is the only fixed point of reference. Between it and the FX2 pins are the Driver Board and, usually, a parallel cable, and every combination of board and cable behaves a little differently. This section does not add timing figures for that path. It describes how the path shifts the LT48's timings as seen from the FX2, so the firmware can allow for it.
+
+**Edges towards the LT48.** The Driver Board drives the LT48 inputs with open-collector outputs, and the LT48's own pull-up resistors pull them high. Falling edges are driven and fast. Rising edges are only as fast as the pull-ups can charge the line, the LT48 input network and the cable. [1] gives a typical rise latency, T_rise_0, of about 830ns with no cable. A cable adds capacitance roughly in proportion to its length, so rising edges get slower as the cable gets longer, while falling edges change little. Propagation delay along the cable is small by comparison (about 5ns per metre).
+
+**Consequences for the firmware.** Each LT48 timing in [1] has to be met at the LT48 connector, so the FX2 must add the delay of the path in front of it:
+
+- **Busy sampling delay.** After the FX2 releases nStrobe, the rising edge reaches the LT48's input threshold only after the rise latency. [1] allows Busy to be sampled T_send after that edge, at the connector. Busy then travels back to the FX2 through the cable and the Driver Board. So the FX2 must wait at least the rise latency plus T_send before its first Busy sample (about 1.1us with no cable), and longer with a cable. Sampling too early sees the previous cycle's "not busy": the FX2 then moves on and changes the data before the LT48 has latched it.
+- **Strobe width and data setup.** A data line going high is released at the same time as, or before, nStrobe goes low, and must reach a valid high level at the LT48's data register before the strobe's rising edge latches it (see [1]). Slow rising edges eat into this margin, so the strobe width must grow with the cable's rise time.
+- **Return path.** Busy and BackData come back from the LT48's push-pull outputs, so their edges stay sharp, but they arrive a little later and may ring on a long cable. T_back and T_mux are measured at the LT48 connector and need a small allowance for the return path.
+
+**Approach.** The firmware keeps these delays as adjustable values rather than fixed constants. Defaults are chosen for the Driver Board plugged directly into the LT48. The shim DLL may lengthen them, for example from a user setting for a long cable. Suitable values for given cables are found by measurement, by shortening each delay step by step until errors appear (see `docs/notes/test-plan.md`, section 7.2, and `docs/notes/extension-notes.md`), not specified here.
+
+**FIXME** measure rise times at the LT48 connector on a CRO, with no cable and with typical cables, and choose default delays with a safety margin.

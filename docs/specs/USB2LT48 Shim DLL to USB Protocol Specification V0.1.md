@@ -49,15 +49,20 @@ The USB2LPT project offers serveral ways for the PC to communicate with the remo
 
 The USB2LPT project has several "Releases". These are not simple bug fixes or feature additions. Each release is built around a different microcontroller. We will use USB2LPT "Release 1.7". This supports USB High Speed. It uses the Cypress EZ-USB CY7C68013A-56LFXC microcontroller which uses the "FX2LP" core or simply **FX2**. It contains a 8051 ISA core clocking at 48 MHz. Instructions execute in a small number of clock cycles, compared to the 12-cycle units of the original 8051, so code runs much faster. It bootloads it's firmware from an external I2C EEPROM, up to 16K bytes, which can be reprogrammed. The EEPROM specified on the schematic is 8K bytes. The EEPROM on the board purchased by the author is 16K bytes. Less than 4K is used for the "factory" firmware.
 
-The USB2LPT adapter devices have USB vendor / product strings of "USB\VID_16C0&PID_06B3&MI_00". The USB2LPT windows installer causes the "usb2lpt[.ntx86|.ntamd64].sys" kernel driver to be loaded when the device is inserted. The kernel driver creates a "\\\\.\LPTn" parallel port for user space applications to open. An unprogrammed FX2 device will be at "USB\VID_04B4&PID_8613"
+The FX2 version of the USB2LPT adapter (release 1.7) appears in Windows as interface 0 of a USB device, with the hardware ID "USB\VID_16C0&PID_06B3&REV_4621&MI_00" (REV_4620 on some units). The USB2LPT windows installer causes the "usb2lpt[.ntx86|.ntamd64].sys" kernel driver to be loaded when the device is inserted. The kernel driver creates a "\\\\.\LPTn" parallel port for user space applications to open. An unprogrammed FX2 device will be at "USB\VID_04B4&PID_8613"
 
 **Finding the adapter.** Opening every `\\.\LPTn` in turn and probing it, as documented in [3], is not acceptable: it sends USB2LPT-private IOCTLs to ports served by other drivers. LPT names are also unreliable: the driver numbers its `\DosDevices\LPTn` links itself, independently of the name Windows displays. Instead, the adapter is found with SetupAPI (setupapi.h), without talking to any device until the right one is identified.
 
-**Supported Windows versions:** Windows XP (32-bit) and later. XP is the last version on which the original LT48 software ran with its own driver, so it is the most likely test platform. The shim may therefore only link functions that exist on XP. Newer functions (for example CancelIoEx, or the DEVPKEY property functions CM_Get_Device_Interface_Property and CM_Get_DevNode_Property, all Vista and later) may only be used if looked up at run time with a working fallback. The discovery steps below use only functions available on XP:
+**Supported Windows versions:** Windows XP (32-bit) and later. Windows XP was current while the LT48 was being sold, and PCs of that time often still had a parallel port, so users may well have an XP machine set up for the LT48. Modern PCs have no parallel port, plug-in parallel port cards are unlikely to sit at the I/O address the application expects, and laptops have no way to add one. The shim DLL therefore has to work on both old and current Windows, and may only link functions that exist on XP. Newer functions (for example CancelIoEx, or the DEVPKEY property functions CM_Get_Device_Interface_Property and CM_Get_DevNode_Property, all Vista and later) may only be used if looked up at run time with a working fallback. The discovery steps below use only functions available on XP:
 
 1. **SetupDiGetClassDevs** with the driver's interface class GUID (Vlpt_GUID = GUID_DEVINTERFACE_PARALLEL) and DIGCF_PRESENT | DIGCF_DEVICEINTERFACE, then **SetupDiEnumDeviceInterfaces**. This also lists real parallel ports.
 2. For each interface: **SetupDiGetDeviceInterfaceDetail**, which returns the interface path and the device it belongs to, then **SetupDiGetDeviceRegistryProperty** with **SPDRP_SERVICE**. Keep only devices whose service is **"usb2lpt"** (the AddService name in usb2lpt.inf). This identifies the kernel-mode driver without opening anything.
-3. Check the first hardware ID (SetupDiGetDeviceRegistryProperty with **SPDRP_HARDWAREID**): it must be USB\VID_16C0&PID_06B3&**REV_4620** or **REV_4621**. USB2LPT.SYS also serves adapters built on other chips (PIDs 06B4, 06B5, 06B6, and PID 06B3 with REV_0513 for the AVR version). These are rejected with a message saying the adapter is not the FX2 (CY7C68013A) version.
+3. Check the hardware IDs (SetupDiGetDeviceRegistryProperty with **SPDRP_HARDWAREID**). Hardware IDs are compared as **whole strings**, ignoring case, the way Windows matches them against an INF file; they are never taken apart into fields. (Device instance IDs are opaque and are not used at all.) The device is accepted if its hardware ID list contains one of:
+   - `USB\VID_16C0&PID_06B3&REV_4620&MI_00`
+   - `USB\VID_16C0&PID_06B3&REV_4621&MI_00`
+   - any extra ID listed by the user in the environment variable **USB2LT48_ACCEPT_HWID** (several IDs separated by ';'), in case a future Windows version builds the IDs differently. Tools may also take extra IDs on their command line.
+
+   USB2LPT.SYS also serves adapters built on other chips. Their IDs, as listed in usb2lpt.inf, are `USB\VID_16C0&PID_06B4&MI_00`, `USB\VID_16C0&PID_06B5` and `USB\VID_16C0&PID_06B6&MI_00`, and `USB\VID_16C0&PID_06B3&MI_00` without an accepted revision (for example the AVR version, REV_0513). A device with one of these is rejected with a message saying the adapter is not the FX2 (CY7C68013A) version; any other device with a message saying it is not a supported USB2LPT, and how to add an ID if it is.
 4. Open the **device interface path** with CreateFile, not an LPT name.
 5. Read the XRAM from 0x0000 (IOCTL_VLPT_XramRead) and check the firmware fingerprint: LJMP (0x02) at 0x0000, firmware date 2011-09-22 (bytes 0x36 0x3F at 0x0006) and the RESUME interrupt routine at 0x0033 (0xC2 0xDC 0x32). This is needed because the older EZ-USB AN2131 firmware (USB2LPT.A51) shares VID, PID and REV with the FX2 version. A mismatch gives a message saying the adapter does not run the firmware USB2LT48 is built for.
 
@@ -144,7 +149,7 @@ To access the protocol from user-space
 
 ### 3.1. USB2LPT opcodes
 
-The USB2LPT API documentation defines Opcodes bytes over the range 0x00..0x24, but the source code for Version 1.7 implements only up to and including Opcode 0x20. Higher opcodes are redirected to a user-defined opcode handler. Opcodes 0x00..0x0F encode writes to the emulated io address space, Opcodes 0x10..0x1F encode reads from the emulated io address space. Opcode 0x20 is a short delay with an 8-bit duration parameter (see the table below). To err on the side of caution, we reserve all opcodes up to 0x2F for functions defined by the USB2LPT project. We define our own custom opcodes over the range 0x30..0xFF. These are documented in section 4.1 below.
+The USB2LPT API documentation defines Opcodes bytes over the range 0x00..0x24, but the source code for Version 1.7 implements only up to and including Opcode 0x20. Higher opcodes are redirected to a user-defined opcode handler. Opcodes 0x00..0x0F encode writes to the emulated io address space, Opcodes 0x10..0x1F encode reads from the emulated io address space. Opcode 0x20 is a short delay with an 8-bit duration parameter (see the table below). To err on the side of caution, we reserve all opcodes up to 0x2F for functions defined by the USB2LPT project. The USB2LPT protocol makes the size of every operation predictable from its opcode, so we assume that any future special function opcode in the range 0x21..0x2F, like 0x20, takes one parameter byte and returns no data. The USB2LT48 firmware extension treats opcodes 0x21..0x2F accordingly: it skips the opcode and its parameter byte, does nothing, returns nothing and continues with the next operation. No error is reported, because a reply would break the assumption that these opcodes return no data. The shim DLL never sends them. The API documentation [3] already defines 0x21 to 0x24 as bit operations on the emulated ports (set, reset and toggle a bit, and wait for a bit to reach a level). Each takes one bit-address byte and returns nothing, which fits this assumption. **TENTATIVE:** the extension may implement them as documented in [3], for example to toggle the nReset line. Opcode 0x24 (wait for a bit) would need a timeout, since [3] defines none. We define our own custom opcodes over the range 0x30..0xFF. These are documented in section 4.1 below.
 
 ```
 | bitfield |
@@ -246,13 +251,22 @@ For a **Receive Schedule** of **ArrayTest**, the assertion test need not occur o
 
 The number of generated strobes before the first assertion test can also be specified with the **AssertionCheckCounter** operation. By default the assertion test data strobe counter is initialized to zero whenever an **AssertionCheckPeriod** is specified. If both are to be specified, **AssertionCheckPeriod** must be specified before **AssertionCheckCounter**. The counter increments after each data strobe and when it reaches **AssertionCheckPeriod**, the assertion check is performed and the counter is reset to zero. specifying an **AssertionCheckCounter** equal to **AssertionCheckPeriod** means that the value readable before the first strobe is generated has a pending assertion test. This may be useful for recovering from a timeout of a previous assertion testing operation. Specifying an **AssertionCheckCounter** greater than **AssertionCheckPeriod** is illegal and will cause the FX2 to abort with a **ReturnCode** of **BAD_PARAMETER**.
 
+Like every configuration value (section 4.4), the assertion counter persists across operations and USB packets, so a long vector split into many operations is checked at the same period as one long operation. Unlike the other values, it also changes by itself: it counts every data strobe produced. After an abort it holds the count reached at the point the transfer stopped; the shim DLL may set it explicitly with **AssertionCheckCounter** before resuming.
+
 ### 4.3. Abort Recovery
 
- The high level transfer types from [1] may be represented as several operations from this protocol. These operations can be bundled into USB packets together and even queued with several USB packets "in flight" at any given time. If an error occurs and a transfer needs the be aborted, this can be managed with the **a** bit. The **a** bits written to operation packets are initially "0". When the the PC receives an error report that the transfer will be aborted, it stops sending that transfer and toggles it's **a** state, such that any new transfers will be sent with the opposite **a** bit. When a situation arises where a transfer needs to be abandoned, the remote processor sends an error message informing the PC that it is aborting and discards all operation packets received with the same **a** bit as the aborted operation. All operation packets bundled into a USB packet must have the same **a** bit value.
+The high level transfer types from [1] may be represented as several operations from this protocol. These operations can be bundled into USB packets together and even queued with several USB packets "in flight" at any given time. If an error occurs and a transfer needs to be aborted, the operations already sent after the failed one must not be executed. This is managed with the **a** bit: bit 3 of the opcode of **every USB2LT48 operation**, data transfer and configuration operations alike. USB2LPT operations (opcodes 0x00..0x2F) have no **a** bit.
+
+- The FX2 keeps an **expected a** value while in USB2LT48_MODE. Entering the mode sets it to '0' (section 4.4.1, step 7). The shim DLL keeps its own copy. Outside USB2LT48_MODE there is no expected **a**, and the **a** bit of ChangeOperatingMode is not checked.
+- If the shim DLL is unsure of the FX2's expected **a** (for example after its own state was lost), it sends ChangeOperatingMode with the **RECOVERY_RESYNC** flag. That request is executed whatever its **a** bit: the FX2 first sets its expected **a** to the request's **a** bit, then processes the request. If the request fails, the expected **a** is toggled as for any failed operation. Either way the shim DLL knows the result: the request's **a** bit after SUCCESS, its opposite after an error.
+- An operation whose **a** bit equals the expected **a** is executed. An operation whose **a** bit differs is discarded without a reply, with one exception: a ChangeOperatingMode request with the **RECOVERY_RESYNC** flag. Instead of discarding it, the FX2 takes its **a** bit as the new expected **a** and executes it normally.
+- When an operation fails, i.e. its **ReturnCode** is anything other than **SUCCESS**, the FX2 sends that error reply, toggles its expected **a**, and discards the remainder of the current USB packet, including any USB2LPT operations in it.
+- When the shim DLL receives an error reply, it stops sending the failed transfer, toggles its own **a**, and sends all new operations with the new value. Operations still in flight with the old value are discarded by the FX2 and produce no replies; the shim DLL recognises them by their missing sequence numbers.
+- All USB2LT48 operations bundled into one USB packet must have the same **a** bit value.
 
 ### 4.4. Configuration
 
-Configuration settings are changed with configuration opcodes and associated packets. Configuration options are write only. Each opcode is followed by a **SequenceNumber** and a two-byte parameter, and each produces a reply carrying the **ReturnCode** and the same **SequenceNumber** (section 4.7.1). If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
+Configuration settings are changed with configuration opcodes and associated packets. Configuration values live in the FX2's environment: once set, a value persists across operations, USB packets and aborts until it is changed by another configuration operation, or reset to its default by entering USB2LT48_MODE (section 4.4.1, step 6). **ChangeOperatingMode** and **HighOrderWordForNext** are accepted at any time. All other configuration opcodes are only accepted in USB2LT48_MODE; outside it they are rejected with **BAD_MODE** (section 4.4.1). Configuration options are write only. Each opcode is followed by a **SequenceNumber** and a two-byte parameter, and each produces a reply carrying the **ReturnCode** and the same **SequenceNumber** (section 4.7.1). If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
 **HighOrderWordForNext** setting must immediately preceed the word it extends. It resets to zero after any other operation. It will produce a **SUCCESS** **ReturnCode**.
 
 #### 4.4.1. Preparing for LabTool-48 requests
@@ -269,7 +283,11 @@ The **ChangeOperatingMode** configuration option prepares or undoes the hardware
 |     2 | LOOPBACK      | '1' = diagnostic loopback: simulate an LT48 that returns what it was sent (see below).
 |       |               | Only valid together with bit 0 = '1' and bit 1 = '0'.
 |       |               | '0' = normal operation on the port pins.
-| 15..3 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
+|     3 | RECOVERY_RESYNC | '1' = execute this request whatever its **a** bit, first setting the expected **a** to this request's **a** bit
+|       |               | (section 4.3). Lets the shim DLL resynchronise without knowing the FX2's current expected **a**.
+|       |               | '0' = the request obeys the normal **a** bit rule, and entering USB2LT48_MODE sets the expected **a** to '0'.
+| 15..4 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
+| 31..16 | (reserved)   | Upper flag bits, given with a preceding **HighOrderWordForNext** (zero if none). Must be '0', as above.
 ```
 
 **TENTATIVE** list of actions. More initialization is expected to be added here as the firmware develops.
@@ -282,7 +300,7 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1).
 5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
-7. The expected abort bit **a** is reset to '0'.
+7. The expected abort bit **a** is set to '0'. With RECOVERY_RESYNC = '1' it is instead left at the **a** bit of this request (set when the request was accepted).
 
 With bit 2 (LOOPBACK) = '1', only steps 6 and 7 are performed. Steps 1 to 5 are skipped: the port pins, LEDs and Driver Board stay exactly as the stock firmware left them.
 
@@ -291,6 +309,11 @@ Powering the Driver Board (bit 1 = '1', after the steps above). See [4] section 
 1. With PD0..PD2 as inputs, toggle nStrobe and check that PD0 follows it, in both directions and several times (allow >= 10us settling through the 100K resistor). If not: **ReturnCode** = **NO_DRIVER_BOARD**, power stays off.
 2. Check that PD2 reads high (powered LT48 on the far side). If not: **ReturnCode** = **LT48_UNPOWERED**, power stays off.
 3. Make PD1 a high output and wait >= 2ms for the supply to settle.
+
+**Monitoring while powered (TENTATIVE).** While the Driver Board is powered, the FX2 checks regularly that it is still there and that the LT48 is still powered (see [4] section 5.1 for the electrical test). The checks are only made while nStrobe rests high: between operations, and while waiting for Busy, so a long Busy wait does not delay them. The interval is T.B.D., of the order of 1ms.
+
+- **Driver Board gone** (PD0 does not return high after being briefly pulled low): PD1 is switched off at once and all signals towards the LT48 are set idle. The FX2 stays in USB2LT48_MODE, but as if DRIVER_POWER had been cleared. The operation in progress, if any, and every later data transfer operation fail with **NO_DRIVER_BOARD** and the usual abort (section 4.3), without producing strobes. The shim DLL recovers by sending ChangeOperatingMode with DRIVER_POWER again.
+- **LT48 unpowered** (PD2 low): nothing is endangered, so the Driver Board stays powered. The operation in progress, if any, ends at once with **LT48_UNPOWERED** instead of waiting for its Busy timeout, and every data transfer operation fails the same way, without producing strobes, as long as PD2 stays low. Once the LT48 is powered again, operations run normally; re-initialising the LT48 after its power cycle is up to the application.
 
 Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 
@@ -310,12 +333,12 @@ Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and t
 
 Corner cases:
 
-- Entering USB2LT48_MODE while already in it repeats the full initialization and returns **SUCCESS** (or a power-up error code). This lets a new session start cleanly after the application crashed without leaving the mode.
+- Entering USB2LT48_MODE while already in it repeats the full initialization and returns **SUCCESS** (or a power-up error code). This lets a new session start cleanly after the application crashed without leaving the mode. It is also what a ChangeOperatingMode with **RECOVERY_RESYNC** does (section 4.3). One exception: if the Driver Board is already powered and the request still has DRIVER_POWER = '1', the power is left on. PD1 stays a high output through step 1, and the detection and power-up steps are skipped. The Driver Board holds no state that a power cycle would clear; the only latch on it (nCommand) is refreshed by step 2, which sets nCommand to its idle level while Busy is low.
 - Leaving USB2LT48_MODE while not in it does nothing and returns **SUCCESS**.
 - Bit 1 = '1' with bit 0 = '0' is rejected with **BAD_PARAMETER**.
 - Bit 2 = '1' with bit 0 = '0', or with bit 1 = '1', is rejected with **BAD_PARAMETER**.
 - Switching between normal USB2LT48_MODE and loopback (re-entering with bit 2 changed) first performs the steps for leaving USB2LT48_MODE, so the Driver Board is powered down and the pins are released before loopback starts.
-- Any opcode >= 0x40 received while NOT in USB2LT48_MODE is rejected with **BAD_MODE** and nothing is driven.
+- Any USB2LT48 opcode other than ChangeOperatingMode and HighOrderWordForNext (i.e. any other configuration opcode, or any opcode >= 0x40) received while NOT in USB2LT48_MODE is rejected with **BAD_MODE** and nothing is changed or driven. As for any error, the remainder of the USB packet is discarded; there is no expected **a** to toggle outside USB2LT48_MODE.
 
 While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, except where this table allows them. The firmware cannot block them (the stock firmware handles opcodes 0x00..0x20 before the extension sees them), so the shim must obey these rules:
 
@@ -346,23 +369,15 @@ While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, exc
 |          |
 |          | Configuration Opcodes.
 |          |
-| 0011ffff | Configuration Opcodes. General Form.
-| 00110000 | HighOrderWordForNext     (WORD) See section **Busy Duration Timeout**
-| 00110001 | ChangeOperatingMode      (WORD) See section **Preparing for LabTool-48 requests**
-| 00110010 | BusyDurationTimeout      (WORD) See section **Busy Duration Timeout**
-| 00110011 | AssertionCheckIgnoreBits (WORD) See section **Assertion Testing**
-| 00110100 | AssertionCheckPeriod     (WORD) See section **Assertion Testing**
-| 00110101 | AssertionCheckCounter    (WORD) See section **Assertion Testing**
-| 00110110 | (undefined) 
-| 00110111 | (undefined) 
-| 00111000 | (undefined) 
-| 00111001 | (undefined) 
-| 00111010 | (undefined) 
-| 00111011 | (undefined) 
-| 00111100 | (undefined)
-| 00111101 | (undefined) 
-| 00111110 | (undefined) 
-| 00111111 | (undefined)
+| 0011afff | Configuration Opcodes. General Form.
+| 0011a000 | HighOrderWordForNext     (WORD) See section **Busy Duration Timeout**
+| 0011a001 | ChangeOperatingMode      (WORD) See section **Preparing for LabTool-48 requests**
+| 0011a010 | BusyDurationTimeout      (WORD) See section **Busy Duration Timeout**
+| 0011a011 | AssertionCheckIgnoreBits (WORD) See section **Assertion Testing**
+| 0011a100 | AssertionCheckPeriod     (WORD) See section **Assertion Testing**
+| 0011a101 | AssertionCheckCounter    (WORD) See section **Assertion Testing**
+| 0011a110 | (undefined) 
+| 0011a111 | (undefined) 
 ```
 
 **High Opcode bit Permutations** where 2 MSBs are not zero ( cc != 00 )
@@ -373,7 +388,7 @@ While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, exc
 |---------:|:--------------------------------------
 | cc------ | Command Mode options
 | --nn---- | Receive Nibble options
-| ----a--- | Acknowledge bit
+| ----a--- | Abort bit
 | -----rrr | Receive Schedule
 ```
 
@@ -400,13 +415,13 @@ While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, exc
 ```
 The **Receive Nibble Options** selects WHICH nibbles are retrieved but not IF or WHEN they are retrieved. See **Receive Schedule** for details on which read opportunities are acted on and how. If a nibble is not required to be read, it's bits will be filled with '1' bits in any byte returned.
 
-**"a"** Acknowledge bit. See the section on error recovery.
+**"a"** Abort bit. See section 4.3, Abort Recovery.
 
 ```plaintext
 | ----a--- | ( cc != 00 ) Description
 |---------:|:-------------------------
-| ----0--- | PC has been in acknowledge state "0" since the most recent abort occured
-| ----1--- | PC has been in acknowledge state "1" since the most recent abort occured
+| ----0--- | PC has been in abort state "0" since the most recent abort occured
+| ----1--- | PC has been in abort state "1" since the most recent abort occured
 ```
 
 **"rrr"** Receive Schedule
@@ -449,11 +464,11 @@ There are various ways the PC deals with incomming bytes. A new byte potentially
 | 0x01 | ASSERT_FAILED | An assertion test failed
 | 0x02 | BAD_OPCODE    | An opcode has been sent by the PC that is not defined in this specification.
 | 0x03 | BAD_PARAMETER | An illegal parameter value was specified.
-| 0x04 | BAD_PACKING   | Sizes of various packet components do not make sense.
+| 0x04 | BAD_PACKING   | Sizes of various packet components do not make sense, or the reply would not fit (section 4.7.2). The operation is not executed.
 | 0x05 | BUSY_TIMEOUT  | Busy Duration has exceeded specified limit.
-| 0x06 | BAD_MODE      | A USB2LT48 opcode (>= 0x40) was received while not in USB2LT48_MODE.
-| 0x07 | NO_DRIVER_BOARD | ChangeOperatingMode: Driver Board not detected (PD0 does not follow nStrobe). Power left off.
-| 0x08 | LT48_UNPOWERED  | ChangeOperatingMode: Driver Board present but no powered LT48 detected (PD2 low). Power left off.
+| 0x06 | BAD_MODE      | A USB2LT48 opcode other than ChangeOperatingMode or HighOrderWordForNext was received while not in USB2LT48_MODE.
+| 0x07 | NO_DRIVER_BOARD | Driver Board not detected (PD0 does not follow nStrobe): at power-up by ChangeOperatingMode, or later by the monitoring (section 4.4.1). Power left off, or switched off.
+| 0x08 | LT48_UNPOWERED  | Driver Board present but no powered LT48 detected (PD2 low): at power-up by ChangeOperatingMode (power left off), or later by the monitoring (section 4.4.1; Driver Board stays powered).
 ```
 
 ### 4.7. The USB2LT48 packet formats
@@ -465,7 +480,7 @@ This section describes the USB packet formats sent between the PC and the FX2 re
 ```plaintext
 | Offset | FieldName      | (PC to FX2) Description
 | ------:|:---------------|:-------------------------
-|      0 | Opcode         | Configuration Opcode (Bits[7:4] == '0011'), **ffff** identifies configuration option to set
+|      0 | Opcode         | Configuration Opcode (Bits[7:4] == '0011'), bit 3 is the **a** bit, **fff** identifies configuration option to set
 |      1 | SequenceNumber | Opaque value copied from request into response, used to associate responses with requests.
 |      2 | ConfigOptLSB   | Least Significant Byte value to be written
 |      3 | ConfigOptMSB   | Most  Significant Byte value to be written
@@ -482,7 +497,7 @@ The configuration and data transfer packets share the same first two fields (Opc
 
 #### 4.7.2. Data Transfer Packets
 
-No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT48 (including USB2LPT) packets in a single USB packet. All the responses for all the USB2LT48 packets in a single USB packet must fit in a single USB response packet. USB2LT48 Response packets can exceed the size of request packets. Care must be taken when packing operations into USB packets. It is the requester's, i.e. shim DLL's responsibility to ensure that all responses will fit in their USB packet.
+No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT48 (including USB2LPT) packets in a single USB packet. All the responses for all the USB2LT48 packets in a single USB packet must fit in a single USB response packet. USB2LT48 Response packets can exceed the size of request packets. Care must be taken when packing operations into USB packets. It is the requester's, i.e. shim DLL's responsibility to ensure that all responses will fit in their USB packet. A single data transfer reply can hold at most 254 **InBytes**, because **PacketLength** is one byte and also counts **StrobeCount**. Before executing an operation, the FX2 works out the largest reply it could produce (from **StrobeCount** and the **Receive Schedule**) and checks it against both limits: 254 **InBytes**, and the space left in the current reply packet. If either would be exceeded, the operation is not executed: no strobe is produced, the reply carries **ReturnCode** **BAD_PACKING** and **StrobeCount** 0, and the usual abort follows (section 4.3). A correctly working shim DLL never causes this error.
 
 **Mixing with USB2LPT operations.** USB2LPT (SIMPLE_MODE) operations may be placed in the same USB packet as USB2LT48 operations, unless forbidden in USB2LT48_MODE (section 4.4.1). Their contract is unchanged from the USB2LPT protocol (section 3.2): a read returns one raw byte with no header and no SequenceNumber, and a write returns nothing. Their reply bytes appear in the reply packet in request order, between the USB2LT48 replies, so the shim locates them by parsing the reply packet in the order of its requests. As before, they rely on the USB link alone for delivery. A reply packet that contains only USB2LPT read replies carries no SequenceNumber and can only be matched to its request by order. If the FX2 discards the remainder of a USB packet (section 4.3), USB2LPT operations in that remainder are discarded too and return nothing.
 
@@ -508,3 +523,63 @@ if StobeCount is less than the length of OutBytes, the first excess of OutBytes 
 |      3 | StrobeCount    | The number of strobes actually produced before any abort occured
 |    ... | InBytes[]      | array of bytes read from the LT48 as required by the **Receive Schedule**.  (PacketLength-1) bytes.
 ```
+
+## 5. The Shim DLL
+
+**TENTATIVE.** This section records the architecture agreed so far. Details marked T.B.D. are settled as the DLL is written.
+
+### 5.1. Structure
+
+The shim DLL has three layers:
+
+- **Interception layer.** Receives the application's calls on the WinDriver device (`\\.\WINDRVR`): CreateFileA / CreateFileW, DeviceIoControl and CloseHandle, and dispatches the WinDriver IOCTLs of [1].
+- **Core.** Translates each kernel plug-in call (a TransferType with its LtTransfer_t data, see [1]) into USB2LT48 operations, and the replies back into the results the application expects. The core is plain C with no dependency on how it was called or on the transport, so it can be tested on its own (see `docs/notes/test-plan.md`).
+- **Transport.** Sends USB packets to the FX2 and collects the replies (section 2: OUT-only writes, a pool of IN-only reads, matching by SequenceNumber). Test transports can replace it.
+
+### 5.2. Two ways to use the DLL
+
+**Shim mode.** A small shim loader starts LT48WDR.exe with the DLL loaded into it, then asks the DLL to install its hooks.
+
+- Loading the DLL never installs hooks by itself. The loader calls an exported function (name T.B.D.) after injection. This also keeps hook installation out of DllMain.
+- Only the import table of LT48WDR.exe is patched: the entries for CreateFileA (and CreateFileW, if imported), DeviceIoControl and CloseHandle. The device-library DLLs are not hooked: the application gives them wrapper functions for the driver, and they are not expected to call the driver directly.
+- Each hook handles a call only if it concerns the WinDriver device (a CreateFile on `\\.\WINDRVR`, or a handle the DLL issued, see 5.3). Everything else is passed to the original Windows function unchanged.
+
+**Normal-DLL mode.** Any program can load the DLL with LoadLibrary and call it directly, without the loader. The DLL exports its own versions of the Windows calls used on the old driver, with **identical signatures**: same parameters, WINAPI calling convention, return values and SetLastError codes. Code written for the old WinDriver kernel driver then works with the DLL after renaming these calls:
+
+| Windows call    | DLL export (prefix T.B.D.) |
+|:----------------|:---------------------------|
+| CreateFileA     | U48_CreateFileA            |
+| CreateFileW     | U48_CreateFileW            |
+| DeviceIoControl | U48_DeviceIoControl        |
+| CloseHandle     | U48_CloseHandle            |
+
+The hooks of shim mode are thin wrappers around these same exports, so both modes run identical code, and recorded application traffic can be replayed through the plain DLL.
+
+### 5.3. Handles
+
+U48_CreateFileA / U48_CreateFileW on `\\.\WINDRVR` return a real Windows handle to the NUL device (`\\.\NUL`, opened non-inheritable), so the application can pass it to any Windows function without harm. The DLL keeps a table of the handles it issued.
+
+- U48_DeviceIoControl and U48_CloseHandle act on a handle only if it is in the table, and pass any other handle to the Windows function.
+- U48_CloseHandle removes the handle from the table **before** closing the NUL handle, because Windows may reuse the handle value at once.
+- If such a handle is closed some other way (for example with the plain CloseHandle in normal-DLL mode), its table entry goes stale. Before using a handle from the table, the DLL may check that it still refers to the NUL device (NtQueryObject, available on Windows XP). In normal-DLL mode the caller must close the handle with U48_CloseHandle.
+- A duplicate made with DuplicateHandle is not in the table; calls on it reach the real NUL device and fail harmlessly.
+
+### 5.4. Restrictions
+
+- **No OVERLAPPED.** U48_DeviceIoControl fails with ERROR_NOT_SUPPORTED if lpOverlapped is not NULL; every call completes before it returns. The application never passes one. FILE_FLAG_OVERLAPPED in CreateFile is accepted and ignored, because the application opens `\\.\WINDRVR` with that flag.
+- **Windows XP and later**, as in section 2: only functions available on XP are linked; newer ones are looked up at run time with a fallback.
+
+### 5.5. Status register images
+
+Some transfer types of [1] return a status register image ("O5" or "5B": transfer types 16/32, 17/33, 1C/38 and 3D) in the layout of a legacy PC parallel port: **Busy** inverted in bit 7, the selected **BackData** nibble in bits 6..3, and bits 2..0 undefined. The shim DLL builds this image from the data it receives from the FX2 and sets **bits 2..0 to '1'**, as most legacy parallel ports and the stock USB2LPT firmware (with DirectIo off) do. The application is not known to use these bits, and returning ones does no harm. The FX2's own port D bits 2..0 (Driver Board detection and power) are never passed through.
+
+### 5.6. Transfer types that do not load the data bus
+
+Transfer types 12/2E (receive bytes) do not load the data bus: [1] expects the outgoing data register to have been loaded by a previous transfer. Every USB2LT48 data transfer operation carries at least one OutByte, so for these transfer types the shim DLL sends the last byte it put on the data bus, which it keeps for this purpose. In normal operation this rewrites the value already there and changes nothing. Even if it does cause transitions on the data lines, they have no effect until the next strobe, when the expected value is in place.
+
+### 5.7. To be defined
+
+- Name of the hook-installation export, and the export prefix.
+- What happens at open and close: adapter discovery (section 2), extension version check, ChangeOperatingMode on and off.
+- How errors from the FX2 (ReturnCodes, timeouts, a lost adapter) map back to WinDriver results.
+- A logging mode that records every TransferType with its parameters and results.

@@ -31,15 +31,22 @@
  * that need Windows 7 or later.
  *
  * Usage:
- *   usb2lpt_probe [--list] [--index K] [-n N] [--no-timing] [--out OP VAL]
+ *   usb2lpt_probe [--list] [--index K] [--accept-hwid ID] [-n N] [--no-timing] [--out OP VAL]
  *     --list        list the USB2LPT adapters found, then exit
  *     --index K     use the K-th adapter listed (default: first supported one)
+ *     --accept-hwid ID
+ *                   also accept this hardware ID (may be repeated); see below
  *
  * Only the FX2 (CY7C68013A) USB2LPT is supported. Adapters are filtered in
  * three steps, each with its own error message: driver service "usb2lpt",
- * hardware ID VID 16C0 / PID 06B3 / REV 4620 or 4621 (excludes the AVR
- * versions), then the firmware fingerprint in XRAM (excludes the older
+ * hardware ID, then the firmware fingerprint in XRAM (excludes the older
  * EZ-USB AN2131 firmware, which shares the hardware ID).
+ *
+ * Hardware IDs are compared as whole strings (ignoring case), the way
+ * Windows matches them against an INF file. They are never taken apart.
+ * Accepted: the IDs in accepted_hwids[] below, plus any listed in the
+ * environment variable USB2LT48_ACCEPT_HWID (separated by ';') or given
+ * with --accept-hwid, in case a future Windows builds the IDs differently.
  *     -n N          iterations per timing test, default 300
  *     --no-timing   skip the timing tests
  *     --overlapped  test OVERLAPPED I/O: asynchronous completion, several
@@ -681,38 +688,98 @@ done:
     CloseHandle(h);
 }
 
-/* ---- 0. discovery via the Configuration Manager -------------------------- */
+/* ---- 0. discovery via SetupAPI ------------------------------------------- */
+#define HWIDS_CHARS 1024
+
 typedef struct {
     WCHAR path[512];                 /* device interface path, for CreateFileW */
-    WCHAR instance[MAX_DEVICE_ID_LEN];
+    WCHAR instance[MAX_DEVICE_ID_LEN];   /* shown only; instance IDs are opaque */
     WCHAR name[128];                 /* friendly name, e.g. "USB2LPT (LPT1)" */
-    unsigned vid, pid, rev;          /* from the hardware IDs, 0 if not found */
-    int supported;                   /* 1 = FX2 hardware ID; firmware checked after opening */
+    WCHAR hwids[HWIDS_CHARS];        /* hardware ID list (multi-string) */
+    int supported;                   /* 1 = accepted hardware ID; firmware checked after opening */
     const char *what;                /* human-readable verdict */
 } Adapter;
 
-static unsigned hex_after(const WCHAR *s, const WCHAR *key)
+/* Hardware IDs of the FX2 (CY7C68013A) USB2LPT: interface 0 of the device,
+   with the revision numbers of the FX2 firmware builds. */
+static const WCHAR *const accepted_hwids[] = {
+    L"USB\\VID_16C0&PID_06B3&REV_4620&MI_00",
+    L"USB\\VID_16C0&PID_06B3&REV_4621&MI_00",
+};
+
+/* The IDs usb2lpt.inf installs the driver for. Seeing one of these without an
+   accepted ID above means a USB2LPT built on a different chip. */
+static const struct { const WCHAR *id; const char *what; } known_hwids[] = {
+    { L"USB\\VID_16C0&PID_06B3&MI_00", "USB2LPT on a different chip (low-speed AVR version, or an unknown revision): NOT supported" },
+    { L"USB\\VID_16C0&PID_06B4&MI_00", "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
+    { L"USB\\VID_16C0&PID_06B5",       "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
+    { L"USB\\VID_16C0&PID_06B6&MI_00", "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
+};
+
+/* Extra accepted IDs from --accept-hwid and USB2LT48_ACCEPT_HWID. */
+#define MAX_EXTRA_HWIDS 16
+static WCHAR g_extra_store[2048];
+static const WCHAR *g_extra_hwids[MAX_EXTRA_HWIDS];
+static int g_extra_count;
+
+static void add_extra_hwid(const WCHAR *id, size_t len)
 {
-    const WCHAR *p = wcsstr(s, key);
-    return p ? (unsigned)wcstoul(p + wcslen(key), NULL, 16) : 0;
+    static size_t used;
+    while (len > 0 && (*id == L' ' || *id == L'\t')) { id++; len--; }
+    while (len > 0 && (id[len - 1] == L' ' || id[len - 1] == L'\t')) len--;
+    if (len == 0 || g_extra_count == MAX_EXTRA_HWIDS || used + len + 1 > 2048) return;
+    memcpy(g_extra_store + used, id, len * sizeof(WCHAR));
+    g_extra_store[used + len] = 0;
+    g_extra_hwids[g_extra_count++] = g_extra_store + used;
+    used += len + 1;
+}
+
+static void load_extra_hwids_from_env(void)
+{
+    WCHAR buf[1024];
+    DWORD n = GetEnvironmentVariableW(L"USB2LT48_ACCEPT_HWID", buf, 1024);
+    const WCHAR *p = buf, *semi;
+    if (n == 0 || n >= 1024) return;
+    while ((semi = wcschr(p, L';')) != NULL) {
+        add_extra_hwid(p, (size_t)(semi - p));
+        p = semi + 1;
+    }
+    add_extra_hwid(p, wcslen(p));
+}
+
+/* Is this whole ID in the device's hardware ID list? */
+static int has_hwid(const WCHAR *list, const WCHAR *id)
+{
+    for (; *list; list += wcslen(list) + 1)
+        if (_wcsicmp(list, id) == 0) return 1;
+    return 0;
 }
 
 /* USB2LPT.SYS serves several adapters built on different chips (see
    usb2lpt.inf). Only the FX2 (CY7C68013A) version can run our extension. */
 static void classify(Adapter *x)
 {
+    size_t k;
+    int e;
     x->supported = 0;
-    if (x->vid != 0x16C0)
-        x->what = "unknown USB vendor ID: not a supported USB2LPT";
-    else if (x->pid == 0x06B3 && (x->rev == 0x4620 || x->rev == 0x4621)) {
-        x->supported = 1;
-        x->what = "EZ-USB family (FX2 expected; firmware is checked after opening)";
-    } else if (x->pid == 0x06B3)
-        x->what = "USB2LPT on a different chip (low-speed AVR version): NOT supported";
-    else if (x->pid == 0x06B4 || x->pid == 0x06B5 || x->pid == 0x06B6)
-        x->what = "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported";
-    else
-        x->what = "unknown USB2LPT variant: NOT supported";
+    for (k = 0; k < sizeof accepted_hwids / sizeof accepted_hwids[0]; k++)
+        if (has_hwid(x->hwids, accepted_hwids[k])) {
+            x->supported = 1;
+            x->what = "FX2 USB2LPT (firmware is checked after opening)";
+            return;
+        }
+    for (e = 0; e < g_extra_count; e++)
+        if (has_hwid(x->hwids, g_extra_hwids[e])) {
+            x->supported = 1;
+            x->what = "accepted by user setting (firmware is checked after opening)";
+            return;
+        }
+    for (k = 0; k < sizeof known_hwids / sizeof known_hwids[0]; k++)
+        if (has_hwid(x->hwids, known_hwids[k].id)) {
+            x->what = known_hwids[k].what;
+            return;
+        }
+    x->what = "unknown hardware ID: not a supported USB2LPT";
 }
 
 /* Reads a string (or multi-string) device registry property; "" if absent. */
@@ -741,7 +808,7 @@ static int find_adapters(Adapter *a, int max)
     for (i = 0; SetupDiEnumDeviceInterfaces(hdi, NULL, &GUID_USB2LPT_INTERFACE, i, &ifd); i++) {
         union { SP_DEVICE_INTERFACE_DETAIL_DATA_W d; BYTE raw[sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W) + 1024]; } det;
         SP_DEVINFO_DATA dev;
-        WCHAR svc[64], hwids[1024];
+        WCHAR svc[64];
 
         det.d.cbSize = sizeof det.d;            /* size of the fixed part, not of the buffer */
         dev.cbSize = sizeof dev;
@@ -757,11 +824,7 @@ static int find_adapters(Adapter *a, int max)
             if (!SetupDiGetDeviceInstanceIdW(hdi, &dev, x->instance, MAX_DEVICE_ID_LEN, NULL))
                 x->instance[0] = 0;
             dev_prop(hdi, &dev, SPDRP_FRIENDLYNAME, x->name, sizeof x->name);
-            /* first hardware ID is the most specific: USB\VID_xxxx&PID_xxxx&REV_xxxx[&MI_xx] */
-            dev_prop(hdi, &dev, SPDRP_HARDWAREID, hwids, sizeof hwids);
-            x->vid = hex_after(hwids, L"VID_");
-            x->pid = hex_after(hwids, L"PID_");
-            x->rev = hex_after(hwids, L"REV_");
+            dev_prop(hdi, &dev, SPDRP_HARDWAREID, x->hwids, sizeof x->hwids);
             classify(x);
         }
         found++;
@@ -772,9 +835,12 @@ static int find_adapters(Adapter *a, int max)
 
 static void print_adapter(int k, const Adapter *x)
 {
-    printf("  [%d] %ls\n      %ls\n      VID %04X  PID %04X  REV %04X: %s\n", k,
-           x->name[0] ? x->name : L"(no friendly name)", x->instance,
-           x->vid, x->pid, x->rev, x->what);
+    const WCHAR *id;
+    printf("  [%d] %ls\n      instance: %ls\n", k,
+           x->name[0] ? x->name : L"(no friendly name)", x->instance);
+    for (id = x->hwids; *id; id += wcslen(id) + 1)
+        printf("      hardware ID: %ls\n", id);
+    printf("      -> %s\n", x->what);
 }
 
 /* ---- main ---------------------------------------------------------------- */
@@ -804,8 +870,12 @@ int main(int argc, char **argv)
             list_only = 1;
         } else if (!strcmp(argv[i], "--index") && i + 1 < argc) {
             index = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--accept-hwid") && i + 1 < argc) {
+            WCHAR w[256];
+            int len = MultiByteToWideChar(CP_ACP, 0, argv[++i], -1, w, 256);
+            if (len > 1) add_extra_hwid(w, (size_t)(len - 1));
         } else {
-            fprintf(stderr, "usage: %s [--list] [--index K] [-n N] [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--list] [--index K] [--accept-hwid ID] [-n N] [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]\n", argv[0]);
             return 2;
         }
     }
@@ -814,11 +884,12 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    load_extra_hwids_from_env();
     QueryPerformanceFrequency(&g_freq);
     printf("USB2LPT probe\n\n[0] Adapters served by USB2LPT.SYS\n");
     found = find_adapters(ad, 8);
     if (found < 0) {
-        fprintf(stderr, "  Configuration Manager query failed\n");
+        fprintf(stderr, "  SetupAPI query failed\n");
         return 1;
     }
     if (found == 0) {
@@ -836,8 +907,9 @@ int main(int argc, char **argv)
             fprintf(stderr,
                 "No supported adapter found.\n"
                 "USB2LT48 needs the USB2LPT built on the Cypress FX2 (CY7C68013A), e.g. USB2LPT 1.7\n"
-                "(VID 16C0, PID 06B3). The adapter(s) listed above use a different chip and\n"
-                "cannot run the USB2LT48 firmware extension.\n");
+                "(VID 16C0, PID 06B3). The adapter(s) listed above were not recognised as that\n"
+                "version. If yours is, but Windows reports a hardware ID not listed here, add it\n"
+                "with --accept-hwid or the USB2LT48_ACCEPT_HWID environment variable.\n");
             return 1;
         }
         index = i;

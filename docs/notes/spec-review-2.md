@@ -41,8 +41,10 @@ Severity tags as in round 1: **[SAFETY]** · **[DESIGN]** · **[FIX]** ·
 | 4.6 | TT mapping | TT 12/2E with no OutBytes: **open** (question 8). "Every operation first waits for not-Busy": covered by the "over" column of the Receive Schedule table. |
 | 5.x | Driver board | **Done**, except the DB25Harness README (5.6, optional) and a sentence that J2 pins 21–23 are grounded on purpose (5.5, optional). |
 
-Round-1 questions still open: **7** (status-image bits 2..0) and **8**
-(TT 12/2E without OutBytes).
+Round-1 question **7** (status-image bits 2..0) decided 2026-11-25: the
+shim sets bits 2..0 to '1' (shim spec §5.5). Question **8** (TT 12/2E
+without OutBytes) decided 2026-11-25: the shim re-sends its last data byte
+(shim spec §5.6).
 
 ---
 
@@ -80,6 +82,11 @@ header. Stock reads stay available in packets of their own (the reply length
 is then known exactly).
 
 ### 2.2 [DESIGN] Abort and discard rules need tightening
+**Decided 2026-11-25:** configuration opcodes now carry the a bit
+(0011afff). §4.3 rewritten: the a bit applies to every USB2LT48 operation;
+the FX2 keeps an expected a, toggles it on any non-SUCCESS ReturnCode and
+discards the rest of the USB packet; discarded operations send no reply.
+
 - **Which a-bit is "current".** §4.3 says the FX2 discards packets "with the
   same a bit as the aborted operation". State it as FX2 state: the FX2 keeps
   an *expected* a; an operation whose a differs is discarded; on any error
@@ -97,6 +104,10 @@ is then known exactly).
   sentence in §4.3.
 
 ### 2.3 [FIX] A single operation's reply can overflow PacketLength
+**Decided 2026-11-25:** fitting replies stays the sender's responsibility;
+the FX2 checks before executing and returns BAD_PACKING (no strobes,
+StrobeCount 0, standard abort). Written into shim spec §4.6 and §4.7.2.
+
 Reply PacketLength is one byte and counts StrobeCount + InBytes, so InBytes
 ≤ 254. But a request with StrobeCount = 255 and Receive Schedule ArrayRead
 reads 255 bytes (254 "mid" + 1 "last"), and OverlappedWait with 255 strobes
@@ -107,6 +118,11 @@ the per-USB-packet limit too (sum of all replies > one IN packet), which is
 still only "care must be taken" in §4.7.2.
 
 ### 2.4 [GAP] Unknown opcodes: what reply, and what happens to the rest of the packet
+**Decided 2026-11-25:** 21h–2Fh are assumed to follow 20h's layout (one
+parameter byte, no reply); the extension skips them as no-ops, no error.
+Undefined configuration opcodes (36h, 37h, 3Eh, 3Fh) have the configuration
+layout and reply BAD_OPCODE with their SequenceNumber (§4.4, standard abort).
+
 The undefined opcodes 21h–2Fh and 36h–3Fh reach the extension (anything
 ≥ 21h does). The FX2 can't know their
 length, so it can't skip them. Suggest: reply `BAD_OPCODE` (in the
@@ -114,6 +130,11 @@ configuration reply format, with the opcode echoed or Seq = 0), drop the
 rest of the USB packet, toggle the expected a.
 
 ### 2.5 [Q] Configuration opcodes outside USB2LT48_MODE
+**Decided 2026-11-25:** ChangeOperatingMode and HighOrderWordForNext are
+accepted at any time (the latter allows 32 mode flag bits later); every
+other USB2LT48 opcode gets BAD_MODE outside the mode (rest of packet
+discarded, no a state). Shim spec §4.4, §4.4.1, §4.6.
+
 BAD_MODE is defined for opcodes ≥ 40h only. Should 30h and 32h–35h be
 accepted in SIMPLE_MODE? Entering the mode resets them to defaults
 (§4.4.1 step 6), so setting them earlier achieves nothing. Simplest rule:
@@ -142,10 +163,17 @@ typo "BustDurationTImeout" fixed.
   hand-over. One phrase.
 
 ### 2.8 [FIX] `docs/specs/README.md`
+**Done 2026-11-25:** table filled in with links and descriptions; top-level
+README brought up to date as well.
+
 The file table still says "_to add_" for all four specs and has no file
 names. Either fill it in or delete the table.
 
 ### 2.9 [DESIGN] Busy-sampling delay (round-1 2.1) needs a home
+**Done 2026-11-25:** hardware description §5.2. Timings stay referenced to
+the LT48 connector; §5.2 explains how board and cable shift them and leaves
+the values to measurement.
+
 After releasing nStrobe, the FX2 must wait about T_rise_0 + T_send
 (≈ 830 + 200 ns, round up to ~1.1 µs) before sampling Busy, because of the
 driver board's slow rising edge into the LT48's 1 kΩ + 180 pF. This is an
@@ -154,12 +182,20 @@ hardware description §5 (a new "5.2 Timing through the Driver Board"), and
 the instruction-cycle detail in the extension source.
 
 ### 2.10 [GAP] Assertion counter persistence
+**Decided 2026-11-25:** configuration values persist in the FX2's
+environment (across operations, packets and aborts) until changed or reset
+by entering the mode; the assertion counter is one of them. Written into
+shim spec §4.2 and §4.4.
+
 State in §4.2 that **AssertionCheckCounter persists across operations and
 USB packets** (only ChangeOperatingMode entry and AssertionCheckPeriod reset
 it). Long vectors are split into many 255-strobe operations, so the shim
 depends on it.
 
 ### 2.11 [GAP] The shim side is not specified
+**Done 2026-11-25:** new shim spec section 5 (TENTATIVE): layers, shim and
+normal-DLL modes, NUL handles, no OVERLAPPED, open items.
+
 The shim spec describes the USB protocol well, but not the DLL itself: how
 it is injected, which calls it intercepts (CreateFileA on `\\.\WINDRVR`,
 DeviceIoControl, CloseHandle, process-wide so the device-library DLLs are
@@ -234,3 +270,9 @@ the FIXME lines.
 5. 2.5: only 31h accepted outside USB2LT48_MODE?
 6. ~~2.6: timeout units~~ decided: original units, FX2 scales (BUSY_TIMEOUT_SCALE, T.B.D.).
 7. Round-1 questions 7 (status bits 2..0) and 8 (TT 12/2E without OutBytes).
+
+## Later decisions
+
+- **RECOVERY_RESYNC weight (2026-11-25):** heavy resync, i.e. the full
+  re-initialization, but a powered Driver Board is not power-cycled. Shim
+  spec §4.4.1 corner cases.
