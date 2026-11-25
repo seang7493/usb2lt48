@@ -126,8 +126,8 @@ can hang until the adapter is unplugged.
 - **USB stress test** (`tools/usb2lt48_stress`, test plan 7.1) written and
   clean on the adapter (60 s mixed, full-packet runs at depth 1..8,
   injected faults recovered). Loopback is FX2-bound at ~7.7 us per strobe
-  (`docs/notes/usb2lpt-findings.md`). An overnight run is still
-  to do (owner).
+  (`docs/notes/usb2lpt-findings.md`). A 3.6 h run (6.15 million
+  packets, 2.5 GB) had no faults.
 
 ## Next steps
 

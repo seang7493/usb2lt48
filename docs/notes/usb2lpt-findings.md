@@ -171,3 +171,9 @@ Derived:
   (AbortPipe(IN), drain, RECOVERY_RESYNC) worked every time, ~0.2 s each.
 - Reply latency at depth 4 (submit to completion, so including the queue):
   mostly 2-50 ms with mixed packets, max ~41 ms.
+- Long run (mixed packets, depth 4, seed 1458102092, 12948 s = 3.6 h):
+  6,153,395 packets (475/s), 1.41 GB out and 1.06 GB in at a steady
+  109/82 KB/s; every reply correct, no lost or unexpected replies, no
+  error codes, timeouts, failed calls or recoveries. Reply latency mostly
+  5-50 ms; 30 replies took 50 ms or more, the longest 108 ms (the stress
+  test's read timeout is 2 s).
