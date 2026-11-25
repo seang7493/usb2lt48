@@ -177,6 +177,15 @@ Tests: the same scripts as layer 2, plus:
 Timing in the simulator is only approximate. Real timing is measured in
 layer 4.
 
+Done differently from the plan above: `firmware/test/sim8051.py` is our
+own small emulator, and `firmware/test/sim_hw.py` models the pins, the
+Driver Board and an LT48 (a byte per strobe, Busy for a set time, a reply
+on the nibbles), with the delays of the open-collector edges. It records
+electrical hazards (PA and CTL driving one pin, PD1 powering no board) and
+timing violations at the LT48 (strobe width, data setup and hold, Busy
+sampled too early, a strobe while Busy is high). The tests in
+`test_extension.py` check that both stay empty.
+
 ## 6. Layer 4: hardware in the loop
 
 Shim core + real transport + FX2 with the extension + driver board + LT48.

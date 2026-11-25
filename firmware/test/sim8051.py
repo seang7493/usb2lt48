@@ -7,9 +7,14 @@ for the others. Only the 8051 instructions the extension uses are
 implemented; anything else stops with an error, so a new instruction in the
 extension shows up immediately.
 
-Not modelled: flags other than C, register banks other than 0, most SFRs,
-and the port pins (the extension does not touch them yet). The reply goes
-through autopointer 2 into XDATA, as in the FX2: EP6FIFOBUF for the bulk path.
+Not modelled: flags other than C, register banks other than 0, most SFRs.
+The reply goes through autopointer 2 into XDATA, as in the FX2: EP6FIFOBUF
+for the bulk path.
+
+Port pins: with a sim_hw.Hardware attached (cpu.hw), ports A, B and D have
+an output latch and pins. An instruction that reads a port sees the pins
+(the latch where the bit is an output); read-modify-write instructions see
+the latch, as on the 8051. The model sees every change of the outputs.
 
 Time: every instruction adds its FX2 cycle count (4 clocks = 83.3 ns at
 48 MHz) to cpu.cycles, and timer 0 counts in mode 1 when TR0 is set, from
@@ -34,8 +39,13 @@ XAUTODAT2_LOW = 0x7C    # reply bytes out
 
 RETURN_SENTINEL = 0xFFFF
 
+# Ports (with a sim_hw.Hardware attached)
+PORTS = (0x80, 0x90, 0xB0)      # IOA, IOB, IOD
+PIN_BUSY_BIT = 0xB7             # IOD.7
+
 # XDATA
 USBCS = 0xE680
+GPIFIDLECTL = 0xE6C2
 USBCS_HSM = 0x80
 EP6FIFOBUF = 0xF800
 
@@ -76,6 +86,7 @@ class CPU:
         self.high_speed = True
         self.cycles = 0
         self.timer_cycles = 0           # cycles not yet counted by timer 0
+        self.hw = None                  # sim_hw.Hardware, if the pins are modelled
 
     @property
     def A(self):
@@ -179,12 +190,33 @@ class CPU:
     def movx_read_dptr(self):
         if self.dptr == USBCS:
             return USBCS_HSM if self.high_speed else 0
+        if self.dptr == GPIFIDLECTL and self.hw:
+            return self.hw.idlectl
         raise Exception("movx read from %04X" % self.dptr)
 
     def movx_write_dptr(self, v):
+        if self.dptr == GPIFIDLECTL and self.hw:
+            self.hw.idlectl = v
+            return
         if not EP6FIFOBUF <= self.dptr < EP6FIFOBUF + 0x400:
             raise Exception("movx write to %04X" % self.dptr)
         self.xdata[self.dptr] = v
+
+    # Instructions that write a direct byte (its address from the operands),
+    # and the read-modify-write ones among them, which read a port's latch
+    WRITES_DIRECT = {0x75, 0xF5, 0x53, 0x43, 0x63, 0x52, 0x42, 0x62, 0x05, 0x15, 0xD5,
+                     0xC5} | set(range(0x88, 0x90))
+    WRITES_BIT = {0xD2, 0xC2, 0xB2, 0x92, 0x10}
+    READ_MODIFY_WRITE = {0x53, 0x43, 0x63, 0x52, 0x42, 0x62, 0x05, 0x15, 0xD5} | WRITES_BIT
+
+    def destination(self, op, b1, b2):
+        if op in self.WRITES_DIRECT:
+            return b1
+        if op == 0x85:
+            return b2
+        if op in self.WRITES_BIT:
+            return self.bit_byte(b1)
+        return None
 
     # FX2 cycles of the instructions whose count is not simply their length
     # in bytes (EZ-USB TRM, instruction set table)
@@ -201,7 +233,17 @@ class CPU:
     def step(self, pc):
         """Execute one instruction at pc; return the next pc."""
         op = self.code[pc]
+        hw = self.hw
+        if hw:
+            b1, b2 = self.code[pc + 1], self.code[pc + 2]
+            dest = self.destination(op, b1, b2)
+            hw.before(self, op in (0x20, 0x30, 0xA2, 0x10) and b1 == PIN_BUSY_BIT)
+            for port in PORTS:
+                rmw = op in self.READ_MODIFY_WRITE and dest == port
+                self.iram[port] = hw.latch[port] if rmw else hw.view(self, port)
         next_pc = self.execute(pc)
+        if hw and dest in PORTS:
+            hw.latch[dest] = self.iram[dest]
         if op & 0x0F == 0x01:                       # ajmp, acall
             cycles = 3
         elif 0xD8 <= op <= 0xDF:                    # djnz Rn
@@ -210,6 +252,8 @@ class CPU:
             cycles = self.SPECIAL_CYCLES.get(op, (next_pc - pc) & 0xFFFF)
         self.cycles += cycles
         self.run_timer(cycles)
+        if hw:
+            hw.after(self)
         return next_pc
 
     def execute(self, pc):
@@ -319,6 +363,20 @@ class CPU:
             self.A = t
             return pc + 2
         if op == 0xC3: self.C = 0; return pc + 1                        # clr C
+        if op == 0xB3: self.C ^= 1; return pc + 1                       # cpl C
+        if op == 0xA2: self.C = self.bit(b1); return pc + 2             # mov C,bit
+        if op == 0x92: self.set_bit(b1, self.C); return pc + 2          # mov bit,C
+        if op == 0x82: self.C &= self.bit(b1); return pc + 2            # anl C,bit
+        if op == 0x33:                                                  # rlc A
+            a = self.A
+            self.A = (a << 1) | self.C
+            self.C = a >> 7
+            return pc + 1
+        if op == 0x52: I[b1] &= self.A; return pc + 2                   # anl direct,A
+        if op == 0x42: I[b1] |= self.A; return pc + 2                   # orl direct,A
+        if op == 0xC5:                                                  # xch A,direct
+            self.A, I[b1] = I[b1], self.A
+            return pc + 2
         if op == 0xD3: self.C = 1; return pc + 1                        # setb C
 
         raise Exception("unimplemented opcode %02X at %04X" % (op, pc))
@@ -370,3 +428,10 @@ def process_packet(cpu, pkt, reply_base=EP6FIFOBUF):
         if not count_down():
             break
     return list(cpu.xdata[reply_base:cpu.autoptr2])
+
+
+def main_loop_pass(cpu, gap_us=20):
+    """One pass of the stock main loop: the main-loop hook at 0036h, then
+    some time for the rest of the loop."""
+    cpu.call(0x0036)
+    cpu.idle(gap_us)

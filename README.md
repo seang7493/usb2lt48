@@ -41,8 +41,8 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 |---|---|
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written; second review mostly closed (`docs/notes/spec-review-2.md`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads (`docs/notes/usb2lpt-findings.md`) |
-| Driver board | Designed and built (KiCad files in `driver_board/`); power-up settling still to be measured |
-| Firmware extension | v0.4 loaded and self-tested: USB2LT48_MODE in loopback with data transfers end to end, simulated Busy and BUSY_TIMEOUT; USB stress test clean. Next: the pins |
+| Driver board | Designed and built (KiCad files in `driver_board/`); detection, power-up and monitoring work with extension v0.5; settling times still to be measured on a scope |
+| Firmware extension | v0.5: talks to the LT48 through the Driver Board (power-up, monitoring, byte loop on the pins); the LT48 returns its firmware version and echoes 254-byte runs exactly. Loopback with simulated Busy; USB stress test clean. Next: a faster byte loop, the LT48 stress test |
 | Shim DLL | Architecture agreed (protocol spec section 5); not started |
 | Test plan | `docs/notes/test-plan.md` |
 
@@ -58,6 +58,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | `tools/usb2lpt_probe/` | Probe: adapter discovery, firmware fingerprint, registers, timing, overlapped I/O tests |
 | `tools/usb2lt48_load/` | Loads the firmware extension into the adapter's RAM and self-tests it |
 | `tools/usb2lt48_stress/` | USB transport stress test in loopback (test plan section 7.1) |
+| `tools/usb2lt48_send/` | Sends packets given in hex and prints the replies, for bringing things up by hand |
 | `tools/common/` | Adapter discovery and access shared by the tools |
 | `tools/msvc.cmd` | Runs a command with the Visual Studio C/C++ build environment set up |
 | `third_party/` | Local copies of third-party sources and tools, **not committed** (see below) |

@@ -196,3 +196,28 @@ Derived:
     174 packets in flight behind them discarded, as the a-bit rule says;
   - `--busy 100 --inject-timeouts 20 --inject-faults 37`, 30 s: 36
     injected faults of both kinds recovered, all other replies correct.
+
+## First contact with the LT48 (2026-11-25, extension v0.5)
+
+Driver Board straight on the LT48 (no cable), ZIF socket empty, LT48
+firmware 2.20. Packets sent by hand with `tools/usb2lt48_send`.
+
+- Pin mode without power (loader self-test), power-up with detection
+  (PD0 follows nStrobe, PD2 high: SUCCESS, 2 ms) and leaving (power down,
+  pins handed back to the stock firmware) all work. With the board
+  powered for several seconds, the monitoring never tripped falsely.
+- **BackMux polarity: pin 17 high selects BackData bits 3..0, low selects
+  bits 7..4.** Found with Echo Single Byte (4Ch): with the opposite
+  assumption 12h came back as 21h. The parallel interface spec's line
+  "Bit 3 if BackMux = 0, Bit 7 if BackMux = 1" matches the PC register
+  bit, which is inverted to pin 17 (its section 4 table), not the pin.
+- Reply framing, as seen with 4Ch and 4Dh: the reply register keeps its old
+  value through the opcode and Di strobes; Do is readable after the strobe
+  of the Do position (a padding byte), and equals Di.
+- Set LEDs (40h, 07h): all three LEDs on, as seen on the LT48.
+- Firmware Version String (51h, AAh, 55h, then padding): length 21h, then
+  "LabTool-48 Firmware Version 2.20" and a zero byte.
+- Echo Many Bytes (4Dh) with 127 pairs (254 strobes, all byte values
+  spread over the range): every byte returned exactly. One operation took
+  5 ms round trip, about 19 us per strobe (v0.5 loop not optimised; the
+  emulator predicts 20 us).

@@ -65,6 +65,14 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 
 - In USB2LT48_MODE: nStrobe = PA0, nReset = PA1, nCommand = PA2,
   BackMux = PA3, data = port B, Busy = PD7, BackData = PD3..PD6.
+- BackMux, measured on the LT48: pin 17 high selects bits 3..0, low
+  selects bits 7..4 (`usb2lpt-findings.md`). v0.5 reads the low nibble
+  with BackMux at its idle high level, then the high one, and leaves it
+  high.
+- Reading IOx returns the pins; read-modify-write instructions (`setb`,
+  `clr`, `anl`, `orl` on IOx) work on the output latch. So a snapshot of
+  the stock port state taken with `mov` holds pin levels for input pins;
+  restoring it changes only latches of inputs, which has no effect.
 - Use `setb`/`clr IOA.n`: one 2-cycle bit instruction per edge. The stock
   firmware drives these lines from GPIF CTL0–2 via `GPIFIDLECTL` (a MOVX
   with A loaded, about twice as slow, and no single-pin changes without a
@@ -133,6 +141,25 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 - Loopback with v0.4 is slower per strobe (every read opportunity now
   calls the Busy wait): about 10.6 µs per strobe instead of 7.7.
 
+### The byte loop on the pins (v0.5)
+
+- One loop for loopback and the pins (`execute_operation`), with a branch
+  per strobe, per Busy wait and per byte read. Simple, but about 20 µs per
+  strobe with a fast LT48 (measured 19 µs with Echo Many Bytes): calls,
+  mode tests and one routine per read opportunity. The LT48's own limit
+  is T_fpga = 4.5 µs. To get close: one tight loop per Receive Schedule,
+  without the calls and with only the nibbles that are asked for.
+- With this much overhead the delays STROBE_LOW, BUSY_SAMPLE and BACK_MUX
+  are currently not the limit: the emulator shows the same timing at the
+  LT48 with all three set to 1. They matter again once the loop is fast.
+- nCommand is set with the data before each strobe. The Driver Board's
+  latch holds it while Busy is high, so T_chold needs no extra wait.
+- USB suspend: the stock `HandleUsbSleep` sets OEA, OEB and OED to 0 and
+  restores them on wake. That switches the Driver Board off during
+  suspend and on again afterwards without the detection checks. After a
+  suspend the shim should send ChangeOperatingMode again (FIXME: decide
+  whether the extension should catch this itself).
+
 ### Adjustable delays at no cost
 
 Longer cables may need longer delays (test plan §7.2), but the path from
@@ -169,7 +196,19 @@ keeps the exception handling out of the main-line code.
 ## Driver board and LT48 monitoring
 
 Shim spec §4.4.1 ("Monitoring while powered"), hardware description §5.1.
-Implement it as a small **state machine**, not a subroutine that runs the
+
+**v0.5 does the check in one go** (`monitor_if_due`): when 1 ms has passed
+since the last check it pulls PD0 low for 3 cycles, waits 10 µs, reads
+PD0 and PD2. About 12 µs, once a millisecond, called from the main-loop
+hook (0036h), before every data transfer on the pins, and on every timer
+step while waiting for Busy. Simpler than the state machine below, and
+safe for the reason the state machine was meant to give: the check only
+runs while nStrobe rests high, and its 10 µs wait lets PD2 (the LT48's
+nStrobe through the divider) recover from the last strobe before it is
+read. The cost is at most 12 µs added to a Busy wait per millisecond. The
+state machine below stays the plan if that ever matters.
+
+The original plan: a small **state machine**, not a subroutine that runs the
 whole test and waits inside it. Each call does at most one step and returns
 at once, so it can be called from the `usr36` main-loop hook and from inside
 the Busy-wait loops without stretching either.

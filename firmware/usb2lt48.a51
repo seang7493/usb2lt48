@@ -9,21 +9,27 @@
 ;   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V0.1.md
 ; Notes on how to write this code are in docs/notes/extension-notes.md.
 ;
-; THIS BUILD (version 0.4) runs USB2LT48_MODE in LOOPBACK only, including
-; data transfer operations and a simulated Busy. No port pin is ever touched
-; by this build. Timer 0 (unused by the stock firmware) runs while in
-; USB2LT48_MODE and times the Busy waits.
+; THIS BUILD (version 0.5) adds the pin mode: USB2LT48_MODE without LOOPBACK
+; takes the port pins over from the stock firmware, powers the Driver Board
+; on request after the detection checks, monitors it while it is powered,
+; and runs data transfer operations on the real pins (strobes, Busy,
+; nCommand, BackMux and the BackData nibbles). LOOPBACK is as in version 0.4.
+; Timer 0 (unused by the stock firmware) runs while in USB2LT48_MODE and
+; times the Busy waits, the power-up and the monitoring.
 ;
 ;   21h..2Fh  special functions: one parameter byte, skipped, no reply
 ;   30h/38h   HighOrderWordForNext: stored for the next operation, SUCCESS
-;   31h/39h   ChangeOperatingMode:
+;   31h/39h   ChangeOperatingMode (protocol spec, section 4.4.1):
 ;               0000h  leave USB2LT48_MODE (or stay out of it): SUCCESS
-;               0005h  enter USB2LT48_MODE with LOOPBACK: configuration
-;                      defaults, expected a = 0, last sent byte = FFh
-;               bit 3  RECOVERY_RESYNC with either of the above
-;               anything else BAD_PARAMETER. Entering without LOOPBACK
-;               (the pins, DRIVER_POWER) is not implemented yet and is
-;               also rejected with BAD_PARAMETER.
+;               0001h  enter USB2LT48_MODE on the pins, Driver Board off
+;               0003h  the same, then detect and power the Driver Board:
+;                      NO_DRIVER_BOARD or LT48_UNPOWERED if a check fails;
+;                      the mode is then entered with the board unpowered
+;               0005h  enter USB2LT48_MODE with LOOPBACK: no pins touched,
+;                      last sent byte = FFh
+;               bit 3  RECOVERY_RESYNC with any of the above
+;               anything else BAD_PARAMETER. Entering resets the
+;               configuration values and sets the expected a.
 ;   32h..35h, 3Ah..3Dh  BusyDurationTimeout, AssertionCheckIgnoreBits,
 ;             AssertionCheckPeriod, AssertionCheckCounter: stored in
 ;             USB2LT48_MODE, BAD_MODE outside it. Only BusyDurationTimeout
@@ -33,18 +39,22 @@
 ;             microseconds, FFFFh = never clears; BAD_PARAMETER unless in
 ;             loopback (BAD_MODE outside USB2LT48_MODE)
 ;   37h, 3Fh  undefined configuration opcode: BAD_OPCODE
-;   40h..FFh  data transfer: BAD_MODE outside USB2LT48_MODE; inside it
-;             executed in loopback (section 4.4.1): OutBytes and
-;             StrobeCount, all eight Receive Schedules, Receive Nibble
-;             options, assertion tests, the simulated Busy with
-;             BusyDurationTimeout (BUSY_TIMEOUT). Command Mode "cc" has no
-;             effect.
+;   40h..FFh  data transfer: BAD_MODE outside USB2LT48_MODE. Inside it:
+;             OutBytes and StrobeCount, all eight Receive Schedules, Receive
+;             Nibble options, assertion tests, BusyDurationTimeout
+;             (BUSY_TIMEOUT), and on the pins the Command Mode "cc".
+;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
+;             unless the Driver Board is powered, LT48_UNPOWERED while the
+;             LT48 is off; both are also checked while waiting for Busy.
 ;             BAD_PACKING (before any strobe) if PacketLength is 0, if
 ;             there are strobes but no OutBytes, if the OutBytes run past
 ;             the USB packet, if the operation could return more than 254
 ;             InBytes, or if its largest reply would not fit in the rest of
 ;             the reply packet (512 bytes at high speed, 64 at full speed;
 ;             no room at all on the HID path).
+;
+; The main-loop hook checks the powered Driver Board about once a
+; millisecond (section 4.4.1, "Monitoring while powered").
 ;
 ; In USB2LT48_MODE every USB2LT48 opcode's a bit (bit 3) is checked against
 ; the expected a (protocol spec, section 4.3). An operation with the wrong a
@@ -62,7 +72,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0004h   ; version 0.4 (high byte major, low byte minor)
+EXT_VERSION     EQU     0005h   ; version 0.5 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -138,6 +148,60 @@ BUSY_TIMEOUT_SHIFT  EQU 4       ; 64 us / 4 = 16 = 2^4 counts per step
 LOOPBACK_BUSY_SHIFT EQU 6       ; microseconds to TH0 steps: 2^6 = 64
 LOOPBACK_BUSY_NEVER EQU 0FFFFh  ; LoopbackBusyDuration: Busy never clears
 
+; Port pins in USB2LT48_MODE (hardware description, section 4). Port A has
+; the bit layout of a PC printer port's control register, port D that of its
+; status register, without the inversions. BackData 1..4 are PD3..PD6: one
+; nibble of the LT48's reply, selected by BackMux: measured on the LT48, pin
+; 17 high selects bits 3..0 and low selects bits 7..4.
+PIN_NSTROBE     BIT     IOA.0   ; nStrobe, DB25 pin 1
+PIN_NRESET      BIT     IOA.1   ; nReset, pin 14: kept high, never used
+PIN_NCOMMAND    BIT     IOA.2   ; nCommand, pin 16 (low = command byte;
+                                ; latched by Busy on the Driver Board)
+PIN_BACKMUX     BIT     IOA.3   ; BackMux, pin 17
+PIN_DETECT      BIT     IOD.0   ; Driver Board detect: 100K to nStrobe
+PIN_DRIVER_POWER BIT    IOD.1   ; Driver Board supply
+PIN_LT48_POWER  BIT     IOD.2   ; the LT48's nStrobe input through a
+                                ; divider: high = LT48 powered
+PIN_BUSY        BIT     IOD.7   ; Busy, pin 11 (high = busy)
+
+OEA_CONTROL_LINES  EQU  0Fh     ; PA0..PA3: nStrobe, nReset, nCommand, BackMux
+OEA_SHARED_WITH_CTL EQU 0Bh     ; PA0, PA1, PA3: the same pins as CTL0..CTL2
+OEA_NCOMMAND       EQU  04h     ; PA2
+OEA_LEDS           EQU  30h     ; PA4, PA5: LEDs; off = input, never high
+OED_DETECT         EQU  01h     ; PD0
+OED_DRIVER_POWER   EQU  02h     ; PD1
+IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
+        IF MODE_DRIVER_POWER <> OED_DRIVER_POWER
+        $ERROR (enter_pin_mode copies MODE_DRIVER_POWER into OED)
+        ENDIF
+
+; Delays on the pins, as loop counts of "djnz Rn,$": 3 cycles (250 ns) per
+; pass, plus 2 cycles to load the count. The defaults are for the Driver
+; Board plugged straight into the LT48 (hardware description, section 5.2,
+; and the LT48 timings T_... of the parallel interface spec, section 5.1).
+; FIXME measure on a scope and with cables (test plan, section 7.2).
+STROBE_LOW_LOOPS    EQU 4       ; nStrobe low: 14 cycles, 1.17 us (T_strobe
+                                ; 500 ns, and data setup through the slow
+                                ; rising edges)
+BUSY_SAMPLE_LOOPS   EQU 5       ; nStrobe released to the first Busy sample:
+                                ; 19 cycles, 1.58 us (T_rise_0 + T_send =
+                                ; 1.03 us at the LT48, plus the way back)
+BACK_DATA_LOOPS     EQU 4       ; Busy low to the first BackData sample:
+                                ; 14 cycles, 1.17 us (T_back 500 ns; also
+                                ; covers BackMux rising again after the
+                                ; previous read: T_rise_0 + T_mux)
+BACK_MUX_LOOPS      EQU 3       ; BackMux low to the second sample: 19
+                                ; cycles, 1.6 us (T_fall_0 400 ns + T_mux)
+; Driver Board detection, power-up and monitoring (hardware description,
+; section 5)
+DETECT_TOGGLES      EQU 4       ; nStrobe low/high pairs that PD0 must follow
+DETECT_SETTLE_LOOPS EQU 80      ; 242 cycles, 20 us through the 100K resistor
+MONITOR_SETTLE_LOOPS EQU 40     ; 122 cycles, 10 us for PD0 to come back high
+                                ; FIXME measure (hardware description, 5.1)
+POWER_SETTLE_STEPS  EQU 33      ; timer steps: at least 32 x 64 us = 2 ms for
+                                ; the supply to settle or discharge
+MONITOR_INTERVAL_STEPS EQU 16   ; check the powered board every 16 x 64 us
+
 ; Data transfer replies (protocol spec, section 4.7.2)
 REPLY_HEADER_SIZE   EQU 4       ; ReturnCode, SequenceNumber, PacketLength, StrobeCount
 MAX_IN_BYTES        EQU 254     ; PacketLength is one byte and counts StrobeCount
@@ -197,6 +261,18 @@ busy_pending:       DS  1       ; loopback: 1 = a strobe has set Busy
 wait_busy_left:     DS  2       ; loopback: steps until Busy clears
 wait_timeout_left:  DS  4       ; steps until BUSY_TIMEOUT
 last_timer_step:    DS  1       ; TH0 at the last poll
+; Pin mode
+saved_ioa:          DS  1       ; the stock firmware's port state, kept when
+saved_oea:          DS  1       ; the pins are taken over and restored when
+saved_iob:          DS  1       ; they are handed back
+saved_oeb:          DS  1
+saved_iod:          DS  1
+saved_oed:          DS  1
+saved_idle_ctl:     DS  1       ; GPIFIDLECTL
+monitor_stamp:      DS  1       ; TH0 at the last Driver Board check
+lt48_unpowered:     DS  1       ; 1 = PD2 was low at the last check
+command_rest:       DS  1       ; nCommand level for the strobes after the
+                                ; first one (0 = command byte)
 more_variables_end:             ; must stay at or below 80h
         IF more_variables_end > 80h
         $ERROR (variables overflow into the stock firmware's stack)
@@ -219,6 +295,10 @@ more_variables_end:             ; must stay at or below 80h
         CSEG AT HOOK_OPCODE
         AJMP    on_opcode
 
+; The main-loop hook. The loader writes it just before the opcode hook.
+        CSEG AT HOOK_MAIN_LOOP
+        AJMP    on_main_loop
+
 ; =============================================================================
 ; Code
 ; =============================================================================
@@ -229,7 +309,7 @@ more_variables_end:             ; must stay at or below 80h
 ; on_opcode - entry from the stock firmware for every opcode >= 21h.
 ; In:  A = opcode; see usb2lpt_stock.inc for the full calling convention.
 ; Out: C = 0 to carry on with the packet, C = 1 to discard the rest of it.
-; Uses: A, R0, R2, R3, R4, R6, R7.
+; Uses: A, B, DPTR, R0..R7.
 ; -----------------------------------------------------------------------------
 on_opcode:
         mov     R7, A                   ; R7 = opcode, for the whole operation
@@ -261,6 +341,21 @@ special_function:
         acall   read_argument           ; skip the parameter byte
         ret                             ; C = 0 normally; C = 1 if the packet
                                         ; ended early, which discards it
+
+; -----------------------------------------------------------------------------
+; on_main_loop - entry from the stock firmware's main loop, on every pass.
+; Checks the powered Driver Board about once a millisecond (protocol spec,
+; section 4.4.1, "Monitoring while powered").
+; Uses: A, R0
+; Time: 6 cycles plus the return while the board is unpowered, 13 more
+; while no check is due; a check takes about 12 us.
+; -----------------------------------------------------------------------------
+on_main_loop:
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, main_loop_done
+        ajmp    monitor_if_due
+main_loop_done:
+        ret
 
 ; -----------------------------------------------------------------------------
 ; configuration - opcodes 30h..3Fh.
@@ -362,8 +457,10 @@ config_bad_packing:
 ; In:  R7 = opcode, R3:R2 = flags 15..0, high_word = flags 31..16
 ;      In USB2LT48_MODE the a bit has already been checked (and taken over
 ;      for RECOVERY_RESYNC).
-; Out: A = ReturnCode. Nothing is changed unless it is RC_SUCCESS.
-; Uses: A
+; Out: A = ReturnCode. After BAD_PARAMETER nothing has changed. After
+;      NO_DRIVER_BOARD or LT48_UNPOWERED the FX2 is in USB2LT48_MODE on the
+;      pins with the Driver Board unpowered.
+; Uses: A, B, DPTR, R0, R1
 ; -----------------------------------------------------------------------------
 change_operating_mode:
         ; Reserved flags 31..4 must all be zero.
@@ -384,20 +481,71 @@ change_operating_mode:
         mov     A, #RC_SUCCESS
         ret
 
-enter_mode:
-        ; Only LOOPBACK is implemented. It excludes DRIVER_POWER; entering
-        ; without LOOPBACK (driving the pins) comes later.
-        jb      ACC.BIT_DRIVER_POWER, mode_bad_parameter
-        jnb     ACC.BIT_LOOPBACK, mode_bad_parameter
+mode_bad_parameter:
+        mov     A, #RC_BAD_PARAMETER
+        ret
 
-        ; Re-entering repeats the whole initialization. Coming from the
-        ; pin mode, leave it first (protocol spec, corner cases).
+enter_mode:
+        jnb     ACC.BIT_LOOPBACK, enter_pin_mode
+        ; LOOPBACK excludes DRIVER_POWER. Coming from the pins, leave them
+        ; first: the Driver Board is powered down and the pins are handed
+        ; back before loopback starts (protocol spec, corner cases).
+        jb      ACC.BIT_DRIVER_POWER, mode_bad_parameter
         acall   leave_mode
-        acall   set_configuration_defaults      ; step 6
+        acall   start_mode
         mov     last_sent_byte, #IDLE_DATA_BYTE
+        mov     mode_flags, #(MODE_USB2LT48 OR MODE_LOOPBACK)
+        mov     A, #RC_SUCCESS
+        ret
+
+; Entering on the pins: steps 1 to 7, then the power-up if asked for.
+; Re-entering repeats the initialization but keeps the pins. A powered
+; Driver Board stays powered if DRIVER_POWER is asked for again, and is
+; powered down otherwise.
+enter_pin_mode:
+        mov     A, mode_flags
+        jnb     ACC.BIT_USB2LT48, take_over_pins
+        jb      ACC.BIT_LOOPBACK, take_over_pins
+        jnb     ACC.BIT_DRIVER_POWER, pins_ready
+        mov     A, R2
+        jb      ACC.BIT_DRIVER_POWER, pins_ready        ; stays powered
+        acall   power_down
+        sjmp    pins_ready
+take_over_pins:
+        acall   leave_mode              ; nothing on the pins to undo here
+        acall   take_pins               ; steps 1 to 5
+pins_ready:
+        ; Steps 1, 2 and 4 again, for a re-entry: signals idle, port D all
+        ; inputs except PD1 while it powers the board, LEDs off.
+        acall   set_idle_levels
+        mov     A, mode_flags
+        anl     A, #MODE_DRIVER_POWER
+        mov     OED, A                  ; OED_DRIVER_POWER if still powered
+        anl     OEA, #(0FFh XOR OEA_LEDS)
+        orl     A, #MODE_USB2LT48
+        mov     mode_flags, A
+        acall   start_mode              ; steps 6 and 7
+        mov     lt48_unpowered, #0
+        mov     monitor_stamp, TH0
+        mov     A, mode_flags
+        jb      ACC.BIT_DRIVER_POWER, pin_mode_ready    ; kept powered
+        mov     A, R2
+        jnb     ACC.BIT_DRIVER_POWER, pin_mode_ready
+        ajmp    power_up                ; A = ReturnCode
+pin_mode_ready:
+        mov     A, #RC_SUCCESS
+        ret
+
+; -----------------------------------------------------------------------------
+; start_mode - steps 6 and 7 of entering USB2LT48_MODE: configuration
+; defaults and the expected a; also starts timer 0.
+; In:  R7 = opcode, R2 = flags 7..0
+; Uses: A, B
+; -----------------------------------------------------------------------------
+start_mode:
+        acall   set_configuration_defaults      ; step 6
         mov     busy_pending, #0
         acall   start_timer
-
         ; Step 7: expected a = 0, or with RECOVERY_RESYNC this request's a.
         mov     A, R2
         anl     A, #MODE_RECOVERY_RESYNC
@@ -406,24 +554,21 @@ enter_mode:
         anl     A, #ABORT_BIT
 set_expected_a:
         mov     expected_a, A
-
-        mov     mode_flags, #(MODE_USB2LT48 OR MODE_LOOPBACK)
-        mov     A, #RC_SUCCESS
-        ret
-
-mode_bad_parameter:
-        mov     A, #RC_BAD_PARAMETER
         ret
 
 ; -----------------------------------------------------------------------------
 ; leave_mode - return to SIMPLE_MODE (protocol spec, section 4.4.1, "Leaving
-; USB2LT48_MODE"). Doing nothing if not in USB2LT48_MODE.
-; Only loopback exists so far, which touches no pins, so there is nothing to
-; release yet. The pin mode will add its steps here. Timer 0 is stopped, as
-; the stock firmware left it.
-; Uses: nothing
+; USB2LT48_MODE"). From the pins: signals idle, the Driver Board powered
+; down (2 ms), the pins handed back to the stock firmware. Does nothing if
+; not in USB2LT48_MODE. Timer 0 is stopped, as the stock firmware left it.
+; Uses: A, B, DPTR
 ; -----------------------------------------------------------------------------
 leave_mode:
+        mov     A, mode_flags
+        jnb     ACC.BIT_USB2LT48, mode_left
+        jb      ACC.BIT_LOOPBACK, mode_left
+        acall   release_pins
+mode_left:
         mov     mode_flags, #0
         clr     TR0
         ret
@@ -431,14 +576,224 @@ leave_mode:
 ; -----------------------------------------------------------------------------
 ; start_timer - start timer 0 free-running at 4 MHz (see TIMER_STEP_US).
 ; The stock firmware does not use timer 0 or its interrupt; the interrupt
-; stays disabled (ET0 = 0).
-; Uses: nothing
+; stays disabled (ET0 = 0). The timer may already be running (re-entering
+; the pin mode), so TMOD is written once, never passing through another mode.
+; Uses: A
 ; -----------------------------------------------------------------------------
 start_timer:
         anl     CKCON, #(0FFh XOR CKCON_T0M)   ; CLKOUT / 12
-        anl     TMOD, #(0FFh XOR TMOD_T0_MASK)
-        orl     TMOD, #TMOD_T0_16BIT
+        mov     A, TMOD
+        anl     A, #(0FFh XOR TMOD_T0_MASK)
+        orl     A, #TMOD_T0_16BIT
+        mov     TMOD, A
         setb    TR0
+        ret
+
+; -----------------------------------------------------------------------------
+; take_pins - take the pins over from the stock firmware (protocol spec,
+; section 4.4.1, entering, steps 1 to 5). Keeps the stock port state for
+; release_pins.
+; Uses: A, DPTR
+; -----------------------------------------------------------------------------
+take_pins:
+        mov     saved_ioa, IOA
+        mov     saved_oea, OEA
+        mov     saved_iob, IOB
+        mov     saved_oeb, OEB
+        mov     saved_iod, IOD
+        mov     saved_oed, OED
+        mov     DPTR, #GPIFIDLECTL
+        movx    A, @DPTR
+        mov     saved_idle_ctl, A
+        ; Step 1: port D all inputs. The stock firmware drives PD0..PD2 low
+        ; as simulated grounds, so PD1 powers nothing yet.
+        clr     PIN_DRIVER_POWER
+        mov     OED, #0
+        ; Step 2: idle levels in both places that can drive the control
+        ; lines: port A (about to drive) and the GPIF idle state (driving).
+        acall   set_idle_levels
+        orl     A, #IDLECTL_LEVELS      ; A = GPIFIDLECTL, enables unchanged
+        movx    @DPTR, A
+        ; Step 3: CTL0..CTL2 off, then PA0, PA1, PA3 on, in consecutive
+        ; instructions: the two never drive at the same time.
+        mov     A, #IDLECTL_LEVELS      ; output enables off
+        movx    @DPTR, A
+        orl     OEA, #OEA_SHARED_WITH_CTL
+        ; Steps 4 and 5: LEDs off; data lines and nCommand push-pull (the
+        ; stock open-collector emulation would only drive them low).
+        anl     OEA, #(0FFh XOR OEA_LEDS)
+        orl     OEA, #OEA_NCOMMAND
+        mov     OEB, #0FFh
+        ret
+
+; -----------------------------------------------------------------------------
+; release_pins - hand the pins back to the stock firmware (protocol spec,
+; section 4.4.1, leaving, steps 1 to 4).
+; Uses: A, B, DPTR
+; -----------------------------------------------------------------------------
+release_pins:
+        acall   set_idle_levels         ; step 1
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, release_control_lines
+        acall   power_down              ; step 2, with its 2 ms
+release_control_lines:
+        ; Step 3: CTL0..CTL2 back with high levels and PA0, PA1, PA3 off, in
+        ; consecutive instructions.
+        mov     A, saved_idle_ctl
+        orl     A, #IDLECTL_LEVELS
+        mov     DPTR, #GPIFIDLECTL
+        anl     OEA, #(0FFh XOR OEA_SHARED_WITH_CTL)
+        movx    @DPTR, A
+        ; Step 4: the rest of the stock state. Port A's control lines are
+        ; all high now, so clearing the stock's low ones is one write.
+        ; Port D last: the stock firmware drives PD0 low, which reaches
+        ; nStrobe through the Driver Board's 100K resistor, and nStrobe is
+        ; driven again by now.
+        mov     A, saved_idle_ctl
+        movx    @DPTR, A
+        mov     IOB, saved_iob
+        mov     OEB, saved_oeb
+        mov     A, saved_ioa
+        orl     A, #(0FFh XOR OEA_CONTROL_LINES)
+        anl     IOA, A
+        mov     OEA, saved_oea
+        mov     IOD, saved_iod
+        mov     OED, saved_oed
+        ret
+
+; -----------------------------------------------------------------------------
+; set_idle_levels - every signal towards the LT48 to its idle level: data
+; FFh; nStrobe, nReset, nCommand and BackMux high.
+; Uses: nothing
+; -----------------------------------------------------------------------------
+set_idle_levels:
+        mov     IOB, #IDLE_DATA_BYTE
+        orl     IOA, #OEA_CONTROL_LINES
+        ret
+
+; -----------------------------------------------------------------------------
+; power_up - detect the Driver Board and a powered LT48, then power the
+; board (protocol spec, section 4.4.1, "Powering the Driver Board";
+; hardware description, section 5). Pin mode, board unpowered, port D all
+; inputs.
+; Out: A = ReturnCode: RC_SUCCESS (DRIVER_POWER set in mode_flags), or
+;      RC_NO_DRIVER_BOARD / RC_LT48_UNPOWERED with the power left off
+; Uses: A, B, R0, R1
+; -----------------------------------------------------------------------------
+power_up:
+        ; Step 1: PD0 must follow nStrobe through the 100K resistor, both
+        ; ways and several times (a floating PD0 can read right by chance).
+        ; The board is unpowered, so these strobes do not reach the LT48.
+        mov     R1, #DETECT_TOGGLES
+detect_next:
+        clr     PIN_NSTROBE
+        acall   detect_settle
+        jb      PIN_DETECT, no_driver_board
+        setb    PIN_NSTROBE
+        acall   detect_settle
+        jnb     PIN_DETECT, no_driver_board
+        djnz    R1, detect_next
+        ; Step 2: a powered LT48 pulls its nStrobe input high, seen on PD2.
+        jnb     PIN_LT48_POWER, lt48_not_powered
+        ; Step 3: power on, then let the supply settle.
+        setb    PIN_DRIVER_POWER        ; output latch first, then drive
+        orl     OED, #OED_DRIVER_POWER
+        orl     mode_flags, #MODE_DRIVER_POWER
+        mov     B, #POWER_SETTLE_STEPS
+        acall   wait_timer_steps
+        mov     monitor_stamp, TH0
+        mov     A, #RC_SUCCESS
+        ret
+no_driver_board:
+        setb    PIN_NSTROBE
+        mov     A, #RC_NO_DRIVER_BOARD
+        ret
+lt48_not_powered:
+        mov     A, #RC_LT48_UNPOWERED
+        ret
+
+detect_settle:
+        mov     R0, #DETECT_SETTLE_LOOPS
+        djnz    R0, $
+        ret
+
+; -----------------------------------------------------------------------------
+; power_down - switch the Driver Board off (hardware description, section
+; 5.1): signals idle, PD1 low, then 2 ms for the supply to discharge.
+; Uses: A, B
+; -----------------------------------------------------------------------------
+power_down:
+        acall   set_idle_levels
+        clr     PIN_DRIVER_POWER        ; PD1 stays an output: drives low
+        anl     mode_flags, #(0FFh XOR MODE_DRIVER_POWER)
+        mov     B, #POWER_SETTLE_STEPS
+        ajmp    wait_timer_steps
+
+; -----------------------------------------------------------------------------
+; monitor_if_due - check the powered Driver Board if the last check was at
+; least MONITOR_INTERVAL_STEPS ago (protocol spec, section 4.4.1,
+; "Monitoring while powered"; hardware description, section 5.1).
+; Only called while the board is powered and nStrobe rests high: from the
+; main loop, before a data transfer on the pins, and while waiting for Busy.
+; Out: if the board has gone: switched off, signals idle, DRIVER_POWER
+;      cleared in mode_flags. lt48_unpowered = 1 if PD2 is low, else 0.
+; Uses: A, R0
+; Time: 13 cycles plus the return if no check is due; a check takes 12 us.
+; -----------------------------------------------------------------------------
+monitor_if_due:
+        mov     A, TH0
+        clr     C
+        subb    A, monitor_stamp
+        add     A, #(256 - MONITOR_INTERVAL_STEPS)      ; C = 1 if due
+        jc      monitor_check
+        ret
+monitor_check:
+        mov     monitor_stamp, TH0
+        ; Pull PD0 low for a moment. With the board there, the 100K
+        ; resistor brings it back to nStrobe's high level within a few us.
+        clr     PIN_DETECT              ; output latch 0; PD0 is an input
+        orl     OED, #OED_DETECT
+        anl     OED, #(0FFh XOR OED_DETECT)
+        mov     R0, #MONITOR_SETTLE_LOOPS
+        djnz    R0, $
+        jnb     PIN_DETECT, driver_board_gone
+        ; The LT48's power on PD2: only reported, nothing is endangered.
+        mov     C, PIN_LT48_POWER
+        cpl     C
+        clr     A
+        rlc     A
+        mov     lt48_unpowered, A
+        ret
+driver_board_gone:
+        ; Another device may hold pin 22 (PD1) at ground: off at once.
+        clr     PIN_DRIVER_POWER
+        acall   set_idle_levels
+        anl     mode_flags, #(0FFh XOR MODE_DRIVER_POWER)
+        ret
+
+; -----------------------------------------------------------------------------
+; wait_timer_steps - wait until timer 0 has made B steps of 64 us: at least
+; (B - 1) x 64 us, since the first step can come at once.
+; In:  B = steps (1..255); timer 0 running
+; Uses: A, B
+; -----------------------------------------------------------------------------
+wait_timer_steps:
+        mov     last_timer_step, TH0
+wait_next_step:
+        mov     A, TH0
+        clr     C
+        subb    A, last_timer_step
+        jz      wait_next_step
+        xch     A, B                    ; A = steps to go, B = steps passed
+        clr     C
+        subb    A, B
+        jc      wait_steps_done
+        jz      wait_steps_done
+        xch     A, B                    ; B = steps to go, A = steps passed
+        add     A, last_timer_step
+        mov     last_timer_step, A
+        sjmp    wait_next_step
+wait_steps_done:
         ret
 
 ; -----------------------------------------------------------------------------
@@ -632,8 +987,8 @@ store_loopback_busy:
 ; Reply:   ReturnCode, SequenceNumber, PacketLength, StrobeCount, InBytes...
 ; In:  R7 = opcode
 ; Outside USB2LT48_MODE: BAD_MODE. In USB2LT48_MODE with the wrong a bit:
-; stepped over without a reply. Otherwise checked (BAD_PACKING) and then
-; executed; only LOOPBACK exists so far (execute_loopback).
+; stepped over without a reply. Otherwise checked (BAD_PACKING; on the pins
+; also NO_DRIVER_BOARD and LT48_UNPOWERED) and then executed.
 ; Every error found before executing has StrobeCount 0 in its reply. Every
 ; error discards the rest of the packet.
 ; -----------------------------------------------------------------------------
@@ -687,7 +1042,25 @@ out_bytes_ok:
         jc      data_bad_packing        ; more than 254 InBytes
         acall   check_reply_space
         jc      data_bad_packing
-        ajmp    execute_loopback
+        mov     A, mode_flags
+        jnb     ACC.BIT_LOOPBACK, data_on_pins
+        ajmp    execute_operation
+
+        ; On the pins the Driver Board must be powered and the LT48 on.
+data_on_pins:
+        jnb     ACC.BIT_DRIVER_POWER, data_no_driver_board
+        acall   monitor_if_due
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, data_no_driver_board
+        mov     A, lt48_unpowered
+        jnz     data_lt48_unpowered
+        ajmp    execute_operation
+data_no_driver_board:
+        mov     A, #RC_NO_DRIVER_BOARD
+        sjmp    data_error_reply
+data_lt48_unpowered:
+        mov     A, #RC_LT48_UNPOWERED
+        sjmp    data_error_reply
 
 data_bad_packing:
         mov     A, #RC_BAD_PACKING
@@ -707,24 +1080,25 @@ data_error_reply:
         ajmp    finish_operation
 
 ; -----------------------------------------------------------------------------
-; execute_loopback - run a checked data transfer operation in LOOPBACK
-; (protocol spec, section 4.4.1, "Loopback"). No pin is touched: each strobed
-; byte becomes the last sent byte, every read returns it, and each strobe
-; sets the simulated Busy (LoopbackBusyDuration).
+; execute_operation - run a checked data transfer operation, on the pins or
+; in LOOPBACK (protocol spec, sections 4.5 and 4.7.2; 4.4.1 "Loopback").
+; In loopback no pin is touched: each strobed byte becomes the last sent
+; byte, every read returns it, and each strobe sets the simulated Busy.
 ; In:  R7 = opcode, R6 = SequenceNumber, R4 = number of OutBytes (all in the
 ;      packet), strobe_count, over/mid/last_action, receive_fill set
 ; Out: reply written; C as for finish_operation
-; Uses: A, B, R0..R5, DPTR
+; Uses: A, B, R0..R6, DPTR
 ;
 ; Registers while running:
 ;   R5 = strobes still to produce   R4 = OutBytes not read yet
 ;   R3 = byte being sent            R2 = InBytes in the reply
+;   R6 = nCommand level for the next strobe (pins only)
 ;   DPTR = the reply header, backpatched at the end
 ; -----------------------------------------------------------------------------
-execute_loopback:
+execute_operation:
         ; Reply header. PacketLength and StrobeCount are only known at the
-        ; end (an assertion failure cuts the operation short), so keep the
-        ; header's address and fill it in last.
+        ; end (an abort cuts the operation short), so keep the header's
+        ; address and fill it in last.
         mov     DPL, AUTOPTRL2
         mov     DPH, AUTOPTRH2
         mov     A, #RC_SUCCESS
@@ -737,48 +1111,104 @@ execute_loopback:
         mov     R5, strobe_count
         mov     R3, #IDLE_DATA_BYTE
 
+        ; nCommand levels from the Command Mode options "cc" (nCommand low =
+        ; command byte): the first strobe is a command byte with
+        ; One_Command_Byte (10) and All_Command_Bytes (11), the others only
+        ; with All_Command_Bytes.
+        mov     A, R7
+        mov     C, ACC.7
+        cpl     C
+        clr     A
+        rlc     A
+        mov     R6, A                   ; first strobe: high only for 01
+        mov     A, R7
+        mov     C, ACC.7
+        anl     C, ACC.6
+        cpl     C
+        clr     A
+        rlc     A
+        mov     command_rest, A         ; later strobes: low only for 11
+
         ; "over": the byte readable before the first strobe
         mov     A, over_action
         acall   read_opportunity
         jc      data_transfer_done      ; A = ReturnCode
         mov     A, R5
-        jz      loopback_strobes_done
+        jz      operation_strobes_done
 
-loopback_strobe:
+operation_strobe:
         ; Next OutByte; after the last one, send the last one again.
         mov     A, R4
-        jz      loopback_send
+        jz      send_strobe
         acall   read_argument           ; cannot fail: checked before
         mov     R3, A
         dec     R4
-loopback_send:
+send_strobe:
+        mov     A, mode_flags
+        jnb     ACC.BIT_LOOPBACK, strobe_on_pins
         mov     last_sent_byte, R3      ; the simulated LT48 takes the byte
         mov     busy_pending, #1        ; and is busy with it
+        sjmp    strobe_sent
+strobe_on_pins:
+        acall   strobe_pins
+strobe_sent:
         acall   count_array_test_strobe
-        djnz    R5, loopback_mid
+        djnz    R5, operation_mid
         ; "last": after the final strobe
         mov     A, last_action
         acall   read_opportunity
         jc      data_transfer_done
-        sjmp    loopback_strobes_done
-loopback_mid:
+        sjmp    operation_strobes_done
+operation_mid:
         ; "mid": between two strobes of this operation
         mov     A, mid_action
         acall   read_opportunity
         jc      data_transfer_done
-        sjmp    loopback_strobe
+        sjmp    operation_strobe
 
-loopback_strobes_done:
-        ; The first OutByte not sent pre-conditions the data bus (no
-        ; strobe, so not the last sent byte); any others are ignored.
+operation_strobes_done:
+        ; The first OutByte not sent pre-conditions the data bus, without a
+        ; strobe (in loopback it does not become the last sent byte). Any
+        ; others are ignored.
         mov     A, R4
-        jz      loopback_succeeded
+        jz      operation_completed
         acall   read_argument
         dec     R4
+        mov     R3, A
+        mov     A, mode_flags
+        jb      ACC.BIT_LOOPBACK, skip_extra_out_bytes
+        mov     IOB, R3
+skip_extra_out_bytes:
         acall   skip_arguments
-loopback_succeeded:
+operation_completed:
         mov     A, #RC_SUCCESS
-        ; fall through
+        sjmp    data_transfer_done
+
+; -----------------------------------------------------------------------------
+; strobe_pins - send one byte to the LT48 with a strobe (parallel interface
+; spec, section 5.1). Busy is low: the previous read opportunity waited for
+; it. Data and nCommand are set while nStrobe is high and held until after
+; the next Busy wait (T_hold); the Driver Board latches nCommand while Busy
+; is high (T_chold).
+; In:  R3 = byte, R6 = nCommand level (0 = command byte)
+; Out: R6 = nCommand level for the next strobe
+; Uses: A, C, R1, R6
+; Time: 39 cycles (3.25 us) including the call and the return; nStrobe low
+; for 1.17 us, Busy first sampled 1.58 us after nStrobe's release.
+; -----------------------------------------------------------------------------
+strobe_pins:
+        mov     IOB, R3                 ; data
+        mov     A, R6
+        rrc     A
+        mov     PIN_NCOMMAND, C         ; nCommand
+        clr     PIN_NSTROBE
+        mov     R1, #STROBE_LOW_LOOPS
+        djnz    R1, $
+        setb    PIN_NSTROBE             ; the LT48 takes the byte
+        mov     R6, command_rest
+        mov     R1, #BUSY_SAMPLE_LOOPS  ; let Busy come up before sampling it
+        djnz    R1, $
+        ret
 
 ; -----------------------------------------------------------------------------
 ; data_transfer_done - backpatch the reply header and finish.
@@ -808,10 +1238,10 @@ data_transfer_done:
 ; Every action except "skip" first waits for Busy to clear.
 ; In:  A = ACT_* action, R2 = InBytes so far
 ; Out: C = 0 to carry on
-;      C = 1 and A = ReturnCode to end the operation: RC_BUSY_TIMEOUT (nothing
-;      read), or RC_ASSERT_FAILED (the errant byte has been appended)
+;      C = 1 and A = ReturnCode to end the operation: a ReturnCode from
+;      wait_for_not_busy (nothing read), or RC_ASSERT_FAILED (the errant
+;      byte has been appended)
 ; Uses: A, B, R0, R1, R2
-; LOOPBACK only so far: the byte read is the last sent byte.
 ; -----------------------------------------------------------------------------
 read_opportunity:
         cjne    A, #ACT_SKIP, wait_then_act
@@ -821,8 +1251,7 @@ wait_then_act:
         mov     R1, A                   ; keep the action
         acall   wait_for_not_busy
         jnc     busy_low
-        mov     A, #RC_BUSY_TIMEOUT
-        ret
+        ret                             ; A = ReturnCode
 busy_low:
         mov     A, R1
         cjne    A, #ACT_READ, not_read_action
@@ -864,17 +1293,24 @@ nothing_read:
 ; -----------------------------------------------------------------------------
 ; wait_for_not_busy - wait until Busy is low, or until BusyDurationTimeout
 ; has passed (protocol spec, section 4.1).
-; LOOPBACK only so far: Busy is the simulated one (section 4.4.1). A strobe
-; sets busy_pending; the wait then sees Busy high for loopback_busy_steps
-; TH0 steps (never, with LOOPBACK_BUSY_NEVER). After a timeout busy_pending
-; stays set, so the next wait starts again, as with a hung LT48.
-; Out: C = 0: Busy is low. C = 1: timed out.
-; Uses: A, B
-; Time: 5 cycles plus the return when no strobe is pending. While Busy is
-; high, TH0 is read every 8 cycles (0.7 us), so a wait ends within about
-; 3 us of the step that ends it.
+; On the pins, the powered Driver Board is also checked while Busy stays
+; high (section 4.4.1, "Monitoring while powered").
+; In loopback Busy is the simulated one (section 4.4.1): a strobe sets
+; busy_pending; the wait then sees Busy high for loopback_busy_steps TH0
+; steps (never, with LOOPBACK_BUSY_NEVER). After a timeout busy_pending stays
+; set, so the next wait starts again, as with a hung LT48.
+; Out: C = 0: Busy is low.
+;      C = 1 and A = ReturnCode: RC_BUSY_TIMEOUT; on the pins also
+;      RC_NO_DRIVER_BOARD or RC_LT48_UNPOWERED.
+; Uses: A, B, R0
+; Time on the pins: 13 cycles plus the return if Busy is already low.
+; While Busy is high it is sampled every 13 cycles (1.1 us).
 ; -----------------------------------------------------------------------------
 wait_for_not_busy:
+        mov     A, mode_flags
+        jnb     ACC.BIT_LOOPBACK, wait_on_pins
+
+        ; ---- Loopback ----
         mov     A, busy_pending
         jz      busy_is_low             ; no strobe since the last wait
         mov     A, loopback_busy_steps
@@ -884,11 +1320,7 @@ wait_for_not_busy:
         ; Busy is high: start counting steps.
         mov     wait_busy_left,   loopback_busy_steps
         mov     wait_busy_left+1, loopback_busy_steps+1
-        mov     wait_timeout_left,   busy_timeout_steps
-        mov     wait_timeout_left+1, busy_timeout_steps+1
-        mov     wait_timeout_left+2, busy_timeout_steps+2
-        mov     wait_timeout_left+3, busy_timeout_steps+3
-        mov     last_timer_step, TH0
+        acall   start_wait_timeout
 
 poll_busy:
         ; B = steps since the last poll (TH0 wraps after 256 steps, 16 ms)
@@ -916,9 +1348,74 @@ poll_busy:
         jc      busy_cleared            ; passed zero
         orl     A, wait_busy_left
         jz      busy_cleared            ; reached zero
-
 count_timeout:
-        ; Time out when the steps of BusyDurationTimeout are used up.
+        acall   count_timeout_steps
+        jnc     poll_busy
+        mov     A, #RC_BUSY_TIMEOUT     ; C = 1, Busy still high
+        ret
+
+busy_cleared:
+        mov     busy_pending, #0
+busy_is_low:
+        clr     C
+        ret
+
+        ; ---- On the pins ----
+wait_on_pins:
+        jnb     PIN_BUSY, busy_pin_low  ; usually low at once
+        acall   start_wait_timeout
+poll_busy_pin:
+        jnb     PIN_BUSY, busy_pin_low
+        mov     A, TH0
+        cjne    A, last_timer_step, busy_pin_step
+        sjmp    poll_busy_pin
+busy_pin_step:
+        clr     C
+        subb    A, last_timer_step
+        mov     B, A                    ; steps since the last step seen
+        add     A, last_timer_step
+        mov     last_timer_step, A
+        acall   count_timeout_steps
+        jc      busy_pin_timed_out
+        ; Busy is high, so nStrobe has been resting high: check the board.
+        acall   monitor_if_due
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, busy_board_gone
+        mov     A, lt48_unpowered
+        jz      poll_busy_pin
+        mov     A, #RC_LT48_UNPOWERED
+        setb    C
+        ret
+busy_board_gone:
+        mov     A, #RC_NO_DRIVER_BOARD
+        setb    C
+        ret
+busy_pin_timed_out:
+        mov     A, #RC_BUSY_TIMEOUT     ; C = 1
+        ret
+busy_pin_low:
+        clr     C
+        ret
+
+; -----------------------------------------------------------------------------
+; start_wait_timeout - start a Busy wait: BusyDurationTimeout in TH0 steps.
+; Uses: nothing
+; -----------------------------------------------------------------------------
+start_wait_timeout:
+        mov     wait_timeout_left,   busy_timeout_steps
+        mov     wait_timeout_left+1, busy_timeout_steps+1
+        mov     wait_timeout_left+2, busy_timeout_steps+2
+        mov     wait_timeout_left+3, busy_timeout_steps+3
+        mov     last_timer_step, TH0
+        ret
+
+; -----------------------------------------------------------------------------
+; count_timeout_steps - take the steps passed off the wait's timeout.
+; In:  B = TH0 steps since the last count
+; Out: C = 1 when BusyDurationTimeout has run out
+; Uses: A
+; -----------------------------------------------------------------------------
+count_timeout_steps:
         clr     C
         mov     A, wait_timeout_left
         subb    A, B
@@ -932,23 +1429,40 @@ count_timeout:
         mov     A, wait_timeout_left+3
         subb    A, #0
         mov     wait_timeout_left+3, A
-        jnc     poll_busy
-        ret                             ; C = 1: timed out, Busy still high
-
-busy_cleared:
-        mov     busy_pending, #0
-busy_is_low:
-        clr     C
         ret
 
 ; -----------------------------------------------------------------------------
 ; received_byte - the byte the LT48 returns, with the Receive Nibble options
-; applied (nibbles not read are filled with 1 bits).
+; applied (nibbles not read are filled with 1 bits). Busy is low.
+; On the pins both nibbles are read (reading has no side effects in the
+; LT48): the low one with BackMux at its idle high level, then the high one
+; with BackMux low. BackMux is left high.
 ; Out: A = byte
-; Uses: A
+; Uses: A, B, R0
+; Time on the pins: 48 cycles (4 us) including the call and the return.
 ; -----------------------------------------------------------------------------
 received_byte:
-        mov     A, last_sent_byte       ; LOOPBACK
+        mov     A, mode_flags
+        jb      ACC.BIT_LOOPBACK, received_in_loopback
+        mov     R0, #BACK_DATA_LOOPS    ; T_back after Busy low
+        djnz    R0, $
+        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
+        clr     PIN_BACKMUX
+        rl      A
+        swap    A
+        anl     A, #0Fh
+        mov     B, A                    ; the low nibble
+        mov     R0, #BACK_MUX_LOOPS     ; T_mux
+        djnz    R0, $
+        mov     A, IOD
+        setb    PIN_BACKMUX
+        rl      A
+        anl     A, #0F0h                ; the high nibble
+        orl     A, B
+        sjmp    received_fill
+received_in_loopback:
+        mov     A, last_sent_byte
+received_fill:
         orl     A, receive_fill
         ret
 

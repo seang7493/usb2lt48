@@ -9,6 +9,12 @@
 ; ---- Special function registers (internal data space) ---------------------
 ; TMOD, TCON, TH0, TL0 and TR0 (timer 0) are standard 8051 and predefined.
 CKCON           DATA    08Eh    ; clock control: timer clock dividers, MOVX stretch
+IOA             DATA    080h    ; port A: write = output latch, read = pins
+IOB             DATA    090h    ; port B
+IOD             DATA    0B0h    ; port D
+OEA             DATA    0B2h    ; port A output enables (1 = output)
+OEB             DATA    0B3h    ; port B output enables
+OED             DATA    0B5h    ; port D output enables
 MPAGE           DATA    092h    ; high byte of the address for "movx @Ri"
 AUTOPTRH2       DATA    09Dh    ; autopointer 2 address, high byte
 AUTOPTRL2       DATA    09Eh    ; autopointer 2 address, low byte
@@ -23,5 +29,8 @@ XAUTODAT2       XDATA   0E67Ch  ; read/write through autopointer 2, then increme
 
 ; Reached with "movx @DPTR"
 USBCS           XDATA   0E680h  ; USB control and status
+GPIFIDLECTL     XDATA   0E6C2h  ; GPIF idle state of CTL0..5; with GPIFCTLCFG.7
+                                ; (TRICTL) set: bits 2..0 = CTL2..0 levels,
+                                ; bits 6..4 = CTL2..0 output enables
 BIT_HSM         EQU     7       ; USBCS: 1 = high speed
 EP6FIFOBUF      XDATA   0F800h  ; endpoint 6 buffer: the bulk reply packet

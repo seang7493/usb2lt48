@@ -12,7 +12,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sim8051 import load_hex, load_symbols, CPU, process_packet, STOCK_READ_VALUE
-from sim8051 import TMOD, CKCON, CKCON_T0M, TR0_BIT
+from sim8051 import TMOD, CKCON, CKCON_T0M, TR0_BIT, main_loop_pass
+from sim_hw import Hardware, IOA, IOB, IOD, OEA, OEB, OED
 
 hex_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "usb2lt48.hex")
 code = load_hex(hex_path)
@@ -20,7 +21,7 @@ sym = load_symbols(os.path.splitext(hex_path)[0] + ".lst")
 
 # ReturnCodes
 SUCCESS, ASSERT_FAILED, BAD_OPCODE, BAD_PARAMETER, BAD_PACKING = 0, 1, 2, 3, 4
-BUSY_TIMEOUT, BAD_MODE = 5, 6
+BUSY_TIMEOUT, BAD_MODE, NO_DRIVER_BOARD, LT48_UNPOWERED = 5, 6, 7, 8
 
 # Configuration opcodes; add A_BIT for a = 1
 HOWFN, CHANGE_MODE, BUSY, IGNORE, PERIOD, COUNTER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
@@ -33,12 +34,34 @@ ENTER_LOOPBACK = ENTER | LOOPBACK
 
 failures = 0
 cpu = None
+hw = None
+pins_untouched = False
 
 
-def group(title):
-    global cpu
+def check_hardware():
+    """No electrical hazards or timing violations in the group just run; a
+    group that stays out of the pin mode leaves the stock pin state alone."""
+    if hw is None:
+        return
+    report(not hw.hazards, "no electrical hazards", "; ".join(hw.hazards))
+    report(not hw.violations, "no timing violations at the LT48",
+           "; ".join(hw.violations[:5]) + (" ..." if len(hw.violations) > 5 else ""))
+    if pins_untouched:
+        stock = Hardware()
+        same = (hw.latch == stock.latch and hw.idlectl == stock.idlectl
+                and all(cpu.iram[r] == v for r, v in stock.oe_reset.items()))
+        report(same, "pins untouched")
+
+
+def group(title, board="present", lt48_powered=True, touches_pins=False):
+    """Start a group with a fresh CPU and a fresh Driver Board and LT48."""
+    global cpu, hw, pins_untouched
+    check_hardware()
     print("--", title)
     cpu = CPU(code)
+    hw = Hardware(board, lt48_powered)
+    hw.attach(cpu)
+    pins_untouched = not touches_pins
 
 
 def report(ok, name, detail=""):
@@ -101,8 +124,10 @@ def var(name, size=1):
 
 
 def check(name, actual, expected):
+    def show(v):
+        return "%X" % v if isinstance(v, int) else str(v)
     report(actual == expected, name,
-           "= %X" % actual + ("" if actual == expected else ", expected %X" % expected))
+           "= " + show(actual) + ("" if actual == expected else ", expected " + show(expected)))
 
 
 def check_defaults(when):
@@ -121,8 +146,6 @@ group("SIMPLE_MODE (not in USB2LT48_MODE)")
 t("HOWFN success", config(HOWFN, 1, 0x1234), [SUCCESS, 1])
 t("HOWFN with a bit", config(HOWFN | A_BIT, 2, 0), [SUCCESS, 2])
 t("ChangeMode leave while out of the mode", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
-t("enter without LOOPBACK: not implemented -> BAD_PARAMETER", config(CHANGE_MODE, 4, ENTER), [BAD_PARAMETER, 4])
-t("enter with DRIVER_POWER: not implemented -> BAD_PARAMETER", config(CHANGE_MODE, 5, ENTER | POWER), [BAD_PARAMETER, 5])
 t("LOOPBACK + DRIVER_POWER -> BAD_PARAMETER", config(CHANGE_MODE, 6, ENTER | POWER | LOOPBACK), [BAD_PARAMETER, 6])
 t("DRIVER_POWER without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 7, POWER), [BAD_PARAMETER, 7])
 t("LOOPBACK without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 8, LOOPBACK), [BAD_PARAMETER, 8])
@@ -422,7 +445,7 @@ check("  = 0FFFFFFFh + 1 steps", var("busy_timeout_steps", 4), 0x10000000)
 t("re-enter (a = 1 after the error): defaults", config(CHANGE_MODE | A_BIT, 12, ENTER_LOOPBACK), [SUCCESS, 12])
 check_defaults("after re-entering")
 timed("no simulated Busy: ArrayRead of 200 strobes is quick",
-      data(opcode(ARRAY_READ), 13, 200, [0x10]), reply(SUCCESS, 13, 200, [0x10] * 200), 0, 2000)
+      data(opcode(ARRAY_READ), 13, 200, [0x10]), reply(SUCCESS, 13, 200, [0x10] * 200), 0, 2500)
 t("LoopbackBusyDuration 500 us", config(LOOPBACK_BUSY, 14, 500), [SUCCESS, 14])
 timed("FinalWait, one strobe: waits >= 500 us",
       data(opcode(FINAL_WAIT), 15, 1, [0x11]), reply(SUCCESS, 15, 1), 500, 500 + 200)
@@ -481,5 +504,231 @@ timed("then quick again", data(opcode(FINAL_WAIT), 44, 1, [0x00]), reply(SUCCESS
 t("leave", config(CHANGE_MODE, 45, LEAVE), [SUCCESS, 45])
 check("timer 0 stopped", cpu.bit(TR0_BIT), 0)
 
+
+# -----------------------------------------------------------------------------
+# The pin mode. The model's LT48 answers a data byte with byte + 1 and a
+# command byte (nCommand low) with its complement, unless a test sets
+# hw.response; it stays busy 3 us per byte.
+STOCK = Hardware()
+
+
+def check_stock_pins(when):
+    """The stock firmware's output enables and driven levels are back. (The
+    output latch of a pin that is an input cannot be restored exactly: the
+    firmware reads the pins. It has no effect.)"""
+    for port, oe, name in ((IOA, OEA, "A"), (IOB, OEB, "B"), (IOD, OED, "D")):
+        mask = STOCK.oe_reset[oe]
+        check(when + ": port %s as before" % name, (cpu.iram[oe], hw.latch[port] & mask),
+              (mask, STOCK.latch[port] & mask))
+    check(when + ": GPIF idle state as before", hw.idlectl, STOCK.idlectl)
+
+
+def check_idle_signals(when):
+    o = hw.out
+    check(when + ": signals idle (nStrobe nReset nCommand BackMux data)",
+          (o["nstrobe"], o["nreset"], o["ncommand"], o["backmux"], o["data"]), (1, 1, 1, 1, 0xFF))
+
+
+def main_loop_for(us):
+    end = cpu.cycles + us * 12
+    while cpu.cycles < end:
+        main_loop_pass(cpu)
+
+
+group("The pin mode with the Driver Board unpowered", touches_pins=True)
+t("enter on the pins", config(CHANGE_MODE, 1, ENTER), [SUCCESS, 1])
+check("mode flags", var("mode_flags"), ENTER)
+check("configuration defaults", (var("busy_timeout", 4), var("check_period", 2)), (20000, 1))
+check("PA0..PA3 outputs, LEDs off (inputs)", cpu.iram[OEA] & 0x3F, 0x0F)
+check("CTL0..CTL2 off", hw.idlectl & 0x70, 0)
+check("data lines driven", cpu.iram[OEB], 0xFF)
+check("port D all inputs", cpu.iram[OED], 0)
+check_idle_signals("after entering")
+check("Driver Board unpowered", hw.out["power"], 0)
+check("timer 0 running", cpu.bit(TR0_BIT), 1)
+t("data transfer -> NO_DRIVER_BOARD, nothing strobed",
+  data(opcode(FINAL_READ), 2, 1, [0x10]), reply(NO_DRIVER_BOARD, 2, 0))
+check("nothing reached the LT48", len(hw.received), 0)
+check("expected a toggled", var("expected_a"), A_BIT)
+t("LoopbackBusyDuration on the pins -> BAD_PARAMETER", config(LOOPBACK_BUSY | A_BIT, 3, 0), [BAD_PARAMETER, 3])
+main_loop_for(3000)
+check("the main-loop hook does nothing while unpowered", hw.checks, 0)
+t("leave", config(CHANGE_MODE, 4, LEAVE), [SUCCESS, 4])
+check_stock_pins("after leaving")
+check("timer 0 stopped", cpu.bit(TR0_BIT), 0)
+t("pins, then loopback", config(CHANGE_MODE, 5, ENTER) + config(CHANGE_MODE, 6, ENTER_LOOPBACK), [SUCCESS, 5, SUCCESS, 6])
+check_stock_pins("in loopback after the pins")
+t("loopback, then pins", config(CHANGE_MODE, 7, ENTER), [SUCCESS, 7])
+check("PA0..PA3 outputs again", cpu.iram[OEA] & 0x0F, 0x0F)
+t("re-enter on the pins", config(CHANGE_MODE, 8, ENTER), [SUCCESS, 8])
+t("leave with RESYNC and the wrong a", config(CHANGE_MODE | A_BIT, 9, LEAVE | RESYNC), [SUCCESS, 9])
+check_stock_pins("after leaving again")
+
+# -----------------------------------------------------------------------------
+group("Powering the Driver Board", touches_pins=True)
+timed("enter with DRIVER_POWER: detection, power on, 2 ms to settle",
+      config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1], 2000, 2600)
+check("mode flags", var("mode_flags"), ENTER | POWER)
+check("PD1 powers the board", hw.out["power"], 1)
+check("only PD1 is an output on port D", cpu.iram[OED], 0x02)
+check("the detection strobes did not reach the LT48", len(hw.received), 0)
+check_idle_signals("after the power-up")
+t("re-enter with DRIVER_POWER: stays powered", config(CHANGE_MODE, 2, ENTER | POWER), [SUCCESS, 2])
+check("never switched off", hw.power_offs, 0)
+timed("re-enter without DRIVER_POWER: powered down, 2 ms",
+      config(CHANGE_MODE, 3, ENTER), [SUCCESS, 3], 2000, 2300)
+check("switched off", (hw.power_offs, hw.out["power"]), (1, 0))
+check("port D all inputs", cpu.iram[OED], 0)
+t("power up again", config(CHANGE_MODE, 4, ENTER | POWER), [SUCCESS, 4])
+timed("leave: powered down, then the pins handed back",
+      config(CHANGE_MODE, 5, LEAVE), [SUCCESS, 5], 2000, 2300)
+check("switched off", hw.out["power"], 0)
+check_stock_pins("after leaving")
+t("power up, then loopback", config(CHANGE_MODE, 6, ENTER | POWER) + config(CHANGE_MODE, 7, ENTER_LOOPBACK),
+  [SUCCESS, 6, SUCCESS, 7])
+check("switched off", hw.out["power"], 0)
+check_stock_pins("in loopback")
+t("leave", config(CHANGE_MODE, 8, LEAVE), [SUCCESS, 8])
+check("powered three times, switched off three times", (hw.power_ons, hw.power_offs), (3, 3))
+
+group("No Driver Board", board="absent", touches_pins=True)
+t("enter with DRIVER_POWER -> NO_DRIVER_BOARD, rest discarded",
+  config(CHANGE_MODE, 1, ENTER | POWER) + config(HOWFN, 2, 0), [NO_DRIVER_BOARD, 1])
+check("in the mode, unpowered", var("mode_flags"), ENTER)
+check("PD1 never driven high", hw.power_ons, 0)
+check("expected a toggled by the error", var("expected_a"), A_BIT)
+check_idle_signals("after the failed detection")
+t("data transfer -> NO_DRIVER_BOARD", data(opcode(FINAL_READ, a=1), 3, 1, [1]), reply(NO_DRIVER_BOARD, 3, 0))
+t("leave", config(CHANGE_MODE, 4, LEAVE), [SUCCESS, 4])
+check_stock_pins("after leaving")
+
+group("Another parallel device instead of the Driver Board", board="shorted", touches_pins=True)
+t("enter with DRIVER_POWER -> NO_DRIVER_BOARD", config(CHANGE_MODE, 1, ENTER | POWER), [NO_DRIVER_BOARD, 1])
+check("PD1 never driven high", hw.power_ons, 0)
+t("leave", config(CHANGE_MODE | A_BIT, 2, LEAVE), [SUCCESS, 2])
+
+group("Driver Board without a powered LT48", lt48_powered=False, touches_pins=True)
+t("enter with DRIVER_POWER -> LT48_UNPOWERED", config(CHANGE_MODE, 1, ENTER | POWER), [LT48_UNPOWERED, 1])
+check("PD1 never driven high", hw.power_ons, 0)
+check("in the mode, unpowered", var("mode_flags"), ENTER)
+hw.lt48_powered = True
+t("LT48 switched on: power up with RESYNC", config(CHANGE_MODE, 2, ENTER | POWER | RESYNC), [SUCCESS, 2])
+check("powered", hw.out["power"], 1)
+t("leave", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
+
+# -----------------------------------------------------------------------------
+group("Data transfers on the pins", touches_pins=True)
+t("enter with DRIVER_POWER", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+t("FinalRead, one data byte: the LT48 returns byte + 1",
+  data(opcode(FINAL_READ), 2, 1, [0x10]), reply(SUCCESS, 2, 1, [0x11]))
+check("the LT48 got 10h with nCommand high", hw.received, [(0x10, 1)])
+t("ArrayRead, three strobes", data(opcode(ARRAY_READ), 3, 3, [1, 2, 3]), reply(SUCCESS, 3, 3, [2, 3, 4]))
+t("OverlappedSkip: the over byte, then mid", data(opcode(OVERLAPPED_SKIP), 4, 2, [5, 6]), reply(SUCCESS, 4, 2, [4, 6]))
+t("OverlappedWait without strobes: the byte left by the last strobe",
+  data(opcode(OVERLAPPED_WAIT), 5, 0, []), reply(SUCCESS, 5, 0, [7]))
+hw.received.clear()
+t("One_Command_Byte: a command byte, then data bytes",
+  data(opcode(FINAL_READ, command=ONE_COMMAND), 6, 3, [0x4C, 0x5A, 0xD0]), reply(SUCCESS, 6, 3, [0xD1]))
+check("nCommand low for the first byte only", hw.received, [(0x4C, 0), (0x5A, 1), (0xD0, 1)])
+hw.received.clear()
+t("All_Command_Bytes", data(opcode(ARRAY_READ, command=ALL_COMMAND), 7, 2, [0x0F, 0xF0]),
+  reply(SUCCESS, 7, 2, [0xF0, 0x0F]))
+check("nCommand low for both", hw.received, [(0x0F, 0), (0xF0, 0)])
+hw.received.clear()
+t("Not_Command_Bytes after commands: nCommand high again",
+  data(opcode(FINAL_READ), 8, 1, [0x22]), reply(SUCCESS, 8, 1, [0x23]))
+check("nCommand high", hw.received, [(0x22, 1)])
+t("Receive Nibble options",
+  data(opcode(FINAL_READ, NIBBLE_LOW), 9, 1, [0x5A]) + data(opcode(FINAL_READ, NIBBLE_HIGH), 10, 1, [0x5A])
+  + data(opcode(FINAL_READ, NIBBLES_NONE), 11, 1, [0x5A]),
+  reply(SUCCESS, 9, 1, [0xFB]) + reply(SUCCESS, 10, 1, [0x5F]) + reply(SUCCESS, 11, 1, [0xFF]))
+hw.received.clear()
+t("more strobes than OutBytes: the last one is sent again",
+  data(opcode(ARRAY_READ), 12, 3, [0x30]), reply(SUCCESS, 12, 3, [0x31] * 3))
+check("sent three times", hw.received, [(0x30, 1)] * 3)
+hw.received.clear()
+t("fewer strobes: the next OutByte pre-conditions the data lines",
+  data(opcode(FINAL_WAIT), 13, 1, [0x40, 0x41, 0x42]), reply(SUCCESS, 13, 1))
+check("only the first one strobed", hw.received, [(0x40, 1)])
+check("the data lines hold the second", hw.out["data"], 0x41)
+t("FinalSkip, then OverlappedSkip: the over byte waits for Busy",
+  data(opcode(FINAL_SKIP), 14, 1, [0x50]) + data(opcode(OVERLAPPED_SKIP), 15, 0, []),
+  reply(SUCCESS, 14, 1) + reply(SUCCESS, 15, 0, [0x51]))
+check("BackMux left high", hw.out["backmux"], 1)
+
+hw.response = lambda byte, command: byte    # echo: bit 0 is the pass/fail bit
+t("FinalTest passes", data(opcode(FINAL_TEST), 16, 2, [0x00, 0x01]), reply(SUCCESS, 16, 2))
+t("FinalTest fails: the errant byte", data(opcode(FINAL_TEST), 17, 1, [0xF6]), reply(ASSERT_FAILED, 17, 1, [0xF6]))
+t("ArrayTest, vectors of 3 bytes: only the third byte of each is tested",
+  config(PERIOD | A_BIT, 18, 3) + data(opcode(ARRAY_TEST, a=1), 19, 6, [0, 0, 1, 0, 0, 1]),
+  [SUCCESS, 18] + reply(SUCCESS, 19, 6))
+t("ArrayTest fails exactly at the end of the second vector",
+  data(opcode(ARRAY_TEST, a=1), 20, 6, [1, 1, 1, 0, 0, 0]), reply(ASSERT_FAILED, 20, 6, [0]))
+t("a vector split across operations is tested at its end",
+  config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
+  [SUCCESS, 21] + reply(SUCCESS, 22, 1) + reply(SUCCESS, 23, 2))
+check("counter: one byte into the next vector", var("check_counter", 2), 1)
+
+hw.busy_us = 5000
+t("BusyDurationTimeout 250 (1 ms)", config(BUSY, 24, 250), [SUCCESS, 24])
+timed("the LT48 stays busy 5 ms: BUSY_TIMEOUT after >= 1 ms",
+      data(opcode(FINAL_READ), 25, 2, [1, 2]), reply(BUSY_TIMEOUT, 25, 1), 1000, 1000 + 128 + 60)
+check("the Driver Board was checked during the wait and is still powered",
+      (hw.checks > 0, var("mode_flags")), (True, ENTER | POWER))
+hw.busy_us = 3.0
+cpu.idle(5000)
+t("resume once Busy has cleared", data(opcode(FINAL_READ, a=1), 26, 1, [2]), reply(SUCCESS, 26, 1, [2]))
+
+hw.response = lambda byte, command: (byte + 1) & 0xFF
+start = cpu.cycles
+t("ArrayRead of 254 strobes", data(opcode(ARRAY_READ, a=1), 27, 254, list(range(254))),
+  reply(SUCCESS, 27, 254, [(i + 1) & 0xFF for i in range(254)]))
+per_strobe = (cpu.cycles - start) / 12 / 254
+# Not optimised yet (one routine per read opportunity); v0.5 takes ~20 us.
+report(per_strobe < 25, "time per strobe with the LT48 busy 3 us", "%.2f us" % per_strobe)
+t("leave", config(CHANGE_MODE | A_BIT, 28, LEAVE), [SUCCESS, 28])
+check_stock_pins("after leaving")
+
+# -----------------------------------------------------------------------------
+group("Monitoring the powered Driver Board", touches_pins=True)
+t("enter with DRIVER_POWER", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+main_loop_for(5000)
+report(4 <= hw.checks <= 6, "checked about once a millisecond from the main loop", "%d checks in 5 ms" % hw.checks)
+check("still powered", hw.out["power"], 1)
+hw.board = "absent"
+main_loop_for(1100)
+check("board unplugged: switched off within ~1 ms", hw.out["power"], 0)
+check("DRIVER_POWER cleared", var("mode_flags"), ENTER)
+check_idle_signals("after losing the board")
+t("data transfer -> NO_DRIVER_BOARD", data(opcode(FINAL_READ), 2, 1, [1]), reply(NO_DRIVER_BOARD, 2, 0))
+hw.board = "present"
+t("DRIVER_POWER again", config(CHANGE_MODE | A_BIT, 3, ENTER | POWER), [SUCCESS, 3])
+t("works again", data(opcode(FINAL_READ), 4, 1, [5]), reply(SUCCESS, 4, 1, [6]))
+hw.board = "shorted"
+main_loop_for(1100)
+check("another device plugged in: switched off within ~1 ms", hw.out["power"], 0)
+hw.board = "present"
+t("DRIVER_POWER again", config(CHANGE_MODE, 5, ENTER | POWER), [SUCCESS, 5])
+hw.lt48_powered = False
+main_loop_for(1100)
+check("LT48 switched off: noticed", var("lt48_unpowered"), 1)
+check("the Driver Board stays powered", hw.out["power"], 1)
+hw.received.clear()
+t("data transfer -> LT48_UNPOWERED, nothing strobed", data(opcode(FINAL_READ), 6, 1, [1]),
+  reply(LT48_UNPOWERED, 6, 0))
+check("nothing strobed", hw.received, [])
+hw.lt48_powered = True
+main_loop_for(1100)
+t("LT48 back on: works again", data(opcode(FINAL_READ, a=1), 7, 1, [7]), reply(SUCCESS, 7, 1, [8]))
+hw.busy_us = 20000
+hw.at.append((cpu.cycles / 12 + 3000, lambda: setattr(hw, "board", "shorted")))
+timed("board replaced during a long Busy wait: NO_DRIVER_BOARD within ~1 ms",
+      data(opcode(FINAL_READ, a=1), 8, 1, [1]), reply(NO_DRIVER_BOARD, 8, 1), 3000, 4300)
+check("switched off", hw.out["power"], 0)
+hw.board = "present"
+hw.busy_us = 3.0
+t("leave", config(CHANGE_MODE, 9, LEAVE), [SUCCESS, 9])
+check_stock_pins("after leaving")
+check_hardware()
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
 sys.exit(0 if failures == 0 else 1)

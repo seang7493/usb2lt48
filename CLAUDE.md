@@ -87,6 +87,9 @@ build\usb2lt48_load.exe                       load + verify + self-test (--unloa
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
 build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
                                               --inject-faults N, --inject-timeouts N; Ctrl+C stops)
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_send.exe tools\usb2lt48_send\usb2lt48_send.c tools\common\usb2lpt_dev.c
+build\usb2lt48_send.exe "31 01 0B 00," "..."    send packets by hand, print the replies (quote the
+                                              hex in PowerShell: unquoted 00 becomes 0)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped
 ```
@@ -137,10 +140,24 @@ can hang until the adapter is unplugged.
   Timer 0 (free in the stock firmware) in 64 us TH0 steps; new variables in
   internal RAM 60h..7Fh. BUSY_TIMEOUT_SCALE is 4 in the firmware for now
   (still T.B.D. in the spec, to be measured against the old driver).
+- **Extension v0.5: the pin mode, end to end with the real LT48**
+  (`docs/notes/usb2lpt-findings.md`, "First contact with the LT48"). Takes
+  the pins over and hands them back, detects and powers the Driver Board,
+  monitors it (main-loop hook at 0036h, which the loader now writes; the
+  loader also makes a loaded extension leave the mode before unhooking it),
+  byte loop with nCommand per the "cc" options and both nibbles. The LT48
+  answered NOP, Set LEDs, Echo, Echo Many (254 strobes, all exact) and its
+  version string "LabTool-48 Firmware Version 2.20". Found: **BackMux
+  pin 17 high selects bits 3..0** (the parallel spec's sentence matches the
+  inverted PC register bit, not the pin). The byte loop is not optimised
+  yet: ~20 us per strobe. The emulator now models the pins, the Driver
+  Board and an LT48 (`firmware/test/sim_hw.py`) and checks for hazards and
+  timing violations.
 
 ## Next steps
 
-1. The real byte loop on the pins with the driver board (power-up,
-   monitoring), the shim core, layer-1 tests.
+1. The shim DLL (core, transport, interception) so LT48WDR.exe can run;
+   layer-1 tests. Then the LT48 stress test (test plan 7.2, Echo Many
+   Bytes) and a faster byte loop (one tight loop per Receive Schedule).
 2. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

@@ -1,0 +1,252 @@
+"""Pin-level model of the USB2LPT adapter's ports, the Driver Board and an
+LT48, for the 8051 emulator (sim8051.py).
+
+It follows the hardware description (docs/specs/USB2LPT Release 1.7
+Hardware Description.md) and the LT48's parallel interface spec, at the
+level the firmware can see: port A, B and D pins, the GPIF control outputs
+CTL0..CTL2 that share pins with PA0, PA1 and PA3, the Driver Board's
+detection resistor, power pin and nCommand latch, and an LT48 that takes a
+byte at each strobe, stays busy for a while and then offers a reply byte
+on the BackData nibbles.
+
+Everything the firmware must never do is collected in self.hazards
+(electrical: two outputs driving one pin, the Driver Board powered without
+being there) and self.violations (timing at the LT48's connector: strobe
+width, data setup and hold, Busy sampled too early, a strobe while Busy is
+high). Tests check that both lists stay empty.
+
+Times are in microseconds of emulated time (cpu.cycles / 12).
+"""
+import math
+
+IOA, IOB, IOD = 0x80, 0x90, 0xB0
+OEA, OEB, OED = 0xB2, 0xB3, 0xB5
+PORTS = (IOA, IOB, IOD)
+GPIFIDLECTL = 0xE6C2
+
+# LT48 timings at its connector (parallel interface spec, section 5.1) and
+# the edges through the Driver Board's open-collector outputs
+T_RISE = 0.83       # register high to pin high (pull-up)
+T_FALL = 0.40       # register low to pin low
+T_STROBE = 0.5      # minimum strobe width
+T_SETUP = 0.1       # data and nCommand before nStrobe's rising edge
+T_HOLD = 0.3        # data after nStrobe's rising edge
+T_SEND = 0.2        # Busy valid this long after nStrobe's rising edge
+T_BACK = 0.5        # BackData valid this long after Busy falls
+T_MUX = 0.1         # BackData valid this long after BackMux changes
+DETECT_TAU = 2.0    # 100K into ~20 pF on PD0
+PD2_SETTLE = 1.0    # divider on PD2 after the LT48's nStrobe rises
+
+
+class Hardware:
+    def __init__(self, board="present", lt48_powered=True):
+        self.board = board              # "present", "absent" or "shorted"
+        self.lt48_powered = lt48_powered
+        self.busy_us = 3.0              # how long the LT48 stays busy per byte
+        self.response = lambda byte, command: byte ^ 0xFF if command else (byte + 1) & 0xFF
+        self.hazards = []
+        self.violations = []
+        self.received = []              # (byte, nCommand level) per strobe at the LT48
+        self.at = []                    # (time, function): things that happen later
+        self.power_ons = 0              # times PD1 started powering the board
+        self.power_offs = 0
+        self.checks = 0                 # PD0 pulses of the monitoring
+        # Stock firmware port state (USB2LPT rev. 3+ with the open-collector
+        # emulation on, as on the development adapter)
+        self.latch = {IOA: 0x24, IOB: 0x00, IOD: 0x00}
+        self.oe_reset = {OEA: 0xB0, OEB: 0xFF, OED: 0x07}
+        self.idlectl = 0x73
+        self.t = 0.0
+        self.out = None                 # FX2-side line levels after the last instruction
+        self.edges = []                 # pending nStrobe edges: (time at FX2, level)
+        self.release_time = -1e9        # FX2 released nStrobe
+        self.data_changed = -1e9
+        self.command_changed = -1e9
+        self.backmux_changed = -1e9
+        self.lt_strobe_low = None       # when the LT48 saw nStrobe go low
+        self.lt_strobe_level = 1
+        self.lt_rise = -1e9             # when the LT48 last saw nStrobe rise
+        self.busy_from = self.busy_until = -1e9
+        self.reply = 0xA5               # the LT48's reply register
+        self.reply_before = 0xA5        # ... while it is busy with a new byte
+        self.next_reply = 0xA5
+        self.pd0_v = 0.0
+        self.pd0_t = 0.0
+        self.powered_since = None
+
+    def attach(self, cpu):
+        cpu.hw = self
+        for reg, v in self.oe_reset.items():
+            cpu.iram[reg] = v
+        self.out = self.lines(cpu)
+
+    # ---- FX2 side ---------------------------------------------------------
+    def lines(self, cpu):
+        """Levels the FX2 puts on its side of the connector."""
+        I = cpu.iram
+        oea, latch_a = I[OEA], self.latch[IOA]
+        ctl_oe, ctl_lv = (self.idlectl >> 4) & 7, self.idlectl & 7
+
+        def line(pa, ctl):
+            pa_drives = (oea >> pa) & 1
+            ctl_drives = ctl is not None and (ctl_oe >> ctl) & 1
+            if pa_drives and ctl_drives:
+                self.hazard("PA%d and CTL%d both drive the same pin" % (pa, ctl))
+            if pa_drives:
+                return (latch_a >> pa) & 1
+            if ctl_drives:
+                return (ctl_lv >> ctl) & 1
+            return 1                    # pull-up
+        oeb, oed, latch_d = I[OEB], I[OED], self.latch[IOD]
+        return {
+            "nstrobe": line(0, 0), "nreset": line(1, 1),
+            "ncommand": line(2, None), "backmux": line(3, 2),
+            "data": (self.latch[IOB] & oeb) | (~oeb & 0xFF),
+            "power": (oed >> 1) & 1 and (latch_d >> 1) & 1,
+            "pd0_driven": oed & 1, "pd0_level": latch_d & 1,
+            "leds_high": oea & latch_a & 0x30,
+        }
+
+    def board_powered(self):
+        return self.board == "present" and self.out["power"]
+
+    def hazard(self, what):
+        if what not in self.hazards:
+            self.hazards.append(what)
+
+    def violation(self, what):
+        self.violations.append("%.2f us: %s" % (self.t, what))
+
+    # ---- called by the CPU around every instruction -----------------------
+    def before(self, cpu, reads_busy):
+        self.t = cpu.cycles / 12
+        for event in [e for e in self.at if e[0] <= self.t]:
+            self.at.remove(event)
+            event[1]()
+        self.advance()
+        if reads_busy and self.board_powered() and self.t - self.release_time < T_RISE + T_SEND:
+            self.violation("Busy sampled %.2f us after nStrobe was released"
+                           % (self.t - self.release_time))
+
+    def after(self, cpu):
+        new = self.lines(cpu)
+        old, self.out = self.out, new
+        t = cpu.cycles / 12
+        if new["nstrobe"] != old["nstrobe"]:
+            self.edges.append((t, new["nstrobe"]))
+            if new["nstrobe"]:
+                self.release_time = t
+        if new["data"] != old["data"]:
+            self.data_changed = t
+            if self.board_powered() and t + T_FALL < self.release_time + T_RISE + T_HOLD:
+                self.violation("data changed %.2f us after nStrobe was released"
+                               % (t - self.release_time))
+        if new["ncommand"] != old["ncommand"]:
+            self.command_changed = t
+        if new["backmux"] != old["backmux"]:
+            self.backmux_changed = t
+        if not new["nreset"] and self.board_powered():
+            self.hazard("nReset driven low with the Driver Board powered")
+        if new["pd0_driven"] and not new["pd0_level"] and not old["pd0_driven"]:
+            self.checks += 1
+        if not new["power"] and old["power"]:
+            self.power_offs += 1
+        if new["power"] and not old["power"]:
+            self.power_ons += 1
+            self.powered_since = t
+            if self.board != "present":
+                self.hazard("PD1 driven high with no Driver Board (%s)" % self.board)
+        if not new["power"]:
+            self.powered_since = None
+
+    # ---- the far side -----------------------------------------------------
+    def advance(self):
+        """Let the LT48 see the nStrobe edges that have reached it by now."""
+        while self.edges:
+            t_fx2, level = self.edges[0]
+            t_lt = t_fx2 + (T_RISE if level else T_FALL)
+            if t_lt > self.t:
+                break
+            self.edges.pop(0)
+            if not (self.board_powered() and self.lt48_powered):
+                continue
+            if not level:
+                self.lt_strobe_low = t_lt
+                self.lt_strobe_level = 0
+                continue
+            self.lt_strobe_level = 1
+            self.lt_rise = t_lt
+            if self.lt_strobe_low is not None and t_lt - self.lt_strobe_low < T_STROBE:
+                self.violation("strobe only %.2f us wide" % (t_lt - self.lt_strobe_low))
+            if t_lt - self.data_changed < T_RISE + T_SETUP:
+                self.violation("data changed %.2f us before the strobe's rising edge"
+                               % (t_lt - self.data_changed))
+            if t_lt - self.command_changed < T_RISE + T_SETUP:
+                self.violation("nCommand changed %.2f us before the strobe's rising edge"
+                               % (t_lt - self.command_changed))
+            if self.busy_from <= t_lt < self.busy_until:
+                self.violation("strobe while Busy is high")
+            if t_lt >= self.busy_until:
+                self.reply = self.next_reply
+            byte, command = self.out["data"], 0 if self.out["ncommand"] else 1
+            self.received.append((byte, self.out["ncommand"]))
+            self.busy_from = t_lt + T_SEND / 2
+            self.busy_until = self.busy_from + self.busy_us
+            self.reply_before = self.reply
+            self.next_reply = self.response(byte, command)
+        if self.t >= self.busy_until:
+            self.reply = self.next_reply
+
+        # PD0: 100K from the FX2's nStrobe, or held low by another device
+        dt, self.pd0_t = self.t - self.pd0_t, self.t
+        if self.out["pd0_driven"]:
+            self.pd0_v = 3.3 * self.out["pd0_level"]
+        elif self.board == "present":
+            target = 3.3 * self.out["nstrobe"]
+            self.pd0_v += (target - self.pd0_v) * (1 - math.exp(-dt / DETECT_TAU))
+        elif self.board == "shorted":
+            self.pd0_v = 0.0
+
+    def busy(self):
+        return self.lt48_powered and self.busy_from <= self.t < self.busy_until
+
+    def back_nibble(self):
+        """BackData 4..1 as the FX2 sees them; the complement while not valid."""
+        if not self.lt48_powered:
+            return 0
+        if self.board_powered():
+            backmux = self.out["backmux"]
+            settle = (T_RISE if backmux else T_FALL) + T_MUX
+        else:
+            backmux, settle = 1, 0      # unpowered open collectors: pulled high
+        reply = self.reply if self.t >= self.busy_until else self.reply_before
+        # Measured on the LT48: BackMux (pin 17) high selects bits 3..0
+        nibble = reply & 0xF if backmux else (reply >> 4) & 0xF
+        valid = (self.t - self.backmux_changed >= settle
+                 and self.t - self.busy_until >= T_BACK and not self.busy())
+        return nibble if valid else nibble ^ 0xF
+
+    def pins(self, port):
+        """What the FX2 reads on a port's pins that are inputs."""
+        if port == IOA:
+            o = self.out
+            return (0xF0 | o["backmux"] << 3 | o["ncommand"] << 2
+                    | o["nreset"] << 1 | o["nstrobe"])
+        if port == IOB:
+            return self.out["data"]
+        # Port D
+        pd0 = 1 if self.pd0_v > 1.6 else 0
+        if self.board == "present" and self.lt48_powered:
+            if self.board_powered():
+                low = self.lt_strobe_level == 0 or self.t - self.lt_rise < PD2_SETTLE
+                pd2 = 0 if low else 1
+            else:
+                pd2 = 1
+        else:
+            pd2 = 0
+        return (pd0 | pd2 << 2 | self.back_nibble() << 3 | (1 if self.busy() else 0) << 7)
+
+    def view(self, cpu, port):
+        """The port register as an instruction reading the pins sees it."""
+        oe = cpu.iram[{IOA: OEA, IOB: OEB, IOD: OED}[port]]
+        return (self.latch[port] & oe) | (self.pins(port) & ~oe & 0xFF)

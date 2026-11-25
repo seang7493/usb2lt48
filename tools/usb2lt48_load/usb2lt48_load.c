@@ -9,17 +9,20 @@
  *     --accept-hwid ID  also accept this hardware ID (may be repeated)
  *     --no-test         load only, skip the protocol self-test
  *     --test-only       do not load; only run the self-test
- *     --unload          put the stock opcode hook back (the extension stays in
- *                       RAM but is no longer called)
+ *     --unload          leave USB2LT48_MODE and put the stock hooks back (the
+ *                       extension stays in RAM but is no longer called)
  *
  * What it does (protocol spec section 2, "Extension version"):
  *   1. Find the adapter and check the stock firmware's fingerprint.
- *   2. If an extension is already hooked in, unhook it first.
- *   3. Write the code, then the version block (0008h..000Ah), and patch the
- *      opcode hook at 002Fh last, so the firmware never jumps into code that
- *      is only partly written.
+ *   2. If an extension is already hooked in, make it leave USB2LT48_MODE
+ *      (which powers the Driver Board down and hands the pins back), then
+ *      unhook it.
+ *   3. Write the code, then the version block (0008h..000Ah), then the
+ *      main-loop hook at 0036h, and patch the opcode hook at 002Fh last, so
+ *      the firmware never jumps into code that is only partly written.
  *   4. Read everything back and compare.
- *   5. Send a few test packets and check the replies.
+ *   5. Send a few test packets and check the replies. They do not power the
+ *      Driver Board, so nothing reaches the LT48.
  *
  * Nothing is flashed. Unplugging the adapter restores the stock firmware.
  *
@@ -37,10 +40,13 @@
 #define VERSION_LEN         3
 #define HOOK_ADDR           0x002F      /* opcode hook: 2-byte stub */
 #define HOOK_LEN            2
+#define MAIN_HOOK_ADDR      0x0036      /* main-loop hook: RET, 0037h unused */
+#define MAIN_HOOK_LEN       2
 #define CODE_START          0x0039      /* free code area 0039h..0FFFh */
 #define CODE_END            0x0FFF
 
 static const BYTE stock_hook[HOOK_LEN] = { 0xD3, 0x22 };   /* SETB C / RET */
+static const BYTE stock_main_hook[1] = { 0x22 };            /* RET */
 
 #define XRAM_CHUNK          1024        /* bytes per XRAM write request */
 
@@ -52,6 +58,7 @@ static int allowed_address(unsigned a)
 {
     return (a >= VERSION_ADDR && a < VERSION_ADDR + VERSION_LEN)
         || (a >= HOOK_ADDR && a < HOOK_ADDR + HOOK_LEN)
+        || (a >= MAIN_HOOK_ADDR && a < MAIN_HOOK_ADDR + MAIN_HOOK_LEN)
         || (a >= CODE_START && a <= CODE_END);
 }
 
@@ -104,9 +111,10 @@ static int read_hex_file(const char *path)
                 unsigned a = addr + i;
                 if (a >= RAM_SIZE || !allowed_address(a)) {
                     fprintf(stderr, "%s line %d: byte at %04Xh is outside the areas the extension may use\n"
-                                    "  (%04Xh-%04Xh version, %04Xh-%04Xh hook, %04Xh-%04Xh code)\n",
+                                    "  (%04Xh-%04Xh version, %04Xh-%04Xh and %04Xh-%04Xh hooks, %04Xh-%04Xh code)\n",
                             path, line_no, a, VERSION_ADDR, VERSION_ADDR + VERSION_LEN - 1,
-                            HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1, CODE_START, CODE_END);
+                            HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1,
+                            MAIN_HOOK_ADDR, MAIN_HOOK_ADDR + MAIN_HOOK_LEN - 1, CODE_START, CODE_END);
                     fclose(f);
                     return 0;
                 }
@@ -219,7 +227,8 @@ typedef struct {
 } TestCase;
 
 /* Every packet produces a reply, so a missing reply means a fault. Expected
-   replies are for extension version 0.4 (USB2LT48_MODE in loopback only).
+   replies are for extension version 0.5. The pin mode is only entered with
+   the Driver Board unpowered: nothing reaches the LT48.
    The timed tests check the simulated Busy and BUSY_TIMEOUT against the PC's
    clock; their upper limits allow for the USB round trip.
    The extension's variables survive reloading it, so the first packet
@@ -236,8 +245,9 @@ static const TestCase tests[] = {
     { "data transfer outside the mode -> BAD_MODE", { 0x40, 0x06, 0x01, 0x00 }, 4, { 0x06, 0x06, 0x01, 0x00 }, 4, 0 },
     { "ChangeOperatingMode leave (not in mode)", { 0x31, 0x07, 0x00, 0x00 }, 4, { 0x00, 0x07 }, 2, 0 },
     { "stock read mixed in",                     { 0x30, 0x08, 0x00, 0x00, 0x11 }, 5, { 0x00, 0x08, 0x00 }, 3, 1 },
-    { "enter without LOOPBACK (not yet) -> BAD_PARAMETER",
-                                                 { 0x31, 0x09, 0x01, 0x00 }, 4, { 0x03, 0x09 }, 2, 0 },
+    { "enter on the pins, Driver Board unpowered", { 0x31, 0x09, 0x01, 0x00 }, 4, { 0x00, 0x09 }, 2, 0 },
+    { "data transfer -> NO_DRIVER_BOARD, a := 1", { 0x40, 0x40, 0x01, 0x00 }, 4, { 0x07, 0x40, 0x01, 0x00 }, 4, 0 },
+    { "leave the pins (a = 1)",                  { 0x39, 0x41, 0x00, 0x00 }, 4, { 0x00, 0x41 }, 2, 0 },
     /* In USB2LT48_MODE (loopback) from here on; expected a = 0 */
     { "enter USB2LT48_MODE with LOOPBACK",       { 0x31, 0x0A, 0x05, 0x00 }, 4, { 0x00, 0x0A }, 2, 0 },
     { "set the four configuration values",       { 0x32, 0x0B, 0x20, 0x4E, 0x33, 0x0C, 0xFE, 0xFF,
@@ -351,6 +361,20 @@ static int self_test(HANDLE h)
     return failures == 0;
 }
 
+/* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS. */
+static int leave_mode(HANDLE h)
+{
+    static const BYTE leave[] = { 0x31, 0xF0, 0x08, 0x00 };
+    BYTE reply[USB2LPT_MAX_PACKET];
+    DWORD got = 0;
+    int r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
+    if (r == 1 && got == 2 && reply[0] == 0x00 && reply[1] == 0xF0) {
+        printf("The loaded extension left USB2LT48_MODE.\n");
+        return 1;
+    }
+    return 0;
+}
+
 /* ---- main -------------------------------------------------------------------- */
 int main(int argc, char **argv)
 {
@@ -399,14 +423,24 @@ int main(int argc, char **argv)
         printf("No extension is hooked in.\n");
 
     if (do_unload || do_load) {
-        /* Unhook first, so the firmware never runs code being overwritten. */
-        if (!usb2lpt_xram_write(h, HOOK_ADDR, stock_hook, HOOK_LEN)) {
-            usb2lpt_report_error(h, "Restoring the stock opcode hook");
+        /* A loaded extension may be powering the Driver Board: make it leave
+           USB2LT48_MODE first (from version 0.3 on, ChangeOperatingMode
+           "leave" with RECOVERY_RESYNC is accepted whatever the a bit). */
+        if (extension_loaded(h, &version) && version >= 0x0003 && !leave_mode(h)) {
+            fprintf(stderr, "The loaded extension did not leave USB2LT48_MODE. Unplug the adapter\n"
+                            "(this also switches the Driver Board off) and try again.\n");
+            CloseHandle(h);
+            return 1;
+        }
+        /* Unhook, so the firmware never runs code being overwritten. */
+        if (!usb2lpt_xram_write(h, HOOK_ADDR, stock_hook, HOOK_LEN)
+            || !usb2lpt_xram_write(h, MAIN_HOOK_ADDR, stock_main_hook, sizeof stock_main_hook)) {
+            usb2lpt_report_error(h, "Restoring the stock hooks");
             CloseHandle(h);
             return 1;
         }
         if (do_unload) {
-            printf("Stock opcode hook restored.\n");
+            printf("Stock hooks restored.\n");
             CloseHandle(h);
             return 0;
         }
@@ -416,6 +450,7 @@ int main(int argc, char **argv)
         printf("Loading %s\n", hex_path);
         if (!write_area(h, CODE_START, CODE_END)
             || !write_area(h, VERSION_ADDR, VERSION_ADDR + VERSION_LEN - 1)
+            || !write_area(h, MAIN_HOOK_ADDR, MAIN_HOOK_ADDR + MAIN_HOOK_LEN - 1)
             || !write_area(h, HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1)      /* last */
             || !verify_image(h)) {
             fprintf(stderr, "Loading failed. Unplug and replug the adapter to restore the stock firmware.\n");

@@ -10,7 +10,8 @@
 HOOK_OPCODE     EQU     002Fh   ; called for every microcode opcode >= 21h
                                 ; stock stub: SETB C / RET (discard rest of packet)
 HOOK_EP0        EQU     0031h   ; unknown EP0 requests (not used yet)
-HOOK_MAIN_LOOP  EQU     0036h   ; every main-loop pass (not used yet)
+HOOK_MAIN_LOOP  EQU     0036h   ; every main-loop pass
+                                ; stock stub: RET; 0037h is unused
 
 ; ---- Extension version block (see the protocol spec, section 2) ------------
 EXT_VERSION_ADDR EQU    0008h   ; WORD version, little-endian, then check byte
