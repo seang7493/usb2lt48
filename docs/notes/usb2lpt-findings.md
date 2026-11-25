@@ -177,3 +177,22 @@ Derived:
   error codes, timeouts, failed calls or recoveries. Reply latency mostly
   5-50 ms; 30 replies took 50 ms or more, the longest 108 ms (the stress
   test's read timeout is 2 s).
+
+## Simulated Busy and BUSY_TIMEOUT (2026-11-25, extension v0.4)
+
+- Loader self-test on the adapter, timed by the PC: BusyDurationTimeout
+  25000 with a Busy that never clears ended in BUSY_TIMEOUT after 100 ms
+  (25000 × 4 µs); a second wait timed out at "over" (StrobeCount 0) after
+  another 100 ms; LoopbackBusyDuration 60000 µs with 5 strobes took 300 ms.
+  Clearing the Busy and sending the remaining strobes resumed correctly.
+- Stress tool, no faults in any run:
+  - plain loopback, 10 s: 350 packets/s (v0.3: 475). Full packets: 186/s,
+    95 KB/s each way, ~10.6 µs per strobe (v0.3: 7.7), because every read
+    opportunity now goes through the Busy wait;
+  - `--busy 20` (64..128 µs per strobe after rounding to 64 µs steps),
+    20 s: 574 packets, all correct, latency up to 0.37 s at depth 4;
+  - `--inject-timeouts 50`, 20 s: 58 injected BUSY_TIMEOUTs (Busy never
+    clears, 1 ms timeout), each detected after >= 1 ms and recovered;
+    174 packets in flight behind them discarded, as the a-bit rule says;
+  - `--busy 100 --inject-timeouts 20 --inject-faults 37`, 30 s: 36
+    injected faults of both kinds recovered, all other replies correct.

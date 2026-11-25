@@ -279,6 +279,7 @@ Default values, set on entering USB2LT48_MODE:
 | AssertionCheckPeriod     | 1
 | AssertionCheckCounter    | 0
 | HighOrderWordForNext     | 0
+| LoopbackBusyDuration     | 0 (no simulated Busy, see Loopback in section 4.4.1)
 ```
 
 #### 4.4.1. Preparing for LabTool-48 requests
@@ -311,7 +312,7 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 3. Take ownership of the control lines from port A (see [4], footnote 3): first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time. The two writes are made in consecutive instructions, so the lines are undriven for only a few instruction cycles and their capacitance holds them high. If port A already owns the lines (re-entering USB2LT48_MODE), this step changes nothing.
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1).
 5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
-6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
+6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**, **LoopbackBusyDuration**.
 7. The expected abort bit **a** is set to '0'. With RECOVERY_RESYNC = '1' it is instead left at the **a** bit of this request (set when the request was accepted).
 
 With bit 2 (LOOPBACK) = '1', only steps 6 and 7 are performed. Steps 1 to 5 are skipped: the port pins, LEDs and Driver Board stay exactly as the stock firmware left them.
@@ -338,10 +339,10 @@ Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and t
 
 - No port pin is driven or read. Command Mode selection and strobes have no effect outside the FX2.
 - Each byte sent with a strobe is kept as the **last sent byte**. An excess OutByte that only pre-conditions the data bus (section 4.7.2) is not strobed and does not change it. Every read opportunity of the Receive Schedule (over, mid, last) returns the last sent byte, with the Receive Nibble options applied as usual (unselected nibbles filled with '1' bits). After entering the mode, the last sent byte is 0xFF, the idle level of the data lines.
-- Busy is always ready, so BUSY_TIMEOUT cannot occur.
+- Busy follows **LoopbackBusyDuration** (below). With its default 0, Busy is always ready and BUSY_TIMEOUT cannot occur.
 - Assertion tests are applied to the returned byte as usual.
 
-**TENTATIVE**, later additions: a simulated Busy duration per byte, and a Busy that never clears, to test timeouts and resume.
+**LoopbackBusyDuration** (WORD) simulates the LT48's Busy, to test timeouts and resume without an LT48. With a value D from 1 to 0xFFFE, every strobe sets a simulated Busy. The next Busy wait, i.e. the next read opportunity that is not "skip" (this can be the "over" opportunity of a later operation), sees Busy high for at least D microseconds, counted from the start of that wait, and then low. Busy is timed in steps of 64 microseconds, so it may stay high up to about 200 microseconds longer than D. With 0xFFFF, Busy never clears. A simulated Busy is subject to **BusyDurationTimeout** as a real one is (section 4.1). If the wait times out, the operation ends with **BUSY_TIMEOUT** and the simulated Busy stays high, as for a hung LT48, so the next Busy wait starts again with the full D. Giving **LoopbackBusyDuration** again, or entering USB2LT48_MODE, clears a pending simulated Busy. LoopbackBusyDuration is a word value (section 4.4). It is only accepted in loopback: in USB2LT48_MODE without LOOPBACK it is rejected with **BAD_PARAMETER**.
 
 Corner cases:
 
@@ -388,7 +389,7 @@ While in USB2LT48_MODE, the original SIMPLE_MODE opcodes should not be used, exc
 | 0011a011 | AssertionCheckIgnoreBits (WORD) See section **Assertion Testing**
 | 0011a100 | AssertionCheckPeriod     (WORD) See section **Assertion Testing**
 | 0011a101 | AssertionCheckCounter    (WORD) See section **Assertion Testing**
-| 0011a110 | (undefined) 
+| 0011a110 | LoopbackBusyDuration     (WORD) See section **Preparing for LabTool-48 requests**, Loopback
 | 0011a111 | (undefined) 
 ```
 

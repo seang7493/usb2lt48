@@ -215,10 +215,13 @@ typedef struct {
     DWORD expectlen;
     int last_byte_any;              /* 1: the last reply byte is a port value, any is fine */
     int full_packet;                /* 1: ignore out/expect, run full_packet_case() */
+    DWORD min_ms, max_ms;           /* if max_ms: the reply must take this long */
 } TestCase;
 
 /* Every packet produces a reply, so a missing reply means a fault. Expected
-   replies are for extension version 0.3 (USB2LT48_MODE in loopback only).
+   replies are for extension version 0.4 (USB2LT48_MODE in loopback only).
+   The timed tests check the simulated Busy and BUSY_TIMEOUT against the PC's
+   clock; their upper limits allow for the USB round trip.
    The extension's variables survive reloading it, so the first packet
    brings it to a known state whatever it was doing: ChangeOperatingMode
    "leave" with RECOVERY_RESYNC is accepted with any a bit. The tests end
@@ -227,7 +230,7 @@ static const TestCase tests[] = {
     { "ChangeOperatingMode leave + RECOVERY_RESYNC", { 0x31, 0x00, 0x08, 0x00 }, 4, { 0x00, 0x00 }, 2, 0 },
     { "HighOrderWordForNext",                    { 0x30, 0x01, 0x00, 0x00 }, 4, { 0x00, 0x01 }, 2, 0 },
     { "special function skipped, then config",   { 0x21, 0x55, 0x30, 0x02, 0x00, 0x00 }, 6, { 0x00, 0x02 }, 2, 0 },
-    { "undefined config opcode -> BAD_OPCODE",   { 0x36, 0x03, 0x00, 0x00 }, 4, { 0x02, 0x03 }, 2, 0 },
+    { "undefined config opcode -> BAD_OPCODE",   { 0x37, 0x03, 0x00, 0x00 }, 4, { 0x02, 0x03 }, 2, 0 },
     { "config outside the mode -> BAD_MODE, rest discarded",
                                                  { 0x32, 0x04, 0x00, 0x00, 0x30, 0x05, 0x00, 0x00 }, 8, { 0x06, 0x04 }, 2, 0 },
     { "data transfer outside the mode -> BAD_MODE", { 0x40, 0x06, 0x01, 0x00 }, 4, { 0x06, 0x06, 0x01, 0x00 }, 4, 0 },
@@ -257,6 +260,21 @@ static const TestCase tests[] = {
     { "FinalTest passes (bit 0 = 1)",            { 0x72, 0x1A, 0x02, 0x01, 0x01 }, 5, { 0x00, 0x1A, 0x01, 0x01 }, 4, 0 },
     { "FinalTest fails: errant byte, a := 1",    { 0x72, 0x1B, 0x02, 0x01, 0xFE }, 5,
                                                  { 0x01, 0x1B, 0x02, 0x01, 0xFE }, 5, 0 },
+    /* Simulated Busy (LoopbackBusyDuration 3Eh, a = 1). 49h FinalWait a = 1,
+       41h FinalWait a = 0. BusyDurationTimeout 20000 (x 4 us = 80 ms) first:
+       the test above left it at 0. */
+    { "Busy 60 ms, FinalWait 5 strobes: 300 ms", { 0x3A, 0x2F, 0x20, 0x4E, 0x3E, 0x30, 0x60, 0xEA,
+                                                   0x49, 0x31, 0x02, 0x05, 0x00 }, 13,
+                                                 { 0x00, 0x2F, 0x00, 0x30, 0x00, 0x31, 0x01, 0x05 }, 8, 0, 0, 300, 340 },
+    { "Busy never clears: BUSY_TIMEOUT at 100 ms, a := 0",
+                                                 { 0x3A, 0x32, 0xA8, 0x61, 0x3E, 0x33, 0xFF, 0xFF,
+                                                   0x7F, 0x34, 0x04, 0x03, 0x01, 0x02, 0x03 }, 15,
+                                                 { 0x00, 0x32, 0x00, 0x33, 0x05, 0x34, 0x01, 0x01 }, 8, 0, 0, 100, 140 },
+    { "still busy: times out before any strobe, a := 1",
+                                                 { 0x41, 0x35, 0x01, 0x00 }, 4, { 0x05, 0x35, 0x01, 0x00 }, 4, 0, 0, 100, 140 },
+    { "Busy cleared, resume with the 2 strobes left",
+                                                 { 0x3E, 0x36, 0x00, 0x00, 0x7F, 0x37, 0x03, 0x02, 0x02, 0x03 }, 10,
+                                                 { 0x00, 0x36, 0x00, 0x37, 0x03, 0x02, 0x02, 0x03 }, 8, 0, 0, 0, 40 },
     { "RECOVERY_RESYNC with a = 1 re-enters",    { 0x39, 0x14, 0x0D, 0x00 }, 4, { 0x00, 0x14 }, 2, 0 },
     { "leave USB2LT48_MODE (a = 1)",             { 0x39, 0x15, 0x00, 0x00 }, 4, { 0x00, 0x15 }, 2, 0 },
     { "config after leaving -> BAD_MODE",        { 0x32, 0x16, 0x00, 0x00 }, 4, { 0x06, 0x16 }, 2, 0 },
@@ -291,7 +309,8 @@ static int self_test(HANDLE h)
         BYTE out_buf[USB2LPT_MAX_PACKET], expect_buf[USB2LPT_MAX_PACKET];
         const BYTE *out = c->out, *expect = c->expect;
         DWORD outlen = c->outlen, expectlen = c->expectlen;
-        DWORD got = 0, i;
+        DWORD got = 0, i, ms;
+        LARGE_INTEGER freq, t0, t1;
         int ok, r;
 
         if (c->full_packet) {
@@ -299,12 +318,21 @@ static int self_test(HANDLE h)
             out = out_buf;
             expect = expect_buf;
         }
-        r = usb2lpt_transact(h, out, outlen, reply, &got, 1000);
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&t0);
+        r = usb2lpt_transact(h, out, outlen, reply, &got, 1000 + c->max_ms);
+        QueryPerformanceCounter(&t1);
+        ms = (DWORD)((t1.QuadPart - t0.QuadPart) * 1000 / freq.QuadPart);
         ok = (r == 1 && got == expectlen);
         for (i = 0; ok && i < got; i++)
             if (reply[i] != expect[i] && !(c->last_byte_any && i == got - 1))
                 ok = 0;
+        if (c->max_ms && (ms < c->min_ms || ms > c->max_ms))
+            ok = 0;
         printf("  %-52s %s", c->what, ok ? "OK" : "FAILED");
+        if (c->max_ms)
+            printf("  (%lu ms, expected %lu..%lu)", (unsigned long)ms,
+                   (unsigned long)c->min_ms, (unsigned long)c->max_ms);
         if (!ok) {
             if (r == 0) printf("  (no reply)");
             else if (r < 0) printf("  (I/O error)");

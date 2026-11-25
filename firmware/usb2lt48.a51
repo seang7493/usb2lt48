@@ -9,8 +9,10 @@
 ;   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V0.1.md
 ; Notes on how to write this code are in docs/notes/extension-notes.md.
 ;
-; THIS BUILD (version 0.3) runs USB2LT48_MODE in LOOPBACK only, including
-; data transfer operations. No port pin is ever touched by this build.
+; THIS BUILD (version 0.4) runs USB2LT48_MODE in LOOPBACK only, including
+; data transfer operations and a simulated Busy. No port pin is ever touched
+; by this build. Timer 0 (unused by the stock firmware) runs while in
+; USB2LT48_MODE and times the Busy waits.
 ;
 ;   21h..2Fh  special functions: one parameter byte, skipped, no reply
 ;   30h/38h   HighOrderWordForNext: stored for the next operation, SUCCESS
@@ -27,11 +29,16 @@
 ;             USB2LT48_MODE, BAD_MODE outside it. Only BusyDurationTimeout
 ;             takes a HighOrderWordForNext; the others answer
 ;             BAD_PARAMETER to a non-zero one.
-;   36h, 37h, 3Eh, 3Fh  undefined configuration opcodes: BAD_OPCODE
+;   36h/3Eh   LoopbackBusyDuration: simulated Busy per strobe in
+;             microseconds, FFFFh = never clears; BAD_PARAMETER unless in
+;             loopback (BAD_MODE outside USB2LT48_MODE)
+;   37h, 3Fh  undefined configuration opcode: BAD_OPCODE
 ;   40h..FFh  data transfer: BAD_MODE outside USB2LT48_MODE; inside it
 ;             executed in loopback (section 4.4.1): OutBytes and
 ;             StrobeCount, all eight Receive Schedules, Receive Nibble
-;             options, assertion tests. Command Mode "cc" has no effect.
+;             options, assertion tests, the simulated Busy with
+;             BusyDurationTimeout (BUSY_TIMEOUT). Command Mode "cc" has no
+;             effect.
 ;             BAD_PACKING (before any strobe) if PacketLength is 0, if
 ;             there are strobes but no OutBytes, if the OutBytes run past
 ;             the USB packet, if the operation could return more than 254
@@ -55,7 +62,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0003h   ; version 0.3 (high byte major, low byte minor)
+EXT_VERSION     EQU     0004h   ; version 0.4 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -82,7 +89,8 @@ OPT_BUSY_TIMEOUT    EQU 2       ; BusyDurationTimeout
 OPT_IGNORE_BITS     EQU 3       ; AssertionCheckIgnoreBits
 OPT_CHECK_PERIOD    EQU 4       ; AssertionCheckPeriod
 OPT_CHECK_COUNTER   EQU 5       ; AssertionCheckCounter
-OPT_FIRST_UNDEFINED EQU 6       ; options 6 and 7 are undefined
+OPT_LOOPBACK_BUSY   EQU 6       ; LoopbackBusyDuration
+OPT_FIRST_UNDEFINED EQU 7       ; option 7 is undefined
 
 ; ChangeOperatingMode flags (protocol spec, section 4.4.1). The bit numbers
 ; are used with "jb ACC.n" after loading the flags into A.
@@ -105,7 +113,30 @@ DEFAULT_BUSY_TIMEOUT_HIGH EQU 0         ; bits 31..16
 DEFAULT_IGNORE_BITS EQU 0FEh    ; only bit 0 is a pass/fail bit (section 4.2)
 DEFAULT_CHECK_PERIOD EQU 1      ; test every byte read
 DEFAULT_CHECK_COUNTER EQU 0
+DEFAULT_LOOPBACK_BUSY EQU 0     ; no simulated Busy
 IDLE_DATA_BYTE      EQU 0FFh    ; idle level of the data lines
+
+; Timing of the Busy waits (protocol spec, sections 4.1 and 4.4.1).
+; Timer 0 runs free in 16-bit mode from CLKOUT / 12 = 4 MHz (48 MHz CPU
+; clock, CKCON.T0M = 0). Its high byte TH0 therefore counts steps of 64 us
+; and wraps after 16.4 ms. A wait reads TH0 on every poll and counts the
+; steps that have passed, so it can last any time as long as each poll
+; comes within 16 ms of the last one.
+TIMER_STEP_US       EQU 64      ; microseconds per TH0 step
+TMOD_T0_MASK        EQU 0Fh     ; the timer 0 bits of TMOD
+TMOD_T0_16BIT       EQU 01h     ; timer 0: mode 1 (16 bits), internal clock
+CKCON_T0M           EQU 08h     ; CKCON: 1 = timer 0 from CLKOUT / 4
+; The effective Busy timeout is BusyDurationTimeout x BUSY_TIMEOUT_SCALE
+; microseconds. The scale is still T.B.D. in the protocol spec ("probably
+; 2 or 4"); 4 is used until it is measured. In TH0 steps that is
+; count x 4 / 64 = count / 16, a shift right by 4.
+BUSY_TIMEOUT_SCALE  EQU 4
+BUSY_TIMEOUT_SHIFT  EQU 4       ; 64 us / 4 = 16 = 2^4 counts per step
+        IF (1 SHL BUSY_TIMEOUT_SHIFT) * BUSY_TIMEOUT_SCALE <> TIMER_STEP_US
+        $ERROR (BUSY_TIMEOUT_SHIFT does not match BUSY_TIMEOUT_SCALE)
+        ENDIF
+LOOPBACK_BUSY_SHIFT EQU 6       ; microseconds to TH0 steps: 2^6 = 64
+LOOPBACK_BUSY_NEVER EQU 0FFFFh  ; LoopbackBusyDuration: Busy never clears
 
 ; Data transfer replies (protocol spec, section 4.7.2)
 REPLY_HEADER_SIZE   EQU 4       ; ReturnCode, SequenceNumber, PacketLength, StrobeCount
@@ -153,6 +184,22 @@ receive_fill:       DS  1       ; 1 bits for the nibbles not read
 variables_end:                  ; must stay at or below 20h
         IF variables_end > 20h
         $ERROR (variables overflow register banks 1..3)
+        ENDIF
+
+; More variables in internal RAM 60h..7Fh. The stock firmware's variables end
+; at 5Fh and its stack starts at 80h (SP = 7Fh), so this area is unused.
+        DSEG AT 60h
+busy_timeout_steps: DS  4       ; BusyDurationTimeout in TH0 steps, at least
+loopback_busy_steps: DS 2       ; LoopbackBusyDuration in TH0 steps; 0 = none,
+                                ; LOOPBACK_BUSY_NEVER = never clears
+busy_pending:       DS  1       ; loopback: 1 = a strobe has set Busy
+; Per Busy wait
+wait_busy_left:     DS  2       ; loopback: steps until Busy clears
+wait_timeout_left:  DS  4       ; steps until BUSY_TIMEOUT
+last_timer_step:    DS  1       ; TH0 at the last poll
+more_variables_end:             ; must stay at or below 80h
+        IF more_variables_end > 80h
+        $ERROR (variables overflow into the stock firmware's stack)
         ENDIF
 
 ; =============================================================================
@@ -348,6 +395,8 @@ enter_mode:
         acall   leave_mode
         acall   set_configuration_defaults      ; step 6
         mov     last_sent_byte, #IDLE_DATA_BYTE
+        mov     busy_pending, #0
+        acall   start_timer
 
         ; Step 7: expected a = 0, or with RECOVERY_RESYNC this request's a.
         mov     A, R2
@@ -370,17 +419,32 @@ mode_bad_parameter:
 ; leave_mode - return to SIMPLE_MODE (protocol spec, section 4.4.1, "Leaving
 ; USB2LT48_MODE"). Doing nothing if not in USB2LT48_MODE.
 ; Only loopback exists so far, which touches no pins, so there is nothing to
-; release yet. The pin mode will add its steps here.
+; release yet. The pin mode will add its steps here. Timer 0 is stopped, as
+; the stock firmware left it.
 ; Uses: nothing
 ; -----------------------------------------------------------------------------
 leave_mode:
         mov     mode_flags, #0
+        clr     TR0
+        ret
+
+; -----------------------------------------------------------------------------
+; start_timer - start timer 0 free-running at 4 MHz (see TIMER_STEP_US).
+; The stock firmware does not use timer 0 or its interrupt; the interrupt
+; stays disabled (ET0 = 0).
+; Uses: nothing
+; -----------------------------------------------------------------------------
+start_timer:
+        anl     CKCON, #(0FFh XOR CKCON_T0M)   ; CLKOUT / 12
+        anl     TMOD, #(0FFh XOR TMOD_T0_MASK)
+        orl     TMOD, #TMOD_T0_16BIT
+        setb    TR0
         ret
 
 ; -----------------------------------------------------------------------------
 ; set_configuration_defaults - reset every configuration value (protocol
 ; spec, section 4.4.1, step 6).
-; Uses: nothing
+; Uses: A, B
 ; -----------------------------------------------------------------------------
 set_configuration_defaults:
         mov     busy_timeout,   #LOW(DEFAULT_BUSY_TIMEOUT_LOW)
@@ -394,14 +458,19 @@ set_configuration_defaults:
         mov     check_counter+1, #HIGH(DEFAULT_CHECK_COUNTER)
         mov     high_word_pending, #0   ; already 0 here; kept for clarity
         mov     high_word_pending+1, #0
-        ret
+        IF DEFAULT_LOOPBACK_BUSY <> 0
+        $ERROR (the default LoopbackBusyDuration must be 0: no steps)
+        ENDIF
+        mov     loopback_busy_steps, #0
+        mov     loopback_busy_steps+1, #0
+        ajmp    set_busy_timeout_steps
 
 ; -----------------------------------------------------------------------------
-; set_configuration_value - options 2..5, in USB2LT48_MODE.
-; In:  R4 = option (OPT_BUSY_TIMEOUT..OPT_CHECK_COUNTER),
+; set_configuration_value - options 2..6, in USB2LT48_MODE.
+; In:  R4 = option (OPT_BUSY_TIMEOUT..OPT_LOOPBACK_BUSY),
 ;      R3:R2 = parameter, high_word = HighOrderWordForNext (0 if none)
 ; Out: A = ReturnCode. Nothing is changed unless it is RC_SUCCESS.
-; Uses: A
+; Uses: A, B, R2, R3
 ; -----------------------------------------------------------------------------
 set_configuration_value:
         mov     A, R4
@@ -411,6 +480,7 @@ set_configuration_value:
         mov     busy_timeout+1, R3
         mov     busy_timeout+2, high_word
         mov     busy_timeout+3, high_word+1
+        acall   set_busy_timeout_steps
         mov     A, #RC_SUCCESS
         ret
 
@@ -429,6 +499,18 @@ not_busy_timeout:
         ret
 
 not_ignore_bits:
+        cjne    A, #OPT_LOOPBACK_BUSY, not_loopback_busy
+
+        ; LoopbackBusyDuration: only in loopback. Also ends a simulated Busy
+        ; that is still pending.
+        mov     A, mode_flags
+        jnb     ACC.BIT_LOOPBACK, value_bad_parameter
+        acall   set_loopback_busy_steps
+        mov     busy_pending, #0
+        mov     A, #RC_SUCCESS
+        ret
+
+not_loopback_busy:
         cjne    A, #OPT_CHECK_PERIOD, set_check_counter
 
         ; AssertionCheckPeriod: 1..65535; also restarts the counter.
@@ -458,6 +540,90 @@ set_check_counter:
 
 value_bad_parameter:
         mov     A, #RC_BAD_PARAMETER
+        ret
+
+; -----------------------------------------------------------------------------
+; set_busy_timeout_steps - convert BusyDurationTimeout into TH0 steps:
+; count x BUSY_TIMEOUT_SCALE us / TIMER_STEP_US, plus one step, because the
+; first step of a wait can come at once. The wait therefore lasts at least
+; count x BUSY_TIMEOUT_SCALE microseconds, and at most 128 us longer.
+; In:  busy_timeout
+; Out: busy_timeout_steps
+; Uses: A, B
+; -----------------------------------------------------------------------------
+set_busy_timeout_steps:
+        mov     busy_timeout_steps,   busy_timeout
+        mov     busy_timeout_steps+1, busy_timeout+1
+        mov     busy_timeout_steps+2, busy_timeout+2
+        mov     busy_timeout_steps+3, busy_timeout+3
+        mov     B, #BUSY_TIMEOUT_SHIFT
+shift_timeout_right:
+        clr     C
+        mov     A, busy_timeout_steps+3
+        rrc     A
+        mov     busy_timeout_steps+3, A
+        mov     A, busy_timeout_steps+2
+        rrc     A
+        mov     busy_timeout_steps+2, A
+        mov     A, busy_timeout_steps+1
+        rrc     A
+        mov     busy_timeout_steps+1, A
+        mov     A, busy_timeout_steps
+        rrc     A
+        mov     busy_timeout_steps, A
+        djnz    B, shift_timeout_right
+        ; Plus one; cannot overflow after the shift.
+        mov     A, busy_timeout_steps
+        add     A, #1
+        mov     busy_timeout_steps, A
+        mov     A, busy_timeout_steps+1
+        addc    A, #0
+        mov     busy_timeout_steps+1, A
+        mov     A, busy_timeout_steps+2
+        addc    A, #0
+        mov     busy_timeout_steps+2, A
+        mov     A, busy_timeout_steps+3
+        addc    A, #0
+        mov     busy_timeout_steps+3, A
+        ret
+
+; -----------------------------------------------------------------------------
+; set_loopback_busy_steps - store LoopbackBusyDuration as TH0 steps.
+; 0 (no Busy) and LOOPBACK_BUSY_NEVER are kept as they are. Any other D
+; becomes D / 64 + 2 steps: one for the part of D below a whole step, one
+; because the first step of a wait can come at once. Busy then stays high
+; at least D microseconds, and less than D + 192.
+; In:  R3:R2 = LoopbackBusyDuration in microseconds
+; Out: loopback_busy_steps
+; Uses: A, B, R2, R3
+; -----------------------------------------------------------------------------
+set_loopback_busy_steps:
+        mov     A, R2
+        orl     A, R3
+        jz      store_loopback_busy     ; 0: no simulated Busy
+        mov     A, R2
+        anl     A, R3
+        cpl     A
+        jz      store_loopback_busy     ; FFFFh: never clears
+        mov     B, #LOOPBACK_BUSY_SHIFT
+shift_loopback_busy_right:
+        clr     C
+        mov     A, R3
+        rrc     A
+        mov     R3, A
+        mov     A, R2
+        rrc     A
+        mov     R2, A
+        djnz    B, shift_loopback_busy_right
+        mov     A, R2                   ; plus two; at most 1025 in all
+        add     A, #2
+        mov     R2, A
+        mov     A, R3
+        addc    A, #0
+        mov     R3, A
+store_loopback_busy:
+        mov     loopback_busy_steps, R2
+        mov     loopback_busy_steps+1, R3
         ret
 
 ; -----------------------------------------------------------------------------
@@ -543,8 +709,8 @@ data_error_reply:
 ; -----------------------------------------------------------------------------
 ; execute_loopback - run a checked data transfer operation in LOOPBACK
 ; (protocol spec, section 4.4.1, "Loopback"). No pin is touched: each strobed
-; byte becomes the last sent byte, every read returns it, and Busy is always
-; ready, so "wait" and "skip" do the same thing.
+; byte becomes the last sent byte, every read returns it, and each strobe
+; sets the simulated Busy (LoopbackBusyDuration).
 ; In:  R7 = opcode, R6 = SequenceNumber, R4 = number of OutBytes (all in the
 ;      packet), strobe_count, over/mid/last_action, receive_fill set
 ; Out: reply written; C as for finish_operation
@@ -574,7 +740,7 @@ execute_loopback:
         ; "over": the byte readable before the first strobe
         mov     A, over_action
         acall   read_opportunity
-        jc      loopback_failed
+        jc      data_transfer_done      ; A = ReturnCode
         mov     A, R5
         jz      loopback_strobes_done
 
@@ -587,18 +753,19 @@ loopback_strobe:
         dec     R4
 loopback_send:
         mov     last_sent_byte, R3      ; the simulated LT48 takes the byte
+        mov     busy_pending, #1        ; and is busy with it
         acall   count_array_test_strobe
         djnz    R5, loopback_mid
         ; "last": after the final strobe
         mov     A, last_action
         acall   read_opportunity
-        jc      loopback_failed
+        jc      data_transfer_done
         sjmp    loopback_strobes_done
 loopback_mid:
         ; "mid": between two strobes of this operation
         mov     A, mid_action
         acall   read_opportunity
-        jc      loopback_failed
+        jc      data_transfer_done
         sjmp    loopback_strobe
 
 loopback_strobes_done:
@@ -611,10 +778,6 @@ loopback_strobes_done:
         acall   skip_arguments
 loopback_succeeded:
         mov     A, #RC_SUCCESS
-        sjmp    data_transfer_done
-
-loopback_failed:
-        mov     A, #RC_ASSERT_FAILED
         ; fall through
 
 ; -----------------------------------------------------------------------------
@@ -642,13 +805,26 @@ data_transfer_done:
 
 ; -----------------------------------------------------------------------------
 ; read_opportunity - act on one read opportunity (protocol spec, 4.5 "rrr").
+; Every action except "skip" first waits for Busy to clear.
 ; In:  A = ACT_* action, R2 = InBytes so far
-; Out: C = 0 to carry on; C = 1 if an assertion test failed (the errant
-;      byte has been appended)
-; Uses: A, B, R0, R2
-; LOOPBACK only so far: no Busy wait, the byte read is the last sent byte.
+; Out: C = 0 to carry on
+;      C = 1 and A = ReturnCode to end the operation: RC_BUSY_TIMEOUT (nothing
+;      read), or RC_ASSERT_FAILED (the errant byte has been appended)
+; Uses: A, B, R0, R1, R2
+; LOOPBACK only so far: the byte read is the last sent byte.
 ; -----------------------------------------------------------------------------
 read_opportunity:
+        cjne    A, #ACT_SKIP, wait_then_act
+        clr     C
+        ret
+wait_then_act:
+        mov     R1, A                   ; keep the action
+        acall   wait_for_not_busy
+        jnc     busy_low
+        mov     A, #RC_BUSY_TIMEOUT
+        ret
+busy_low:
+        mov     A, R1
         cjne    A, #ACT_READ, not_read_action
         acall   received_byte
         acall   append_in_byte
@@ -658,7 +834,7 @@ not_read_action:
         cjne    A, #ACT_TEST, not_test_action
         sjmp    assertion_test
 not_test_action:
-        ; ACT_WAIT and ACT_SKIP: nothing to do in loopback
+        ; ACT_WAIT: nothing more to do
         cjne    A, #ACT_TEST_IF_DUE, nothing_read
         ; ArrayTest: test only when AssertionCheckCounter has reached
         ; AssertionCheckPeriod (section 4.2), then start counting again.
@@ -678,9 +854,90 @@ assertion_test:
         jz      nothing_read            ; all bits 1: passed
         mov     A, B
         acall   append_in_byte
+        mov     A, #RC_ASSERT_FAILED
         setb    C
         ret
 nothing_read:
+        clr     C
+        ret
+
+; -----------------------------------------------------------------------------
+; wait_for_not_busy - wait until Busy is low, or until BusyDurationTimeout
+; has passed (protocol spec, section 4.1).
+; LOOPBACK only so far: Busy is the simulated one (section 4.4.1). A strobe
+; sets busy_pending; the wait then sees Busy high for loopback_busy_steps
+; TH0 steps (never, with LOOPBACK_BUSY_NEVER). After a timeout busy_pending
+; stays set, so the next wait starts again, as with a hung LT48.
+; Out: C = 0: Busy is low. C = 1: timed out.
+; Uses: A, B
+; Time: 5 cycles plus the return when no strobe is pending. While Busy is
+; high, TH0 is read every 8 cycles (0.7 us), so a wait ends within about
+; 3 us of the step that ends it.
+; -----------------------------------------------------------------------------
+wait_for_not_busy:
+        mov     A, busy_pending
+        jz      busy_is_low             ; no strobe since the last wait
+        mov     A, loopback_busy_steps
+        orl     A, loopback_busy_steps+1
+        jz      busy_cleared            ; LoopbackBusyDuration 0
+
+        ; Busy is high: start counting steps.
+        mov     wait_busy_left,   loopback_busy_steps
+        mov     wait_busy_left+1, loopback_busy_steps+1
+        mov     wait_timeout_left,   busy_timeout_steps
+        mov     wait_timeout_left+1, busy_timeout_steps+1
+        mov     wait_timeout_left+2, busy_timeout_steps+2
+        mov     wait_timeout_left+3, busy_timeout_steps+3
+        mov     last_timer_step, TH0
+
+poll_busy:
+        ; B = steps since the last poll (TH0 wraps after 256 steps, 16 ms)
+        mov     A, TH0
+        clr     C
+        subb    A, last_timer_step
+        jz      poll_busy
+        mov     B, A
+        add     A, last_timer_step
+        mov     last_timer_step, A
+
+        ; The simulated Busy clears when its steps are used up, unless it
+        ; never clears.
+        mov     A, loopback_busy_steps
+        anl     A, loopback_busy_steps+1
+        cpl     A
+        jz      count_timeout           ; LOOPBACK_BUSY_NEVER
+        clr     C
+        mov     A, wait_busy_left
+        subb    A, B
+        mov     wait_busy_left, A
+        mov     A, wait_busy_left+1
+        subb    A, #0
+        mov     wait_busy_left+1, A
+        jc      busy_cleared            ; passed zero
+        orl     A, wait_busy_left
+        jz      busy_cleared            ; reached zero
+
+count_timeout:
+        ; Time out when the steps of BusyDurationTimeout are used up.
+        clr     C
+        mov     A, wait_timeout_left
+        subb    A, B
+        mov     wait_timeout_left, A
+        mov     A, wait_timeout_left+1
+        subb    A, #0
+        mov     wait_timeout_left+1, A
+        mov     A, wait_timeout_left+2
+        subb    A, #0
+        mov     wait_timeout_left+2, A
+        mov     A, wait_timeout_left+3
+        subb    A, #0
+        mov     wait_timeout_left+3, A
+        jnc     poll_busy
+        ret                             ; C = 1: timed out, Busy still high
+
+busy_cleared:
+        mov     busy_pending, #0
+busy_is_low:
         clr     C
         ret
 

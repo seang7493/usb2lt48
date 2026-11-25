@@ -3,7 +3,8 @@
  * extension (docs/notes/test-plan.md, section 7.1).
  *
  * The extension is put into USB2LT48_MODE with LOOPBACK, where every read
- * returns the byte last sent with a strobe and Busy is always ready. The
+ * returns the byte last sent with a strobe and Busy is always ready (or
+ * busy for a fixed time per strobe, with --busy). The
  * tool then sends pseudo-random packets of data transfer operations (plus
  * some configuration and stock operations), keeps several packets in
  * flight with OUT-only writes and a pool of IN-only reads, and checks every
@@ -25,8 +26,16 @@
  *                       0 in its first operation: BAD_PACKING), to test
  *                       fault detection and recovery. Injected faults and
  *                       the packets discarded after them are counted apart.
+ *     --busy US         simulated Busy of US microseconds after every strobe
+ *                       (LoopbackBusyDuration; needs extension 0.4). The
+ *                       random BusyDurationTimeout values are then kept
+ *                       above 131 ms, so they never time out.
+ *     --inject-timeouts N  make every N-th packet end in BUSY_TIMEOUT: a Busy
+ *                       that never clears, a 1 ms timeout and one strobe
+ *                       (needs extension 0.4). Counted like --inject-faults.
  *
- * The extension (version 0.3 or later) must be loaded first with
+ * The extension (version 0.3 or later, 0.4 for --busy and --inject-timeouts)
+ * must be loaded first with
  * usb2lt48_load. The adapter is assumed to run at high speed (512-byte
  * packets). The extension is left outside USB2LT48_MODE at the end.
  *
@@ -58,13 +67,19 @@
 /* ---- Limits and timing ----------------------------------------------------- */
 #define MAX_DEPTH           32
 #define PACKET_SIZE         USB2LPT_MAX_PACKET  /* high speed */
-#define READ_TIMEOUT_MS     2000    /* a reply later than this is a fault */
+#define READ_TIMEOUT_MS     2000    /* a reply later than this is a fault, */
+                                    /* plus the simulated Busy (--busy) */
+#define MAX_STROBES_PER_PACKET 510  /* a full packet has 504 */
+#define BUSY_ROUNDING_US    192     /* the extension may add this to --busy */
+static DWORD read_timeout_ms = READ_TIMEOUT_MS;
+static WORD loopback_busy_us;       /* --busy */
 #define DRAIN_TIMEOUT_MS    200     /* while draining stale replies */
 #define MAX_FAULT_DETAILS   10      /* faults described in full */
 
 /* ---- Protocol (docs/specs/USB2LT48 Shim DLL to USB Protocol Specification) */
 #define RC_SUCCESS          0x00
 #define RC_BAD_PACKING      0x04
+#define RC_BUSY_TIMEOUT     0x05
 
 #define OP_STOCK_WAIT       0x20    /* USB2LPT: n+1 delay loops, no reply */
 #define OP_FIRST_SPECIAL    0x21    /* 21h..2Fh: one parameter, no reply */
@@ -73,6 +88,11 @@
 #define OPT_CHANGE_MODE     1
 #define OPT_BUSY_TIMEOUT    2
 #define OPT_IGNORE_BITS     3
+#define OPT_LOOPBACK_BUSY   6
+#define LOOPBACK_BUSY_NEVER 0xFFFF
+#define LONG_TIMEOUT_BIT    0x8000  /* BusyDurationTimeout >= 32768 x 4 us */
+#define INJECTED_TIMEOUT    250     /* BusyDurationTimeout: 250 x 4 us = 1 ms */
+#define OP_FINAL_WAIT_NO_NIBBLES 0x41   /* cc = 01, nn = 00, a = 0, FinalWait */
 
 #define MODE_LEAVE          0x0000
 #define MODE_USB2LT48       0x0001
@@ -317,6 +337,8 @@ static void build_packet(Packet *p, DWORD run_seed, ULONGLONG number, int full_o
 {
     Builder b;
     int kind, stop_odds, i;
+    /* With a simulated Busy, a random timeout must not run out. */
+    WORD long_timeout = loopback_busy_us ? LONG_TIMEOUT_BIT : 0;
 
     memset(p, 0, sizeof *p);
     b.p = p;
@@ -351,9 +373,9 @@ static void build_packet(Packet *p, DWORD run_seed, ULONGLONG number, int full_o
             add_two_byte_op(&b, (BYTE)(OP_FIRST_SPECIAL + rng_below(&b.rng, 15)), (BYTE)rng_next(&b.rng));
         } else if (what == 2 && room_out(&b) >= 8 && room_in(&b) >= 4) {
             add_config_op(&b, OPT_HIGH_ORDER_WORD, (WORD)rng_next(&b.rng));
-            add_config_op(&b, OPT_BUSY_TIMEOUT, (WORD)rng_next(&b.rng));
+            add_config_op(&b, OPT_BUSY_TIMEOUT, (WORD)(rng_next(&b.rng) | long_timeout));
         } else if (what == 3 && room_out(&b) >= 4 && room_in(&b) >= 2) {
-            add_config_op(&b, OPT_BUSY_TIMEOUT, (WORD)rng_next(&b.rng));
+            add_config_op(&b, OPT_BUSY_TIMEOUT, (WORD)(rng_next(&b.rng) | long_timeout));
         } else if (!add_random_data_op(&b)) {
             break;
         }
@@ -368,7 +390,7 @@ typedef struct {
     ULONGLONG packets_sent, replies_ok, bytes_out, bytes_in;
     ULONGLONG data_errors, bit_errors, length_errors, lost, unexpected;
     ULONGLONG timeouts, failed_calls, error_codes, recoveries;
-    ULONGLONG injected, discarded;      /* --inject-faults */
+    ULONGLONG injected, discarded;      /* --inject-faults, --inject-timeouts */
     ULONGLONG latency[N_LATENCY_BINS];
     double latency_max_us;
     int details_printed;
@@ -425,6 +447,7 @@ typedef struct {
     ULONGLONG number;
     LARGE_INTEGER sent;
     int injected;       /* made to fail on purpose */
+    double min_us;      /* an injected timeout must take at least this long */
 } Slot;
 
 static HANDLE dev;
@@ -519,20 +542,26 @@ static int abort_reads(void)
 }
 
 /* Puts the extension into USB2LT48_MODE with LOOPBACK from any state
-   (RECOVERY_RESYNC: expected a = 0) and sets AssertionCheckIgnoreBits to
-   FFFFh, so assertion tests never fail. */
+   (RECOVERY_RESYNC: expected a = 0), sets AssertionCheckIgnoreBits to
+   FFFFh, so assertion tests never fail, and with --busy sets
+   LoopbackBusyDuration (entering the mode resets it to 0). */
 static int resync(void)
 {
-    static const BYTE request[] = {
+    BYTE request[12] = {
         OP_CONFIG | OPT_CHANGE_MODE, 0xFF,
         LOBYTE(MODE_USB2LT48 | MODE_LOOPBACK | MODE_RECOVERY_RESYNC), 0x00,
         OP_CONFIG | OPT_IGNORE_BITS, 0xFE, 0xFF, 0xFF,
+        OP_CONFIG | OPT_LOOPBACK_BUSY, 0xFC, 0, 0,
     };
-    static const BYTE expect[] = { RC_SUCCESS, 0xFF, RC_SUCCESS, 0xFE };
+    static const BYTE expect[] = { RC_SUCCESS, 0xFF, RC_SUCCESS, 0xFE, RC_SUCCESS, 0xFC };
+    DWORD n = loopback_busy_us ? 12 : 8;
     BYTE reply[PACKET_SIZE];
     DWORD got = 0;
-    int r = usb2lpt_transact(dev, request, sizeof request, reply, &got, READ_TIMEOUT_MS);
-    if (r == 1 && got == sizeof expect && memcmp(reply, expect, sizeof expect) == 0)
+    int r;
+    request[10] = LOBYTE(loopback_busy_us);
+    request[11] = HIBYTE(loopback_busy_us);
+    r = usb2lpt_transact(dev, request, n, reply, &got, READ_TIMEOUT_MS);
+    if (r == 1 && got == n / 2 && memcmp(reply, expect, n / 2) == 0)
         return 1;
     printf("  Resync failed: ");
     if (r == 1) { printf("reply"); print_bytes(reply, got); printf("\n"); }
@@ -565,7 +594,7 @@ static int recover(const char *why, int after_injected)
     if (!abort_reads()) return 0;
     for (i = 0; i < in_flight; i++) {
         Slot *s = &slots[(oldest_slot + i) % depth];
-        if (WaitForSingleObject(s->ov.hEvent, READ_TIMEOUT_MS) != WAIT_OBJECT_0) {
+        if (WaitForSingleObject(s->ov.hEvent, read_timeout_ms) != WAIT_OBJECT_0) {
             abort_pipe(0);
             WaitForSingleObject(s->ov.hEvent, READ_TIMEOUT_MS);
         }
@@ -617,7 +646,8 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
     s = &slots[oldest_slot];
     finish_write(s);
     *injected = 0;
-    if (s->injected && n == s->pkt.expectlen && memcmp(reply, s->pkt.expect, n) == 0) {
+    if (s->injected && n == s->pkt.expectlen && memcmp(reply, s->pkt.expect, n) == 0
+        && elapsed_us(s->sent, now) >= s->min_us) {
         st.injected++;
         *injected = 1;
         oldest_slot = (oldest_slot + 1) % depth;
@@ -716,8 +746,9 @@ static void print_summary(double seconds, DWORD seed)
 #define VERSION_ADDR    0x0008
 #define HOOK_ADDR       0x002F
 #define MIN_VERSION     0x0003
+#define MIN_VERSION_BUSY 0x0004     /* LoopbackBusyDuration */
 
-static int extension_ok(void)
+static int extension_ok(unsigned min_version)
 {
     BYTE v[3], hook[2];
     unsigned version;
@@ -731,9 +762,9 @@ static int extension_ok(void)
         fprintf(stderr, "The USB2LT48 extension is not loaded. Run usb2lt48_load first.\n");
         return 0;
     }
-    if (version < MIN_VERSION) {
+    if (version < min_version) {
         fprintf(stderr, "Extension version %u.%u is loaded; this test needs %u.%u or later.\n",
-                version >> 8, version & 0xFF, MIN_VERSION >> 8, MIN_VERSION & 0xFF);
+                version >> 8, version & 0xFF, min_version >> 8, min_version & 0xFF);
         return 0;
     }
     printf("Extension version %u.%u is loaded.\n", version >> 8, version & 0xFF);
@@ -756,7 +787,7 @@ int main(int argc, char **argv)
 {
     Usb2lptAdapter adapters[8];
     int index = -1, full_only = 0, stop_on_error = 0, interval = 10, found, chosen, i, ok = 1;
-    unsigned inject_every = 0;
+    unsigned inject_every = 0, inject_timeout_every = 0;
     DWORD seed = GetTickCount() ^ (GetCurrentProcessId() << 16);
     ULONGLONG max_packets = 0, next_number = 0;
     double max_seconds = 0, next_report;
@@ -774,9 +805,18 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--full")) full_only = 1;
         else if (!strcmp(argv[i], "--stop-on-error")) stop_on_error = 1;
         else if (!strcmp(argv[i], "--inject-faults") && i + 1 < argc) inject_every = (unsigned)atoi(argv[++i]);
-        else {
+        else if (!strcmp(argv[i], "--inject-timeouts") && i + 1 < argc) inject_timeout_every = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--busy") && i + 1 < argc) {
+            unsigned long us = strtoul(argv[++i], NULL, 0);
+            if (us == 0 || us >= LOOPBACK_BUSY_NEVER) {
+                fprintf(stderr, "--busy must be 1..%u microseconds\n", LOOPBACK_BUSY_NEVER - 1);
+                return 2;
+            }
+            loopback_busy_us = (WORD)us;
+        } else {
             fprintf(stderr, "usage: %s [--index K] [--accept-hwid ID] [--depth N] [--seconds N] [--packets N]\n"
-                            "          [--seed N] [--full] [--interval N] [--stop-on-error] [--inject-faults N]\n",
+                            "          [--seed N] [--full] [--interval N] [--stop-on-error] [--inject-faults N]\n"
+                            "          [--busy US] [--inject-timeouts N]\n",
                     argv[0]);
             return 2;
         }
@@ -786,6 +826,9 @@ int main(int argc, char **argv)
         return 2;
     }
     if (interval < 1) interval = 1;
+    /* Every packet in flight may take its strobes times the Busy time. */
+    read_timeout_ms = READ_TIMEOUT_MS
+        + (DWORD)depth * MAX_STROBES_PER_PACKET * ((DWORD)loopback_busy_us + BUSY_ROUNDING_US) / 1000;
     if (seed == 0) seed = 1;
 
     found = usb2lpt_find_adapters(adapters, 8);
@@ -796,7 +839,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "Opening adapter %d failed: Win32 error %lu\n", chosen, (unsigned long)GetLastError());
         return 1;
     }
-    if (!usb2lpt_check_firmware(dev) || !extension_ok()) { CloseHandle(dev); return 1; }
+    if (!usb2lpt_check_firmware(dev)
+        || !extension_ok(loopback_busy_us || inject_timeout_every ? MIN_VERSION_BUSY : MIN_VERSION)) {
+        CloseHandle(dev);
+        return 1;
+    }
 
     QueryPerformanceFrequency(&qpc_freq);
     for (i = 0; i < MAX_DEPTH; i++) {
@@ -814,8 +861,10 @@ int main(int argc, char **argv)
         if (!post_read(&reads[i])) { abort_reads(); CloseHandle(dev); return 1; }
 
     SetConsoleCtrlHandler(on_console_ctrl, TRUE);
-    printf("Stress test in loopback: seed %lu, depth %d, %s packets. Ctrl+C stops.\n",
-           (unsigned long)seed, depth, full_only ? "full 512-byte" : "mixed");
+    printf("Stress test in loopback: seed %lu, depth %d, %s packets", (unsigned long)seed, depth,
+           full_only ? "full 512-byte" : "mixed");
+    if (loopback_busy_us) printf(", Busy %u us per strobe", loopback_busy_us);
+    printf(". Ctrl+C stops.\n");
     QueryPerformanceCounter(&start);
     next_report = interval;
 
@@ -841,7 +890,28 @@ int main(int argc, char **argv)
             Slot *s = &slots[(oldest_slot + in_flight) % depth];
             build_packet(&s->pkt, seed, next_number, full_only);
             s->injected = inject_every > 0 && next_number % inject_every == inject_every - 1;
-            if (s->injected) {
+            s->min_us = 0;
+            if (!s->injected && inject_timeout_every > 0
+                && next_number % inject_timeout_every == inject_timeout_every - 1) {
+                /* A Busy that never clears, a 1 ms timeout, then FinalWait
+                   with one strobe: BUSY_TIMEOUT after that strobe. */
+                static const BYTE request[] = {
+                    OP_CONFIG | OPT_LOOPBACK_BUSY, 0, LOBYTE(LOOPBACK_BUSY_NEVER), HIBYTE(LOOPBACK_BUSY_NEVER),
+                    OP_CONFIG | OPT_BUSY_TIMEOUT, 1, LOBYTE(INJECTED_TIMEOUT), HIBYTE(INJECTED_TIMEOUT),
+                    OP_FINAL_WAIT_NO_NIBBLES, 2, 0x02, 0x01, 0x5A,
+                };
+                static const BYTE expect[] = { RC_SUCCESS, 0, RC_SUCCESS, 1, RC_BUSY_TIMEOUT, 2, 0x01, 0x01 };
+                BYTE seq = s->pkt.out[1];
+                memcpy(s->pkt.out, request, sizeof request);
+                memcpy(s->pkt.expect, expect, sizeof expect);
+                s->pkt.out[1] = seq;     s->pkt.expect[1] = seq;
+                s->pkt.out[5] += seq;    s->pkt.expect[3] += seq;
+                s->pkt.out[9] += seq;    s->pkt.expect[5] += seq;
+                s->pkt.outlen = sizeof request;
+                s->pkt.expectlen = sizeof expect;
+                s->injected = 1;
+                s->min_us = INJECTED_TIMEOUT * 4.0;
+            } else if (s->injected) {
                 /* PacketLength 0 in the first operation: the whole packet
                    ends in BAD_PACKING with StrobeCount 0. */
                 BYTE seq = s->pkt.out[1];
@@ -862,11 +932,11 @@ int main(int argc, char **argv)
 
         /* The oldest posted read gets the next reply. */
         r = &reads[next_read];
-        if (WaitForSingleObject(r->ov.hEvent, READ_TIMEOUT_MS) != WAIT_OBJECT_0) {
+        if (WaitForSingleObject(r->ov.hEvent, read_timeout_ms) != WAIT_OBJECT_0) {
             st.timeouts++;
             if (want_details())
-                printf("  No reply within %d ms (%d packet(s) in flight, oldest #%I64u)\n",
-                       READ_TIMEOUT_MS, in_flight, slots[oldest_slot].number);
+                printf("  No reply within %lu ms (%d packet(s) in flight, oldest #%I64u)\n",
+                       (unsigned long)read_timeout_ms, in_flight, slots[oldest_slot].number);
             if (stop_on_error || !recover("timeout", 0)) { ok = 0; break; }
             continue;
         }

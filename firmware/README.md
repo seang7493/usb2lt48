@@ -16,15 +16,17 @@ The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V0.1.md`; notes on writing this code are in
 `docs/notes/extension-notes.md`.
 
-## Current state: version 0.3
+## Current state: version 0.4
 
 Answers every opcode the stock firmware passes on. Enters and leaves
 USB2LT48_MODE with LOOPBACK only (no pin is touched), stores the
 configuration values, and applies the a-bit rule including
 RECOVERY_RESYNC. Data transfer operations run end to end in loopback: all
 Receive Schedules and Nibble options, assertion tests (ArrayTest periodic),
-the BAD_PACKING checks, and the reply header backpatched at the end. See
-the header of `usb2lt48.a51` for the exact behaviour.
+the BAD_PACKING checks, and the reply header backpatched at the end.
+A simulated Busy (LoopbackBusyDuration) is timed with Timer 0 and ends in
+BUSY_TIMEOUT when BusyDurationTimeout runs out. See the header of
+`usb2lt48.a51` for the exact behaviour.
 
 ## Building, testing and loading
 

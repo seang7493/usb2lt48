@@ -10,6 +10,10 @@ extension shows up immediately.
 Not modelled: flags other than C, register banks other than 0, most SFRs,
 and the port pins (the extension does not touch them yet). The reply goes
 through autopointer 2 into XDATA, as in the FX2: EP6FIFOBUF for the bulk path.
+
+Time: every instruction adds its FX2 cycle count (4 clocks = 83.3 ns at
+48 MHz) to cpu.cycles, and timer 0 counts in mode 1 when TR0 is set, from
+CLKOUT/12 (one tick per 3 cycles) or CLKOUT/4 if CKCON.T0M is set.
 """
 import re
 
@@ -18,6 +22,10 @@ ACC = 0xE0
 B = 0xF0
 DPL, DPH = 0x82, 0x83
 AUTOPTRH2, AUTOPTRL2 = 0x9D, 0x9E
+TCON, TMOD, TL0, TH0, CKCON = 0x88, 0x89, 0x8A, 0x8C, 0x8E
+TR0_BIT = 0x8C          # bit address of TCON.4
+CKCON_T0M = 0x08
+CYCLES_PER_US = 12      # 48 MHz / 4 clocks per cycle
 EP2LL = 0x5C            # stock firmware: bytes left in the packet (low)
 EP2LH = 0x5D            # (high), "double djnz" form
 # Low bytes of the FX2 registers reached with "movx @R0" (MPAGE = E6h)
@@ -66,6 +74,8 @@ class CPU:
         self.packet_in = []             # bytes read through XAUTODAT1
         self.xdata = bytearray(0x10000)
         self.high_speed = True
+        self.cycles = 0
+        self.timer_cycles = 0           # cycles not yet counted by timer 0
 
     @property
     def A(self):
@@ -90,10 +100,44 @@ class CPU:
     def rel(pc, offset):
         return (pc + (offset - 256 if offset > 127 else offset)) & 0xFFFF
 
+    @staticmethod
+    def bit_byte(addr):
+        """Address of the byte holding a bit-addressable bit."""
+        return 0x20 + (addr >> 3) if addr < 0x80 else addr & 0xF8
+
     def bit(self, addr):
         """Value of a bit-addressable bit."""
-        byte = 0x20 + (addr >> 3) if addr < 0x80 else addr & 0xF8
-        return (self.iram[byte] >> (addr & 7)) & 1
+        return (self.iram[self.bit_byte(addr)] >> (addr & 7)) & 1
+
+    def set_bit(self, addr, v):
+        byte = self.bit_byte(addr)
+        if v:
+            self.iram[byte] |= 1 << (addr & 7)
+        else:
+            self.iram[byte] &= ~(1 << (addr & 7)) & 0xFF
+
+    @property
+    def microseconds(self):
+        return self.cycles / CYCLES_PER_US
+
+    def run_timer(self, cycles):
+        """Let timer 0 count for the given number of cycles."""
+        if not self.bit(TR0_BIT):
+            return
+        if self.iram[TMOD] & 0x0F != 0x01:
+            raise Exception("timer 0 runs in a mode other than 1: TMOD %02X" % self.iram[TMOD])
+        self.timer_cycles += cycles
+        per_tick = 1 if self.iram[CKCON] & CKCON_T0M else 3
+        ticks, self.timer_cycles = divmod(self.timer_cycles, per_tick)
+        t = ((self.iram[TH0] << 8) | self.iram[TL0]) + ticks
+        self.iram[TH0] = (t >> 8) & 0xFF
+        self.iram[TL0] = t & 0xFF
+
+    def idle(self, microseconds):
+        """Time passing outside the extension (between USB packets)."""
+        cycles = int(microseconds * CYCLES_PER_US)
+        self.cycles += cycles
+        self.run_timer(cycles)
 
     def call(self, addr):
         """Call a subroutine and run until it returns."""
@@ -142,8 +186,33 @@ class CPU:
             raise Exception("movx write to %04X" % self.dptr)
         self.xdata[self.dptr] = v
 
+    # FX2 cycles of the instructions whose count is not simply their length
+    # in bytes (EZ-USB TRM, instruction set table)
+    SPECIAL_CYCLES = {
+        0x22: 4,                                    # ret
+        0xB4: 4, 0xB5: 4,                           # cjne
+        0x80: 3, 0x40: 3, 0x50: 3, 0x60: 3, 0x70: 3,    # sjmp jc jnc jz jnz
+        0x20: 4, 0x30: 4,                           # jb jnb
+        0xD5: 4,                                    # djnz direct
+        0x93: 3, 0xA3: 3,                           # movc, inc DPTR
+        0xE0: 2, 0xF0: 2, 0xE2: 2, 0xF2: 2,         # movx
+    }
+
     def step(self, pc):
         """Execute one instruction at pc; return the next pc."""
+        op = self.code[pc]
+        next_pc = self.execute(pc)
+        if op & 0x0F == 0x01:                       # ajmp, acall
+            cycles = 3
+        elif 0xD8 <= op <= 0xDF:                    # djnz Rn
+            cycles = 3
+        else:
+            cycles = self.SPECIAL_CYCLES.get(op, (next_pc - pc) & 0xFFFF)
+        self.cycles += cycles
+        self.run_timer(cycles)
+        return next_pc
+
+    def execute(self, pc):
         c, I = self.code, self.iram
         op, b1, b2 = c[pc], c[pc + 1], c[pc + 2]
 
@@ -208,6 +277,17 @@ class CPU:
 
         # Logic and arithmetic (only C is modelled)
         if op == 0x54: self.A &= b1; return pc + 2                      # anl A,#data
+        if op == 0x55: self.A &= I[b1]; return pc + 2                   # anl A,direct
+        if 0x58 <= op <= 0x5F: self.A &= I[op - 0x58]; return pc + 1    # anl A,Rn
+        if op == 0x53: I[b1] &= b2; return pc + 3                       # anl direct,#data
+        if op == 0x43: I[b1] |= b2; return pc + 3                       # orl direct,#data
+        if op == 0xD2: self.set_bit(b1, 1); return pc + 2               # setb bit
+        if op == 0xC2: self.set_bit(b1, 0); return pc + 2               # clr bit
+        if op == 0x13:                                                  # rrc A
+            a = self.A
+            self.A = (a >> 1) | (self.C << 7)
+            self.C = a & 1
+            return pc + 1
         if op == 0x44: self.A |= b1; return pc + 2                      # orl A,#data
         if 0x48 <= op <= 0x4F: self.A |= I[op - 0x48]; return pc + 1    # orl A,Rn
         if op == 0x45: self.A |= I[b1]; return pc + 2                   # orl A,direct
@@ -223,8 +303,8 @@ class CPU:
         if 0x18 <= op <= 0x1F: I[op - 0x18] = (I[op - 0x18] - 1) & 0xFF; return pc + 1   # dec Rn
         if op == 0x05: I[b1] = (I[b1] + 1) & 0xFF; return pc + 2        # inc direct
         if op == 0xA3: self.dptr = self.dptr + 1; return pc + 1         # inc DPTR
-        if op == 0x24:                                                  # add A,#data
-            t = self.A + b1
+        if op in (0x24, 0x25, 0x34, 0x35):          # add/addc A,#data / A,direct
+            t = self.A + (b1 if op & 1 == 0 else I[b1]) + (self.C if op >= 0x34 else 0)
             self.C = 1 if t > 255 else 0
             self.A = t
             return pc + 2

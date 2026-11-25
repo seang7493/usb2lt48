@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sim8051 import load_hex, load_symbols, CPU, process_packet, STOCK_READ_VALUE
+from sim8051 import TMOD, CKCON, CKCON_T0M, TR0_BIT
 
 hex_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "usb2lt48.hex")
 code = load_hex(hex_path)
@@ -23,6 +24,7 @@ BUSY_TIMEOUT, BAD_MODE = 5, 6
 
 # Configuration opcodes; add A_BIT for a = 1
 HOWFN, CHANGE_MODE, BUSY, IGNORE, PERIOD, COUNTER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
+LOOPBACK_BUSY = 0x36
 A_BIT = 0x08
 
 # ChangeOperatingMode flags
@@ -55,6 +57,16 @@ def t(name, pkt, expected):
     got = process_packet(cpu, bytes(pkt))
     report(got == expected, name,
            hexlist(got) + ("" if got == expected else " expected " + hexlist(expected)))
+
+
+def timed(name, pkt, expected, min_us, max_us):
+    """Like t(), and check how long the extension took (emulated time)."""
+    start = cpu.cycles
+    got = process_packet(cpu, bytes(pkt))
+    us = (cpu.cycles - start) / 12
+    ok = got == expected and min_us <= us <= max_us
+    report(ok, name, hexlist(got) + " in %.0f us" % us
+           + ("" if ok else ", expected " + hexlist(expected) + " in %d..%d us" % (min_us, max_us)))
 
 
 def config(opcode, seq, value):
@@ -99,6 +111,9 @@ def check_defaults(when):
     check(when + ": AssertionCheckPeriod default", var("check_period", 2), 1)
     check(when + ": AssertionCheckCounter default", var("check_counter", 2), 0)
     check(when + ": last sent byte", var("last_sent_byte"), 0xFF)
+    check(when + ": BusyDurationTimeout in steps", var("busy_timeout_steps", 4), 20000 // 16 + 1)
+    check(when + ": LoopbackBusyDuration default", var("loopback_busy_steps", 2), 0)
+    check(when + ": no simulated Busy pending", var("busy_pending"), 0)
 
 
 # -----------------------------------------------------------------------------
@@ -122,7 +137,8 @@ t("HOWFN cleared by a special function",
   config(HOWFN, 16, 1) + [0x21, 0xAA] + config(CHANGE_MODE, 17, LEAVE), [SUCCESS, 16, SUCCESS, 17])
 t("config 32h -> BAD_MODE, rest discarded", config(BUSY, 18, 0) + config(HOWFN, 19, 0), [BAD_MODE, 18])
 t("config 3Dh -> BAD_MODE", config(COUNTER | A_BIT, 20, 0), [BAD_MODE, 20])
-t("config 36h -> BAD_OPCODE", config(0x36, 21, 0), [BAD_OPCODE, 21])
+t("config 36h (LoopbackBusyDuration) -> BAD_MODE", config(LOOPBACK_BUSY, 21, 0), [BAD_MODE, 21])
+t("config 37h -> BAD_OPCODE", config(0x37, 21, 0), [BAD_OPCODE, 21])
 t("config 3Fh -> BAD_OPCODE", config(0x3F, 22, 0), [BAD_OPCODE, 22])
 t("special functions: no reply, carry on", [0x21, 1, 0x2F, 2, 0x24, 3] + config(HOWFN, 23, 0), [SUCCESS, 23])
 t("stock operations mixed in", [0x10] + config(HOWFN, 24, 0) + [0x00, 0x55, 0x11], [STOCK_READ_VALUE, SUCCESS, 24, STOCK_READ_VALUE])
@@ -197,8 +213,8 @@ check("ignore bits set", var("ignore_bits"), 0xF0)
 t("AssertionCheckPeriod FFFFh", config(PERIOD | A_BIT, 18, 0xFFFF), [SUCCESS, 18])
 t("AssertionCheckCounter FFFFh", config(COUNTER | A_BIT, 19, 0xFFFF), [SUCCESS, 19])
 check("counter", var("check_counter", 2), 0xFFFF)
-t("undefined option 3Eh -> BAD_OPCODE, rest discarded",
-  config(0x3E, 20, 0) + config(HOWFN | A_BIT, 21, 0), [BAD_OPCODE, 20])
+t("undefined option 3Fh -> BAD_OPCODE, rest discarded",
+  config(0x3F, 20, 0) + config(HOWFN | A_BIT, 21, 0), [BAD_OPCODE, 20])
 check("expected a toggled", var("expected_a"), 0)
 
 # -----------------------------------------------------------------------------
@@ -376,6 +392,94 @@ cpu.high_speed = True
 got = process_packet(cpu, bytes(data(opcode(FINAL_SKIP), 74, 0, [0])), reply_base=0x0B00)
 report(got == reply(BAD_PACKING, 74, 0), "HID path: data transfers always -> BAD_PACKING", hexlist(got))
 check("expected a", var("expected_a"), A_BIT)
+
+# -----------------------------------------------------------------------------
+group("Simulated Busy and BUSY_TIMEOUT in loopback")
+cpu.iram[CKCON] = CKCON_T0M | 0x01      # T0M set before: entering must clear it
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+check("timer 0 running", cpu.bit(TR0_BIT), 1)
+check("timer 0 in mode 1", cpu.iram[TMOD] & 0x0F, 1)
+check("timer 0 from CLKOUT/12; other CKCON bits kept", cpu.iram[CKCON], 0x01)
+t("LoopbackBusyDuration 1000 us", config(LOOPBACK_BUSY, 2, 1000), [SUCCESS, 2])
+check("  = 1000 / 64 + 2 steps", var("loopback_busy_steps", 2), 17)
+t("LoopbackBusyDuration 64 us", config(LOOPBACK_BUSY, 3, 64), [SUCCESS, 3])
+check("  = 3 steps", var("loopback_busy_steps", 2), 3)
+t("LoopbackBusyDuration FFFFh: never clears", config(LOOPBACK_BUSY, 4, 0xFFFF), [SUCCESS, 4])
+check("  kept as FFFFh", var("loopback_busy_steps", 2), 0xFFFF)
+t("LoopbackBusyDuration FFFEh", config(LOOPBACK_BUSY, 5, 0xFFFE), [SUCCESS, 5])
+check("  = 1023 + 2 steps", var("loopback_busy_steps", 2), 1025)
+t("HOWFN before LoopbackBusyDuration -> BAD_PARAMETER",
+  config(HOWFN, 6, 1) + config(LOOPBACK_BUSY, 7, 0), [SUCCESS, 6, BAD_PARAMETER, 7])
+check("  unchanged", var("loopback_busy_steps", 2), 1025)
+t("BusyDurationTimeout 100", config(BUSY | A_BIT, 8, 100), [SUCCESS, 8])
+check("  = 100 / 16 + 1 steps", var("busy_timeout_steps", 4), 7)
+t("BusyDurationTimeout 0", config(BUSY | A_BIT, 9, 0), [SUCCESS, 9])
+check("  = 1 step", var("busy_timeout_steps", 4), 1)
+t("BusyDurationTimeout FFFFFFFFh", config(HOWFN | A_BIT, 10, 0xFFFF) + config(BUSY | A_BIT, 11, 0xFFFF),
+  [SUCCESS, 10, SUCCESS, 11])
+check("  = 0FFFFFFFh + 1 steps", var("busy_timeout_steps", 4), 0x10000000)
+
+t("re-enter (a = 1 after the error): defaults", config(CHANGE_MODE | A_BIT, 12, ENTER_LOOPBACK), [SUCCESS, 12])
+check_defaults("after re-entering")
+timed("no simulated Busy: ArrayRead of 200 strobes is quick",
+      data(opcode(ARRAY_READ), 13, 200, [0x10]), reply(SUCCESS, 13, 200, [0x10] * 200), 0, 2000)
+t("LoopbackBusyDuration 500 us", config(LOOPBACK_BUSY, 14, 500), [SUCCESS, 14])
+timed("FinalWait, one strobe: waits >= 500 us",
+      data(opcode(FINAL_WAIT), 15, 1, [0x11]), reply(SUCCESS, 15, 1), 500, 500 + 200)
+timed("ArrayRead, 3 strobes: 3 waits",
+      data(opcode(ARRAY_READ), 16, 3, [1, 2, 3]), reply(SUCCESS, 16, 3, [1, 2, 3]), 1500, 1500 + 600)
+timed("FinalSkip does not wait",
+      data(opcode(FINAL_SKIP), 17, 1, [0x12]), reply(SUCCESS, 17, 1), 0, 60)
+check("  Busy left pending", var("busy_pending"), 1)
+cpu.idle(10000)
+timed("the next operation's 'over' waits for it (time between packets not counted)",
+      data(opcode(OVERLAPPED_SKIP), 18, 0, []), reply(SUCCESS, 18, 0, [0x12]), 500, 700)
+timed("no strobe, no pending Busy: no wait",
+      data(opcode(OVERLAPPED_WAIT), 19, 0, []), reply(SUCCESS, 19, 0, [0x12]), 0, 60)
+
+t("BusyDurationTimeout 2500: 10 ms", config(BUSY, 20, 2500), [SUCCESS, 20])
+t("LoopbackBusyDuration 9900 us: within the timeout", config(LOOPBACK_BUSY, 21, 9900), [SUCCESS, 21])
+timed("FinalRead succeeds after ~10 ms",
+      data(opcode(FINAL_READ), 22, 1, [0x13]), reply(SUCCESS, 22, 1, [0x13]), 9900, 10100)
+t("LoopbackBusyDuration 20000 us: longer than the timeout", config(LOOPBACK_BUSY, 23, 20000), [SUCCESS, 23])
+timed("BUSY_TIMEOUT after >= 10 ms, at the first strobe's wait; rest discarded",
+      data(opcode(ARRAY_READ), 24, 3, [1, 2, 3]) + config(HOWFN, 25, 0),
+      reply(BUSY_TIMEOUT, 24, 1), 10000, 10000 + 128 + 60)
+check("  expected a toggled", var("expected_a"), A_BIT)
+check("  simulated Busy still high", var("busy_pending"), 1)
+check("  last sent byte", var("last_sent_byte"), 1)
+
+t("BusyDurationTimeout 50: >= 200 us", config(BUSY | A_BIT, 26, 50), [SUCCESS, 26])
+timed("still busy: OverlappedSkip times out at 'over', StrobeCount 0, nothing read",
+      data(opcode(OVERLAPPED_SKIP, a=1), 27, 2, [5, 6]), reply(BUSY_TIMEOUT, 27, 0), 200, 200 + 128 + 60)
+check("  nothing sent", var("last_sent_byte"), 1)
+t("LoopbackBusyDuration 100 clears the pending Busy", config(LOOPBACK_BUSY, 28, 100), [SUCCESS, 28])
+check("  no Busy pending", var("busy_pending"), 0)
+timed("resume: the rest of the ArrayRead, with InBytes read in the middle",
+      data(opcode(ARRAY_READ), 29, 2, [2, 3]), reply(SUCCESS, 29, 2, [2, 3]), 200, 600)
+
+t("ArrayRead times out in the middle: InBytes so far returned",
+  config(LOOPBACK_BUSY, 30, 100) + data(opcode(OVERLAPPED_WAIT), 31, 2, [0x21, 0x22])
+  + config(LOOPBACK_BUSY, 32, 1000) + data(opcode(ARRAY_READ), 33, 4, [0x31, 0x32, 0x33, 0x34]),
+  [SUCCESS, 30] + reply(SUCCESS, 31, 2, [0x03, 0x21]) + [SUCCESS, 32] + reply(BUSY_TIMEOUT, 33, 1))
+t("an ArrayTest that times out keeps its strobe count",
+  config(LOOPBACK_BUSY | A_BIT, 34, 0) + config(PERIOD | A_BIT, 35, 10)
+  + data(opcode(ARRAY_TEST, a=1), 36, 3, [1]) + config(LOOPBACK_BUSY | A_BIT, 37, 1000)
+  + data(opcode(ARRAY_TEST, a=1), 38, 3, [1]),
+  [SUCCESS, 34, SUCCESS, 35] + reply(SUCCESS, 36, 3) + [SUCCESS, 37] + reply(BUSY_TIMEOUT, 38, 1))
+check("  counter: 3 + 1 strobes", var("check_counter", 2), 4)
+
+t("LoopbackBusyDuration FFFFh, timeout 1000 (>= 4 ms)",
+  config(LOOPBACK_BUSY, 39, 0xFFFF) + config(BUSY, 40, 1000), [SUCCESS, 39, SUCCESS, 40])
+timed("Busy never clears: BUSY_TIMEOUT after >= 4 ms",
+      data(opcode(FINAL_TEST), 41, 1, [0x00]), reply(BUSY_TIMEOUT, 41, 1), 4000, 4000 + 128 + 60)
+timed("and again at the next wait",
+      data(opcode(FINAL_WAIT, a=1), 42, 0, []), reply(BUSY_TIMEOUT, 42, 0), 4000, 4000 + 128 + 60)
+t("RECOVERY_RESYNC clears it", config(CHANGE_MODE, 43, ENTER_LOOPBACK | RESYNC), [SUCCESS, 43])
+check_defaults("after RESYNC")
+timed("then quick again", data(opcode(FINAL_WAIT), 44, 1, [0x00]), reply(SUCCESS, 44, 1), 0, 60)
+t("leave", config(CHANGE_MODE, 45, LEAVE), [SUCCESS, 45])
+check("timer 0 stopped", cpu.bit(TR0_BIT), 0)
 
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
 sys.exit(0 if failures == 0 else 1)

@@ -238,7 +238,8 @@ result is always predictable from the data sent.
 
 Later extensions of the same setting: a simulated Busy time, and a Busy
 that never clears, to test timeouts and resume on real USB without an
-LT48.
+LT48. Done in extension v0.4 as LoopbackBusyDuration (shim spec 4.4.1),
+with the stress tool's `--busy` and `--inject-timeouts` options.
 
 **Additional modes**, if a fault needs to be located (numbers T.B.D.):
 

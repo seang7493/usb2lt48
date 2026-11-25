@@ -85,7 +85,8 @@ python firmware\test\test_extension.py        8051 emulator tests on the PC
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
 build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
-build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --inject-faults; Ctrl+C stops)
+build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
+                                              --inject-faults N, --inject-timeouts N; Ctrl+C stops)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped
 ```
@@ -128,6 +129,14 @@ can hang until the adapter is unplugged.
   injected faults recovered). Loopback is FX2-bound at ~7.7 us per strobe
   (`docs/notes/usb2lpt-findings.md`). A 3.6 h run (6.15 million
   packets, 2.5 GB) had no faults.
+- **Extension v0.4: simulated Busy and BUSY_TIMEOUT** (test plan 7.1's
+  "later extension"), self-tested and stress-tested on the adapter.
+  Decided: new configuration opcode 36h/3Eh **LoopbackBusyDuration** (WORD,
+  microseconds per strobe, FFFFh = never clears, only in loopback, else
+  BAD_PARAMETER; shim spec 4.4.1 "Loopback"). Busy waits are timed with
+  Timer 0 (free in the stock firmware) in 64 us TH0 steps; new variables in
+  internal RAM 60h..7Fh. BUSY_TIMEOUT_SCALE is 4 in the firmware for now
+  (still T.B.D. in the spec, to be measured against the old driver).
 
 ## Next steps
 

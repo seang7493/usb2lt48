@@ -32,6 +32,10 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 - Return C = 0 to continue with the next opcode, C = 1 to discard the rest
   of the packet.
 - Register bank 0 belongs to the firmware. 08h–1Fh (banks 1–3) are free.
+  So is 60h–7Fh: the stock variables end at 5Fh (`I2C_PMask`), its stack
+  starts at 80h (SP = 7Fh at reset) and its EP1 HID buffer is C0h–FFh
+  (indirect). 20h–29h are stock variables; 2Ah–2Dh look unused but stay
+  untouched.
 - No operation may straddle a USB packet: the firmware gives the hook one
   packet at a time.
 - Other hooks: `usr31` at 0031h (unknown EP0 requests), `usr36` at 0036h
@@ -104,6 +108,30 @@ and round-2 reviews and from `usb2lpt-findings.md`.
   description §5.1).
 - BusyDurationTimeout: count × BUSY_TIMEOUT_SCALE (T.B.D., 2 or 4) real
   microseconds, from a hardware timer.
+
+### Busy wait and Timer 0 (v0.4)
+
+- The stock firmware never uses the 8051 timers, and CKCON = 0 (stock
+  init), so Timer 0 in mode 1 counts at CLKOUT/12 = 4 MHz. The extension
+  starts it on entering USB2LT48_MODE and stops it on leaving. Its
+  interrupt stays off.
+- Only TH0 is read: one step = 64 µs, wraps after 16.4 ms. A wait counts
+  TH0 steps since its last poll, so it can last any time as long as polls
+  are less than 16 ms apart. Counting in steps keeps the poll loop at 8
+  cycles; a precise µs count is not needed for a timeout.
+- Timeout steps = count / 16 + 1 (scale 4), computed once when the value
+  is set. The wait times out after more than that many steps: at least
+  count × 4 µs, at most 128 µs more. The timeout runs from the start of
+  each Busy wait, not from the strobe; for a real LT48 the difference is
+  the strobe and settling time.
+- Measured on the adapter: a 25000-count timeout took 100 ms and 5 × 60 ms
+  simulated Busy took 300 ms by the PC's clock, so the timer clock and
+  the scale are as intended.
+- For the pin loop: test the Busy pin first and only start the step
+  counting if Busy is still high, so a byte that is ready at once costs no
+  timer work.
+- Loopback with v0.4 is slower per strobe (every read opportunity now
+  calls the Busy wait): about 10.6 µs per strobe instead of 7.7.
 
 ### Adjustable delays at no cost
 

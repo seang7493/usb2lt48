@@ -7,6 +7,8 @@
 ; ASEM-51.
 
 ; ---- Special function registers (internal data space) ---------------------
+; TMOD, TCON, TH0, TL0 and TR0 (timer 0) are standard 8051 and predefined.
+CKCON           DATA    08Eh    ; clock control: timer clock dividers, MOVX stretch
 MPAGE           DATA    092h    ; high byte of the address for "movx @Ri"
 AUTOPTRH2       DATA    09Dh    ; autopointer 2 address, high byte
 AUTOPTRL2       DATA    09Eh    ; autopointer 2 address, low byte
