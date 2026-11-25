@@ -1,0 +1,128 @@
+# CLAUDE.md - working notes for Claude on USB2LT48
+
+Read this first in every session. The project itself is described in
+`README.md`; the specifications are in `docs/specs/`, and reviews, findings,
+the test plan and firmware notes in `docs/notes/`.
+
+## What the project is
+
+Run the LabTool-48 (LT48) programmer software `LT48WDR.exe` on Windows XP
+through current Windows, using a USB2LPT 1.7 adapter (Cypress FX2,
+CY7C68013A) and a custom driver board instead of a PC parallel port.
+
+- **Shim DLL** (not started): loaded into `LT48WDR.exe` by a small loader,
+  which patches only the exe's import table. Translates WinDriver kernel
+  plug-in calls into USB2LT48 protocol packets sent through the stock
+  `USB2LPT.SYS` driver. Also usable as a normal DLL with Windows-identical
+  signatures (`U48_CreateFileA` etc.). Architecture: shim spec section 5.
+- **Firmware extension** (`firmware/`): 8051 assembly (ASEM-51), loaded at
+  run time into the FX2's RAM (0039h-0FFFh) of the stock firmware USB2LPT2
+  of 2011-09-22, hooked in at 002Fh. Nothing is ever flashed.
+- **Driver board** (`driver_board/`): designed and built by the owner.
+
+## Ground rules from the owner (always follow)
+
+- **Nothing proprietary or third-party goes into the repository.** The
+  USB2LPT sources, ASEM-51 and the LT48 software live in `third_party/`,
+  which is git-ignored. Never commit or copy from it into the repo. Reading
+  the USB2LPT sources to learn behaviour is fine.
+- **Clean-room principle (non-binding, do not formalise it):** the owner
+  holds an analysis of the LT48 firmware; Claude works only from the
+  behaviour-level specifications. Don't ask for or work from disassembly.
+- **Ask before changing the layout of any structure** (packet formats,
+  WinDriver structures, field order) in the specs.
+- **Keep the existing IOCTL names** in the driver spec. Jungo/WinDriver
+  structure and field names are used where they match Jungo's public
+  documentation.
+- **Specs state only what is known.** Don't put guesses or unverified
+  history in them (e.g. don't claim which Windows version last ran the
+  original driver). Mark open values T.B.D. / T.B.C. / FIXME / TENTATIVE.
+- **Implementation notes don't belong in the specs.** Measurements and
+  driver findings go to `docs/notes/usb2lpt-findings.md`, how-to-write-the-
+  firmware notes to `docs/notes/extension-notes.md`, details for one place
+  into source comments.
+- **Reader-friendly code.** Do NOT copy the style of the USB2LPT sources
+  (German, cryptic labels, `makros.i51` shorthand). Use English, named
+  constants, meaningful labels, a header on every routine (what, in, out,
+  registers changed, cycle counts on critical paths). Plain 8051
+  instructions; our own `fx2.inc` with Cypress register names.
+- **Windows XP (32-bit) is the minimum target.** Link only functions that
+  exist on XP; look up newer ones at run time with a fallback. Use SetupAPI,
+  not the Vista `DEVPKEY` Configuration Manager calls. XP builds need an
+  XP-capable toolset (MSVC v141_xp or MinGW with msvcrt).
+- **Hardware IDs are compared as whole strings**, never parsed. Device
+  instance IDs are opaque. Extra IDs via env var `USB2LT48_ACCEPT_HWID`.
+- **Git:** the owner commits and pushes. Use the GitHub noreply e-mail
+  address, never a personal one. Remind the owner to commit after
+  significant changes. Line endings: `.gitattributes` keeps CRLF for
+  `.c .h .a51 .cmd` etc.
+- Logic family matters, manufacturer names don't (the board uses 74LVC07A
+  open-collector drivers and a 74LVC02A latch).
+
+## Hardware cautions
+
+- **Never write the USB2LPT feature register** (port offset +407h, opcode
+  0Fh): every change is burned into the boot EEPROM.
+- **IOCTL_VLPT_AbortPipe:** pass only pipe 0 or 1 (no range check in the
+  driver; other values can crash Windows), and always give a 4-byte dummy
+  output buffer (else error 87). It is the only way to finish a posted read
+  whose reply never comes; without it, closing the handle hangs until the
+  adapter is unplugged.
+- **CTL0..2 (GPIF) and PA0/PA1/PA3 drive the same pins**: never enable both
+  at once. Hand over with idle levels set in both places first.
+- **PD1 powers the driver board.** Only switch it on after the detection
+  checks (PD0 follows nStrobe, PD2 high). Hardware description section 5.
+- **The extension lives in RAM only**: any adapter reset (unplug, USB reset,
+  PC sleep) loses it; run the loader again.
+- The stock firmware discards opcodes >= 21h with no reply unless the
+  extension is hooked in, so a read waiting for a reply would never finish.
+
+## Build, load, test (from the repository root, PowerShell or cmd)
+
+```
+tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW)
+python firmware\test\test_v01.py              8051 emulator tests on the PC
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
+build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
+build\usb2lpt_probe.exe --list | --no-timing | --overlapped
+```
+
+`tools\msvc.cmd` finds Visual Studio with vswhere and sets up the compiler
+environment. ASEM-51 for Windows is in `third_party\asem51\` (use
+`ASEMW.EXE`; `ASEM.EXE`/`ASEMX.EXE` are DOS programs). `.vscode\tasks.json`
+has build tasks.
+
+Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
+can hang until the adapter is unplugged.
+
+## Where things stand (2026-11-25)
+
+- Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
+  resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
+  configuration; SequenceNumber in configuration packets; BAD_PACKING when
+  replies would not fit; 21h-2Fh are one-parameter no-ops;
+  ChangeOperatingMode and HighOrderWordForNext allowed any time;
+  RECOVERY_RESYNC (bit 3) = full re-init without power-cycling a powered
+  board; LOOPBACK (bit 2) for testing without hardware; monitoring of driver
+  board and LT48 power while powered (state machine in the main loop).
+- Adapter characterised: discovery, timing, OVERLAPPED, decoupled
+  OUT-only writes + pool of IN-only 512-byte reads matched by sequence
+  number (`docs/notes/usb2lpt-findings.md`).
+- **Firmware extension v0.1 loaded and self-tested on the real adapter**:
+  answers all opcodes, never enters USB2LT48_MODE yet.
+
+## Next steps
+
+1. Extension: ChangeOperatingMode with USB2LT48_MODE + LOOPBACK (config
+   defaults, expected a bit, leaving the mode); no pins touched in loopback.
+2. One data-transfer operation end to end: opcode decoding, StrobeCount and
+   OutBytes, Receive Schedules with loopback reads, reply header written
+   last (backpatch PacketLength/StrobeCount), BAD_PACKING checks.
+   Extend `firmware/test/` and the loader self-test with each step.
+3. USB stress test tool (test plan section 7.1): pseudo-random packets,
+   several in flight, replies checked by sequence number, long runs.
+4. Then: the real byte loop on the pins with the driver board (power-up,
+   monitoring), the shim core, layer-1 tests.
+5. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
+   own copy of discovery).
