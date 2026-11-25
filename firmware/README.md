@@ -1,25 +1,37 @@
 # FX2 firmware extension
 
-Not written yet. Plan:
+8051 assembly for **ASEM-51**, loaded at run time into the free RAM of a
+USB2LPT 1.7 adapter (stock firmware USB2LPT2 of 2011-09-22) and hooked into
+the stock opcode handler at 002Fh. Nothing is flashed.
 
-- 8051 assembly for **ASEM-51**, the assembler used by the stock USB2LPT
-  firmware.
-- Loaded at runtime into 0039h–0FFFh with `IOCTL_VLPT_XramWrite`
-  (vendor request A3h). The `AJMP` at **002Fh** (`usr2f`) is patched last.
-- Adds LT48 opcodes from 21h up, for handshake loops with timeouts that
-  depend on what the LT48 answers.
+| File | Contents |
+|---|---|
+| `usb2lt48.a51` | The extension |
+| `fx2.inc` | FX2 registers used, with the names from the Cypress manual |
+| `usb2lpt_stock.inc` | What the extension relies on in the stock firmware: hooks, free areas, variables, the hook calling convention |
+| `test/sim8051.py` | Small 8051 emulator plus a model of the stock opcode loop, for testing on a PC |
+| `test/test_v01.py` | Tests for the current version |
 
-Hook contract (from `USB2LPT2.A51`, `ProcessInOut`), on entry to `usr2f`:
+The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
+Specification V0.1.md`; notes on writing this code are in
+`docs/notes/extension-notes.md`.
 
-- `A` = opcode (≥ 21h). Read arguments from `XAutoDat1`
-  (`MPAGE:R0`, `R0 = LOW(XAutoDat1)`).
-- For **each extra argument byte**, decrement the DJNZ-style 16-bit
-  counter `ep2lh:ep2ll` (the loop has already counted the opcode byte).
-- Write reply bytes to `XAutoDat2` (EP6 buffer).
-- Return `C = 0` to continue with the next command, `C = 1` to discard the
-  rest of the packet.
-- Register bank 0 belongs to the firmware; internal RAM 08h–1Fh
-  (banks 1–3) is free.
-- An opcode with its arguments must not straddle a bulk packet boundary.
+## Current state: version 0.1
 
-See `docs/notes/usb2lpt-findings.md`.
+Answers every opcode the stock firmware passes on, but does not yet enter
+USB2LT48_MODE. See the header of `usb2lt48.a51` for the exact behaviour.
+
+## Building, testing and loading
+
+From the repository root:
+
+```
+tools\build_firmware.cmd                      (assemble: build\usb2lt48.hex, .lst)
+python firmware\test\test_v01.py              (optional: run the tests on the PC)
+build\usb2lt48_load.exe                       (load into the adapter and self-test)
+```
+
+The loader is in `tools/usb2lt48_load/`. It writes the code first, then the
+version block, patches the hook last, reads everything back, and sends a few
+test packets. `--unload` puts the stock hook back; unplugging the adapter
+does the same.
