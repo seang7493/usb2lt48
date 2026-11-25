@@ -276,3 +276,12 @@ the FIXME lines.
 - **RECOVERY_RESYNC weight (2026-11-25):** heavy resync, i.e. the full
   re-initialization, but a powered Driver Board is not power-cycled. Shim
   spec §4.4.1 corner cases.
+- **Hardware IDs (2026-11-25):** step 3 of discovery compares whole hardware-ID
+  strings against tables (accepted, user extras via USB2LT48_ACCEPT_HWID,
+  known other chips); nothing is parsed. Confirmed on the development
+  adapter: `USB\VID_16C0&PID_06B3&REV_4621&MI_00` and
+  `USB\VID_16C0&PID_06B3&MI_00`. Closes the MI_00 part of 2.7.
+- **Hand-over (2026-11-25):** entry step 2 sets idle levels in both the GPIF
+  idle state and IOA; steps 3 (entry and exit) swap in consecutive
+  instructions; exit restores port D only after the CTL outputs drive again.
+  Closes 2.7. **All round-2 items are now resolved.**

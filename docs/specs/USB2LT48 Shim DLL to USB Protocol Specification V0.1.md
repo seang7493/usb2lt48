@@ -295,8 +295,8 @@ The **ChangeOperatingMode** configuration option prepares or undoes the hardware
 Entering USB2LT48_MODE (bit 0 = '1'):
 
 1. Port D (PD0..PD7) all inputs. This removes the stock firmware's simulated ground pins on PD0..PD2 and leaves PD1 (Driver Board power) off.
-2. All signals towards the LT48 set to their idle level: Data 1-8 (port B) = 0xFF, nStrobe, nReset, BackMux and nCommand high.
-3. Take ownership of the control lines from port A (see [4], footnote 3): first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time.
+2. All signals towards the LT48 set to their idle level: Data 1-8 (port B) = 0xFF, nStrobe, nReset, BackMux and nCommand high. For nStrobe, nReset and BackMux the high level is set in **both** places that can drive them: the GPIF idle state of CTL0..2 (still driving) and the port A output register IOA (about to drive), so the level does not change during the hand-over in step 3.
+3. Take ownership of the control lines from port A (see [4], footnote 3): first disable the CTL0..2 outputs (GPIF idle control), then make PA0, PA1 and PA3 outputs. CTL0..2 and PA0/1/3 are wired to the same pins and must never drive at the same time. The two writes are made in consecutive instructions, so the lines are undriven for only a few instruction cycles and their capacitance holds them high. If port A already owns the lines (re-entering USB2LT48_MODE), this step changes nothing.
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1).
 5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**.
@@ -319,8 +319,8 @@ Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 
 1. All signals towards the LT48 to their idle level (high).
 2. PD1 low (Driver Board power off), then wait >= 2ms. If only bit 1 was cleared, stop here.
-3. Release the control lines: PA0, PA1, PA3 back to inputs, then CTL0..2 back to the stock firmware's idle configuration.
-4. Restore the remaining stock firmware state (port D directions, LEDs, the open-collector emulation as set in the feature register) so that SIMPLE_MODE opcodes behave as they did before.
+3. Release the control lines, the reverse of entry step 3: first set the GPIF idle state of CTL0..2 to the current (idle, high) levels, then make PA0, PA1 and PA3 inputs and enable the CTL0..2 outputs in consecutive instructions, so the lines are undriven for only a few instruction cycles. The Driver Board is already unpowered at this point (step 2), so the LT48 does not see the hand-over in any case.
+4. Restore the remaining stock firmware state (port D directions, LEDs, the open-collector emulation as set in the feature register) so that SIMPLE_MODE opcodes behave as they did before. This comes after step 3: the stock firmware drives PD0 low, and PD0 is connected to nStrobe through the Driver Board's 100K resistor, so nStrobe must already be driven again when that happens.
 
 Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and the FX2's protocol handling without the Driver Board or the LT48 (see `docs/notes/test-plan.md`, section 7.1). Data transfer operations are executed as usual, except:
 
