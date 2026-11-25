@@ -361,16 +361,28 @@ static int self_test(HANDLE h)
     return failures == 0;
 }
 
-/* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS. */
+/* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS.
+   A program that ended with packets in flight can leave replies queued in
+   the FX2; each try reads one of them, so a few tries get past them. */
 static int leave_mode(HANDLE h)
 {
     static const BYTE leave[] = { 0x31, 0xF0, 0x08, 0x00 };
-    BYTE reply[USB2LPT_MAX_PACKET];
-    DWORD got = 0;
-    int r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
-    if (r == 1 && got == 2 && reply[0] == 0x00 && reply[1] == 0xF0) {
-        printf("The loaded extension left USB2LT48_MODE.\n");
-        return 1;
+    int attempt;
+    for (attempt = 0; attempt < 4; attempt++) {
+        BYTE reply[USB2LPT_MAX_PACKET];
+        DWORD got = 0, i;
+        int r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
+        if (r == 1 && got == 2 && reply[0] == 0x00 && reply[1] == 0xF0) {
+            printf("The loaded extension left USB2LT48_MODE.\n");
+            return 1;
+        }
+        if (r != 1) {
+            printf("Leaving USB2LT48_MODE: no reply\n");
+            continue;
+        }
+        printf("Leaving USB2LT48_MODE: unexpected reply (stale?):");
+        for (i = 0; i < got && i < 16; i++) printf(" %02X", reply[i]);
+        printf(got > 16 ? " ...\n" : "\n");
     }
     return 0;
 }

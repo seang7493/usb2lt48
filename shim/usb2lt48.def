@@ -1,0 +1,7 @@
+LIBRARY usb2lt48
+EXPORTS
+    U48_CreateFileA
+    U48_CreateFileW
+    U48_DeviceIoControl
+    U48_CloseHandle
+    U48_InstallHooks

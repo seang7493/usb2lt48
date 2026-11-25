@@ -10,7 +10,7 @@ Run the LabTool-48 (LT48) programmer software `LT48WDR.exe` on Windows XP
 through current Windows, using a USB2LPT 1.7 adapter (Cypress FX2,
 CY7C68013A) and a custom driver board instead of a PC parallel port.
 
-- **Shim DLL** (not started): loaded into `LT48WDR.exe` by a small loader,
+- **Shim DLL** (`shim/`, see its README): loaded into `LT48WDR.exe` by a small loader,
   which patches only the exe's import table. Translates WinDriver kernel
   plug-in calls into USB2LT48 protocol packets sent through the stock
   `USB2LPT.SYS` driver. Also usable as a normal DLL with Windows-identical
@@ -92,6 +92,10 @@ build\usb2lt48_send.exe "31 01 0B 00," "..."    send packets by hand, print the 
                                               hex in PowerShell: unquoted 00 becomes 0)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped
+tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
+build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
+build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
+build\usb2lt48_run.exe [LT48WDR.exe]          the application with the shim (USB2LT48_LOG=file logs)
 ```
 
 `tools\msvc.cmd` finds Visual Studio with vswhere and sets up the compiler
@@ -153,11 +157,28 @@ can hang until the adapter is unplugged.
   yet: ~20 us per strobe. The emulator now models the pins, the Driver
   Board and an LT48 (`firmware/test/sim_hw.py`) and checks for hazards and
   timing violations.
+- **Shim DLL written** (`shim/README.md`): core (TT to operations and
+  back), session (packing, 3 packets in flight, a bit, settings cache), USB
+  transport, WinDriver layer with the `U48_` exports, import-table hooks
+  and launcher. `test_shim` compares it with a reference model of the old
+  driver written from the driver spec's phase table and pseudo-code (all
+  TTs, hangs, resumes, sequences on one session): 270,000 transfers, all
+  equal. One known difference: CheckBitsActual after a 2D timeout.
+  `test_shim_hw` passes on the real LT48 (version string, echo, 500-strobe
+  Echo Many in 9.6 ms, a real timeout with code 6 and its resume).
+  Decisions for shim spec 5.7 (T.B.D. there) are listed in the README.
+- **The application runs through the shim** (DataMan-48, the owner's
+  copy; LabTool-48 installer still to be found): it finds the programmer
+  and shows the LT48 firmware ID, every transfer succeeds. Needed: a
+  non-zero hCard from IOCTL_55 (card lock), WD_CARD_REGISTER layout
+  (driver spec 3.3), and closing the session in DLL_PROCESS_DETACH
+  (DataMan-48 exits without KP_CLOSE; pending reads would keep the
+  process from ending). Stale FX2 replies are drained on open.
 
 ## Next steps
 
-1. The shim DLL (core, transport, interception) so LT48WDR.exe can run;
-   layer-1 tests. Then the LT48 stress test (test plan 7.2, Echo Many
-   Bytes) and a faster byte loop (one tight loop per Receive Schedule).
+1. More of the application through the shim (owner runs it): reading a
+   device, then programming one. Then the LT48 stress test (test plan 7.2, Echo Many Bytes), a faster
+   byte loop (one tight loop per Receive Schedule), the XP build.
 2. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

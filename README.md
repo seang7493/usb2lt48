@@ -43,7 +43,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`); detection, power-up and monitoring work with extension v0.5; settling times still to be measured on a scope |
 | Firmware extension | v0.5: talks to the LT48 through the Driver Board (power-up, monitoring, byte loop on the pins); the LT48 returns its firmware version and echoes 254-byte runs exactly. Loopback with simulated Busy; USB stress test clean. Next: a faster byte loop, the LT48 stress test |
-| Shim DLL | Architecture agreed (protocol spec section 5); not started |
+| Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers; works with the real LT48 in normal-DLL mode. Launcher for LT48WDR.exe written, not yet tried with the application |
 | Test plan | `docs/notes/test-plan.md` |
 
 ## Repository layout

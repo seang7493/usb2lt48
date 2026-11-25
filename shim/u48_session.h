@@ -1,0 +1,68 @@
+/*
+ * u48_session.h - runs transfers over a transport: packs the core's
+ * operations into USB packets, keeps several packets in flight, matches the
+ * replies by sequence number, follows the a-bit rule (shim spec 4.3) and
+ * remembers the configuration values already sent.
+ *
+ * Plain C; the transport hides how packets reach the FX2.
+ */
+#ifndef U48_SESSION_H
+#define U48_SESSION_H
+
+#include "u48_core.h"
+
+/* How packets reach the FX2 and replies come back. Requests are sent
+   OUT-only; replies are collected in the order the FX2 sends them. */
+typedef struct {
+    void *ctx;
+    int max_packet;         /* 512 at high speed, 64 at full speed */
+    int depth;              /* packets that may be in flight (1..4) */
+    /* Sends one packet. Returns 1, or 0 on an error. */
+    int (*send)(void *ctx, const u8 *packet, int len);
+    /* Waits for the next reply packet. Returns 1 with *len set, 0 if none
+       came within timeout_ms, -1 on an error. */
+    int (*receive)(void *ctx, u8 *reply, int *len, u32 timeout_ms);
+    /* After a lost reply: finish everything still pending and start again
+       (AbortPipe on the real transport). Returns 1 if that worked. */
+    int (*reset)(void *ctx);
+} U48Transport;
+
+typedef struct {
+    U48Transport *t;
+    u16 mode;               /* ChangeOperatingMode flags to (re-)enter with */
+    int need_init;          /* enter the mode before the next transfer */
+    u8 seq;                 /* next SequenceNumber */
+    u8 a;                   /* the a bit in use: 0 or ABORT_BIT */
+    u8 bus_byte;            /* the byte on the LT48's data lines */
+    u32 timeout;            /* BusyDurationTimeout wanted (the application's count) */
+    int timeout_known;      /* 1: the FX2 has timeout_sent */
+    u32 timeout_sent;
+    int ignore_known;       /* 1: the FX2 has ignore_sent */
+    u16 ignore_sent;
+    int last_rc;            /* the last ReturnCode other than SUCCESS, or -1 */
+    u32 transfers, errors;  /* statistics */
+} U48Session;
+
+/* Sets up a session; nothing is sent yet. mode is MODE_USB2LT48 plus
+   MODE_DRIVER_POWER (normal) or MODE_LOOPBACK (tests). */
+void u48_session_init(U48Session *s, U48Transport *t, u16 mode, u32 timeout);
+
+/* Enters USB2LT48_MODE with RECOVERY_RESYNC. Returns the ReturnCode
+   (RC_SUCCESS, RC_NO_DRIVER_BOARD, RC_LT48_UNPOWERED, ...), or -1 if the
+   FX2 did not answer. */
+int u48_session_enter(U48Session *s);
+
+/* Leaves USB2LT48_MODE (Driver Board off, pins back to the stock
+   firmware). Returns the ReturnCode or -1. */
+int u48_session_leave(U48Session *s);
+
+/* Runs one hardware transfer type and returns its dwResult. */
+u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x);
+
+/* BusyDurationTimeout for the following transfers (TT 0F/2B). */
+void u48_session_set_timeout(U48Session *s, u32 timeout);
+
+/* Optional log, set by the WinDriver layer: printf-like, NULL = none. */
+extern void (*u48_log)(const char *format, ...);
+
+#endif

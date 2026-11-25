@@ -100,32 +100,59 @@ Note: this does not exclude other system drivers that are not built on top of th
 
 For the sake of documention, the LT48 application requests access to the LPT base address, the status port and the (STANDARD) control port. It does NOT request the EXTENDED control port, even though it does attempt to write to it. That write is bound to fail. Probably a bug.
 
-The LT48 application also requests access to the ancient timer registers used to make beeps on the very early PCs. It would be doing everyone a favour by ignoring these requests. The App does not in general, check return codes so there is no need to return error codes.
+The LT48 application also requests access to the ancient timer registers used to make beeps on the very early PCs. It would be doing everyone a favour by ignoring these requests.
 
-    /* Opaque to us: passed through and never interpreted by the shim.
-       This is really a WinDriver WD_CARD / WD_ITEMS composite: WD_CARD starts
-       with the item count (dwItems), followed by an array of WD_ITEMS records. */
-    /* first dword is a count of the number of subsequent 7-dword records */
-    /* Descriptor7D[ 0 ] == 3 indicates an IO range */
-    /* Descriptor7D[ 1 ] == 1 indicates exclusive access */
-    /* Descriptor7D[ 2 ] == 0x378 is the base address of the IO range to be locked */
-    /* Descriptor7D[ 3 ] == 3 is the span of the IO range to be locked */
-    /* Descriptor7D[ 4 ] not used for IO range descriptors */
-    /* Descriptor7D[ 5 ] not used for IO range descriptors */
-    /* Descriptor7D[ 6 ] not used for IO range descriptors */
-    DWORD resourceDescriptors_LPT[177] = (
-        1,
-        3, 1, 0x378, 3, 0,0,0,
+The buffer passed is a WinDriver **WD_CARD_REGISTER** structure (177 DWORDs, 708 bytes). Field names and order are those of Jungo's public documentation of WD_CARD_REGISTER, WD_CARD and WD_ITEMS. Jungo's documentation does not give the value of WD_CARD_ITEMS or the size of the WD_ITEMS union for V5.05; the values below follow from the 177-DWORD buffer and the 7-DWORD item records the application writes.
+
+    #define WD_CARD_ITEMS  20               /* follows from the buffer size */
+
+    #define ITEM_IO        3                /* ITEM_TYPE value used by the application */
+
+    typedef struct {                        /* WinDriver: WD_ITEMS, 7 DWORDs */
+        DWORD      item;                    /* ITEM_TYPE: ITEM_IO for every item the application passes */
+        DWORD      fNotSharable;            /* 1 = exclusive access */
+        union {                             /* WinDriver: WD_ITEMS::I, 5 DWORDs in V5.05 */
+            struct {                        /* WinDriver: WD_ITEMS::I::IO */
+                DWORD  pAddr;               /* first I/O address (KPTR in Jungo's header; 32 bits here) */
+                DWORD  dwBytes;             /* number of I/O addresses */
+                DWORD  dwBar;               /* PCI only: 0 */
+            } IO;
+            DWORD      dwUnion[5];          /* size of the union in V5.05; the other members (memory, interrupt, bus) are not used by the application */
+        } I;
+    } WD_ITEMS;
+
+    typedef struct {                        /* WinDriver: WD_CARD, 141 DWORDs */
+        DWORD      dwItems;                 /* number of items used */
+        WD_ITEMS   Item[WD_CARD_ITEMS];
+    } WD_CARD;
+
+    typedef struct {                        /* WinDriver: WD_CARD_REGISTER, 177 DWORDs */
+        WD_CARD    Card;                    /* resources to lock */
+        DWORD      fCheckLockOnly;          /* 1 = only check whether the resources could be locked */
+        DWORD      hCard;                   /* returned: handle of the locked resources, 0 = failed */
+        DWORD      dwOptions;               /* 0 */
+        CHAR       cName[32];               /* name of card */
+        CHAR       cDescription[100];       /* description */
+    } WD_CARD_REGISTER;
+
+    WD_CARD_REGISTER resourceDescriptors_LPT = (
+        ( 1,                                /* dwItems */
+          ( ( ITEM_IO, 1, 0x378, 3, 0 ) )   /* exclusive, 378h..37Ah */
+        ),
+        0, 0, 0, "", ""
     );
-    DWORD resourceDescriptors_speaker[177] = (
-        3,
-        3, 0, 0x42, 1,  0,0,0,
-        3, 0, 0x43, 1,  0,0,0,
-        3, 0, 0x61, 1,  0,0,0,
+    WD_CARD_REGISTER resourceDescriptors_speaker = (
+        ( 3,
+          ( ( ITEM_IO, 0, 0x42, 1, 0 ),
+            ( ITEM_IO, 0, 0x43, 1, 0 ),
+            ( ITEM_IO, 0, 0x61, 1, 0 ) )
+        ),
+        0, 0, 0, "", ""
     );
 
-    /* the app passes the allocated size of the resourceDescriptor which is much larger than the actual size of the descriptor itself. */
-    DeviceIoControl(IOCTL_55_CARD_LOCK_V50,drvhand,resourceDescriptors_LPT,sizeof(resourceDescriptors_LPT))
+    DeviceIoControl(IOCTL_55_CARD_LOCK_V50,drvhand,&resourceDescriptors_LPT,sizeof(resourceDescriptors_LPT))
+
+**Expected result.** The IOCTL shall succeed (DeviceIoControl returns TRUE) and shall return a **non-zero hCard**. The application tests hCard, not the DeviceIoControl return value: with hCard 0 it treats the port as unavailable and does not go on to IOCTL_1A_KP_OPEN. Jungo's documentation shows hCard == 0 as a failed lock, and hCard = 1 as the answer to a successful fCheckLockOnly check. Nothing is actually locked by a reimplementation; any non-zero value will do, and the application passes it back unchanged to IOCTL_2A_CARD_UNLOCK_V40 (section 3.7).
 
 ### 3.4. IOCTL_1A_KP_OPEN
 
@@ -179,10 +206,9 @@ The **IOCTL_1B_KP_CLOSE** IOCTL closes the Kernel Plugin - i.e. the LTKPn Labtoo
 
 ### 3.7. IOCTL_2A_CARD_UNLOCK_V40
 
-The **IOCTL_2A_CARD_UNLOCK_V40** IOCTL releases the system resources used by the application. This call passes the same structure that was passed to **IOCTL_55_CARD_LOCK_V50**.
+The **IOCTL_2A_CARD_UNLOCK_V40** IOCTL releases the system resources used by the application. This call passes the same WD_CARD_REGISTER structure that was passed to **IOCTL_55_CARD_LOCK_V50** (section 3.3), with the hCard returned by that call. The IOCTL shall succeed (DeviceIoControl returns TRUE); nothing is returned in the structure.
 
-    /* the app passes the allocated size of the resourceDescriptor which is much larger than the actual size of the descriptor itself. */
-    DeviceIoControl(IOCTL_2A_CARD_UNLOCK_V40,drvhand,resourceDescriptor,sizeof(resourceDescriptor))
+    DeviceIoControl(IOCTL_2A_CARD_UNLOCK_V40,drvhand,&resourceDescriptors_LPT,sizeof(resourceDescriptors_LPT))
 
 ### 3.8. IOCTL_26_SLEEP
 

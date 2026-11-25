@@ -1,9 +1,104 @@
 # Shim DLL
 
-Not written yet. It will be injected into `LT48WDR.exe` (very likely 32-bit)
-and replace the calls to the original LT48 kernel driver
-(`CreateFile` / `DeviceIoControl` as described in the LT48 Device Driver
-Interface Spec) with USB2LPT microcode sent via `IOCTL_VLPT_OutIn` on
-`\\.\LPTn`.
+`usb2lt48.dll` replaces the LT48's old WinDriver kernel driver: it turns the
+kernel plug-in calls of `LT48WDR.exe` (driver interface spec) into USB2LT48
+packets (shim spec, section 4) sent through the stock `USB2LPT.SYS` to the
+firmware extension. 32-bit x86, like `LT48WDR.exe`.
 
-Rules for talking to USB2LPT.SYS: see `docs/notes/usb2lpt-findings.md`.
+| File | Contents |
+|---|---|
+| `u48_protocol.h` | Protocol constants |
+| `u48_core.c/.h` | One transfer type (TT) as USB2LT48 operations, and the results back into `LtTransfer_t`. Plain C |
+| `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the a bit, settings already sent. Plain C, behind a transport |
+| `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2) |
+| `u48_windriver.c/.h` | `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
+| `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
+| `usb2lt48.def` | Exports |
+| `launcher/usb2lt48_run.c` | Starts `LT48WDR.exe` suspended, injects the DLL, installs the hooks |
+| `test/test_shim.c` | Layer 1/2 tests: core and session against a reference model of the old plug-in |
+| `test/test_shim_hw.c` | Layer 4 test: the real LT48 through the DLL in normal-DLL mode |
+
+## Build and run
+
+```
+tools\build_shim.cmd                 build\usb2lt48.dll, usb2lt48_run.exe, test_shim.exe, test_shim_hw.exe
+build\test_shim.exe [N] [SEED]       N random sequences of transfers, compared with the reference model
+build\test_shim_hw.exe               against the real LT48 (extension loaded, ZIF socket empty)
+build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim
+```
+
+The extension must be loaded first (`build\usb2lt48_load.exe`). Set
+`USB2LT48_LOG` to a file name to log every IOCTL and transfer type with its
+results.
+
+## How the transfer types map
+
+Every TT becomes data transfer operations whose Receive Schedule makes the
+same waits, strobes and reads in the same order as the old driver's
+pseudo-code (`u48_core.c` has the table). Every wait of the old driver is a
+read opportunity of some operation, so a BUSY_TIMEOUT reply says exactly
+which wait timed out: the timeout code and what is left in RequestSize,
+BufferPtr and ResumeData follow from the number of strobes produced.
+
+- Fixed TTs: one operation (FinalSkip, FinalRead, or OverlappedSkip for the
+  ones that read first).
+- Send bytes (2C, 36): FinalWait. Receive bytes (2E, 37): ArrayRead.
+  Receive overlapped (35): OverlappedWait. Send/receive nibbles (38):
+  ArrayRead on the low nibble, returned as status images (shim spec 5.5).
+- Test vectors (2D): ArrayTest with AssertionCheckPeriod = TestVecSize and
+  CheckBitsIgnore; a read at the end gives CheckBitsActual. Continuous
+  (34): ArrayTest with period 1, low nibble, only bit 0.
+- Resumes (3E..45): the same, starting where the timeout left off: a read
+  for the strobe that timed out, or AssertionCheckCounter set to the
+  position in the vector.
+- Configuration TTs (2A, 2B, 2F) are handled in the DLL.
+
+## Decisions taken here (shim spec 5.7 lists them as T.B.D.)
+
+- Export prefix `U48_`; hook installer `U48_InstallHooks` (also usable as a
+  thread start routine for the launcher).
+- KP_OPEN finds the adapter, checks that the extension (0.5 or later) is
+  loaded and enters USB2LT48_MODE with DRIVER_POWER. Without an adapter or
+  extension the plug-in handle is 0 and a message box says why. Without the
+  Driver Board or a powered LT48 the handle is still given; a message box
+  says so and every transfer tries to enter the mode again until it works.
+- The last KP_CLOSE (or CloseHandle of the last handle) leaves the mode:
+  the Driver Board is powered down and the pins go back to the stock
+  firmware.
+- The application may exit without KP_CLOSE or CloseHandle (DataMan-48
+  does). The DLL then leaves the mode in DLL_PROCESS_DETACH and finishes
+  its posted reads: USB2LPT.SYS cannot cancel them, and with reads still
+  pending the process cannot end (the launcher would wait for ever). A
+  process killed from Task Manager gets no DLL_PROCESS_DETACH and stays
+  stuck; any request that times out on the adapter releases it, e.g.
+  `build\usb2lt48_send.exe "31 F0 08 00"` (its AbortPipe finishes every
+  pending read), or unplug the adapter.
+- On opening the adapter the DLL throws away replies still queued in the
+  FX2 from a program that ended with packets in flight, and it retries
+  entering the mode once after a lost or stale reply.
+- FX2 errors other than BUSY_TIMEOUT and ASSERT_FAILED (NO_DRIVER_BOARD,
+  LT48_UNPOWERED, BAD_*), a lost reply, or a reply that does not match are
+  returned to the application as a timeout at the wait where the transfer
+  stopped. After all of them except LT48_UNPOWERED the session re-enters
+  the mode before the next transfer.
+- Plug-in version (TT 2F): 158, "USB2LT48 shim V0.1 (LTKP 1.58 compatible)
+  for USB2LT48". Framework version (IOCTL 0F): 505.
+- IOCTL_55 (card lock) returns a non-zero hCard (1, 2, ...) in the
+  WD_CARD_REGISTER layout; the application gives up without one
+  (`docs/notes/usb2lpt-findings.md`). Nothing is locked.
+- IOCTL_02/03 (port I/O for the port mode and PC speaker beeps) are
+  accepted and do nothing; reads return 0.
+
+## Known difference from the old driver
+
+After a **timeout** in TT 2D/3F, CheckBitsActual is left unchanged. The old
+driver's holds the read of the last vector that passed; the FX2 does not
+return reads that pass. After success and after a failed test it is exact.
+
+## Not done yet
+
+- Windows XP build (needs the v141_xp toolset; this build uses the default).
+- Loading the extension from the DLL itself when it is missing.
+- Tested with `LT48WDR.exe` itself. DataMan-48 runs through the shim: it
+  finds the programmer and shows the LT48 firmware ID. Not yet tried:
+  reading or programming a device.

@@ -1,0 +1,107 @@
+/*
+ * usb2lt48_run - start LT48WDR.exe with the USB2LT48 shim (shim spec 5.2,
+ * shim mode).
+ *
+ * Usage:
+ *   usb2lt48_run [PROGRAM [ARGUMENTS...]]
+ *     PROGRAM  default: LT48WDR.exe in the current directory
+ *
+ * Steps: start the program suspended; load usb2lt48.dll (from this
+ * launcher's own directory) into it with a remote LoadLibraryA; call the
+ * DLL's U48_InstallHooks in it, which patches only the program's import
+ * table; then let the program run. Nothing on disk is changed.
+ *
+ * Must be built as 32-bit, like LT48WDR.exe. Windows XP and later.
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+static void fail(const char *what)
+{
+    char text[400];
+    _snprintf(text, sizeof text, "%s (Win32 error %lu)", what, (unsigned long)GetLastError());
+    text[sizeof text - 1] = 0;
+    fprintf(stderr, "usb2lt48_run: %s\n", text);
+    MessageBoxA(NULL, text, "USB2LT48", MB_OK | MB_ICONERROR);
+}
+
+/* Runs fn(arg) in the target and returns its exit code, or (DWORD)-1. */
+static DWORD remote_call(HANDLE process, LPTHREAD_START_ROUTINE fn, LPVOID arg)
+{
+    DWORD code = (DWORD)-1;
+    HANDLE th = CreateRemoteThread(process, NULL, 0, fn, arg, 0, NULL);
+    if (!th) return code;
+    if (WaitForSingleObject(th, 30000) == WAIT_OBJECT_0) GetExitCodeThread(th, &code);
+    CloseHandle(th);
+    return code;
+}
+
+int main(int argc, char **argv)
+{
+    char dll_path[MAX_PATH], command[4096], *slash;
+    const char *program = argc > 1 ? argv[1] : "LT48WDR.exe";
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    HMODULE local_dll;
+    FARPROC local_install;
+    LPVOID remote_path;
+    DWORD remote_base, hooks;
+    int i;
+
+    /* usb2lt48.dll next to this launcher */
+    GetModuleFileNameA(NULL, dll_path, sizeof dll_path);
+    slash = strrchr(dll_path, '\\');
+    strcpy(slash ? slash + 1 : dll_path, "usb2lt48.dll");
+    local_dll = LoadLibraryExA(dll_path, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    local_install = local_dll ? GetProcAddress(local_dll, "U48_InstallHooks") : NULL;
+    if (!local_install) { fail("usb2lt48.dll (next to usb2lt48_run.exe) could not be loaded"); return 1; }
+
+    /* command line: the program, then the arguments as given */
+    _snprintf(command, sizeof command, "\"%s\"", program);
+    for (i = 2; i < argc; i++) {
+        strncat(command, " ", sizeof command - strlen(command) - 1);
+        strncat(command, argv[i], sizeof command - strlen(command) - 1);
+    }
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+        fail("The program could not be started");
+        return 1;
+    }
+
+    /* LoadLibraryA(dll_path) in the target. kernel32 is at the same address
+       in every 32-bit process of a session. */
+    remote_path = VirtualAllocEx(pi.hProcess, NULL, sizeof dll_path, MEM_COMMIT, PAGE_READWRITE);
+    if (!remote_path || !WriteProcessMemory(pi.hProcess, remote_path, dll_path, strlen(dll_path) + 1, NULL)) {
+        fail("Could not write into the program");
+        TerminateProcess(pi.hProcess, 1);
+        return 1;
+    }
+    remote_base = remote_call(pi.hProcess,
+                              (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleA("kernel32.dll"), "LoadLibraryA"),
+                              remote_path);
+    VirtualFreeEx(pi.hProcess, remote_path, 0, MEM_RELEASE);
+    if (remote_base == 0 || remote_base == (DWORD)-1) {
+        fail("usb2lt48.dll could not be loaded into the program");
+        TerminateProcess(pi.hProcess, 1);
+        return 1;
+    }
+
+    /* U48_InstallHooks at the same offset from the DLL's base */
+    hooks = remote_call(pi.hProcess,
+                        (LPTHREAD_START_ROUTINE)(remote_base + ((DWORD)local_install - (DWORD)local_dll)),
+                        NULL);
+    if (hooks == 0 || hooks == (DWORD)-1) {
+        fail("The hooks could not be installed (no CreateFileA/DeviceIoControl imports found)");
+        TerminateProcess(pi.hProcess, 1);
+        return 1;
+    }
+    printf("usb2lt48_run: %lu import entries hooked, starting %s\n", (unsigned long)hooks, program);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    CloseHandle(pi.hProcess);
+    return 0;
+}

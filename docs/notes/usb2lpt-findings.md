@@ -221,3 +221,26 @@ firmware 2.20. Packets sent by hand with `tools/usb2lt48_send`.
   spread over the range): every byte returned exactly. One operation took
   5 ms round trip, about 19 us per strobe (v0.5 loop not optimised; the
   emulator predicts 20 us).
+
+## First run of the application through the shim (2026-11-25)
+
+DataMan-48 (the owner's copy; the LabTool-48 installer was not at hand)
+started with `usb2lt48_run.exe` and `USB2LT48_LOG`, extension v0.5, ZIF
+socket empty. It found the programmer and showed the LT48 firmware ID.
+
+- **IOCTL_55 (card lock) must return a non-zero hCard.** With hCard left
+  at 0 the application tried the lock three times and gave up before
+  KP_OPEN. The 177-DWORD buffer has the layout of Jungo's public
+  WD_CARD_REGISTER (WD_CARD with 20 items of 7 DWORDs, then
+  fCheckLockOnly, hCard, dwOptions, cName[32], cDescription[100]), and
+  Jungo's WD_CardRegister example treats hCard == 0 as a failed lock
+  (now in driver spec 3.3). The shim now
+  returns 1, 2, ... at DWORD 142; IOCTL_2A passes it back.
+- Order seen: DO_LICENSE (on a second handle, closed again), version,
+  card lock (one item: I/O 378h, 3 bytes, exclusive), two port reads,
+  KP_OPEN LTKP1 (timeout 20000), TT 2F twice, KP_CLOSE, card unlock; then
+  lock and KP_OPEN again, TT 2F and the real transfers (fixed TTs 1D/25,
+  2E, 36, 37). The shim left and re-entered USB2LT48_MODE cleanly in
+  between.
+- Every transfer returned 1. RequestSize comes back as 0xFFFF, as in the
+  driver spec's loops.
