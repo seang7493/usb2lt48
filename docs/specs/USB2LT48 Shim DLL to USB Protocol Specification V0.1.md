@@ -252,7 +252,7 @@ The number of generated strobes before the first assertion test can also be spec
 
 ### 4.4. Configuration
 
-Configuration settings are changed with configuration opcodes and associated packets. Configuration options are write only. Each opcode is followed by two bytes. If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
+Configuration settings are changed with configuration opcodes and associated packets. Configuration options are write only. Each opcode is followed by a **SequenceNumber** and a two-byte parameter, and each produces a reply carrying the **ReturnCode** and the same **SequenceNumber** (section 4.7.1). If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
 **HighOrderWordForNext** setting must immediately preceed the word it extends. It resets to zero after any other operation. It will produce a **SUCCESS** **ReturnCode**.
 
 #### 4.4.1. Preparing for LabTool-48 requests
@@ -466,19 +466,25 @@ This section describes the USB packet formats sent between the PC and the FX2 re
 | Offset | FieldName      | (PC to FX2) Description
 | ------:|:---------------|:-------------------------
 |      0 | Opcode         | Configuration Opcode (Bits[7:4] == '0011'), **ffff** identifies configuration option to set
-|      1 | ConfigOptLSB   | Least Significant Byte value to be written
-|      2 | ConfigOptMSB   | Most  Significant Byte value to be written
+|      1 | SequenceNumber | Opaque value copied from request into response, used to associate responses with requests.
+|      2 | ConfigOptLSB   | Least Significant Byte value to be written
+|      3 | ConfigOptMSB   | Most  Significant Byte value to be written
 ```
 
 ```plaintext
 | Offset | FieldName      | (FX2 to PC) Description
 | ------:|:---------------|:-----------------------
 |      0 | ReturnCode     | SUCCESS or BAD_OPCODE or BAD_PARAMETER, or for ChangeOperatingMode also NO_DRIVER_BOARD or LT48_UNPOWERED. If not SUCCESS, this will signal an abort condition.
+|      1 | SequenceNumber | Opaque value copied into response from request, used to associate responses with requests.
 ```
+
+The configuration and data transfer packets share the same first two fields (Opcode or ReturnCode, then SequenceNumber), so every USB2LT48 reply identifies the request it belongs to.
 
 #### 4.7.2. Data Transfer Packets
 
 No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT48 (including USB2LPT) packets in a single USB packet. All the responses for all the USB2LT48 packets in a single USB packet must fit in a single USB response packet. USB2LT48 Response packets can exceed the size of request packets. Care must be taken when packing operations into USB packets. It is the requester's, i.e. shim DLL's responsibility to ensure that all responses will fit in their USB packet.
+
+**Mixing with USB2LPT operations.** USB2LPT (SIMPLE_MODE) operations may be placed in the same USB packet as USB2LT48 operations, unless forbidden in USB2LT48_MODE (section 4.4.1). Their contract is unchanged from the USB2LPT protocol (section 3.2): a read returns one raw byte with no header and no SequenceNumber, and a write returns nothing. Their reply bytes appear in the reply packet in request order, between the USB2LT48 replies, so the shim locates them by parsing the reply packet in the order of its requests. As before, they rely on the USB link alone for delivery. A reply packet that contains only USB2LPT read replies carries no SequenceNumber and can only be matched to its request by order. If the FX2 discards the remainder of a USB packet (section 4.3), USB2LPT operations in that remainder are discarded too and return nothing.
 
 ```plaintext
 | Offset | FieldName      | (PC to FX2) Description

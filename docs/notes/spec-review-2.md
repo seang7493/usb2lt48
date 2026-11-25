@@ -49,6 +49,12 @@ Round-1 questions still open: **7** (status-image bits 2..0) and **8**
 ## 2. New issues
 
 ### 2.1 [DESIGN] Replies can't be matched to requests unless every reply carries a sequence number
+**Decided 2026-11-24:** (a) adopted: configuration request = Opcode,
+SequenceNumber, LSB, MSB; reply = ReturnCode, SequenceNumber. (b) not
+adopted: USB2LPT operations may stay mixed into USB2LT48 packets (unless
+forbidden in the mode); their contract is unchanged, and the shim parses
+replies in request order. Written into shim spec §4.4 and §4.7.
+
 The adopted design posts IN-only reads and matches replies by
 SequenceNumber. That works for data-transfer replies, but:
 
@@ -220,8 +226,8 @@ the FIXME lines.
 1. ~~Part 3: move the passages~~ **done 2026-11-24**: shim spec §2/§3/§4.4.1
    and hardware description footnote 3 trimmed; evidence moved to
    `usb2lpt-findings.md`, programming notes to the new `extension-notes.md`.
-2. 2.1: sequence numbers in configuration operations (layout change), the
-   no-stock-reads-in-USB2LT48-packets rule, or both?
+2. ~~2.1~~ decided: sequence numbers in configuration operations; stock
+   operations may stay mixed in.
 3. 2.2: rest of the packet dropped after a discarded operation; config
    errors toggle the expected a?
 4. 2.3: BAD_PACKING for > 254 reply bytes, or limit StrobeCount?
