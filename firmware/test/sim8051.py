@@ -6,97 +6,287 @@ from a packet, handles opcodes below 21h itself and calls the hook at 002Fh
 for the others. Only the 8051 instructions the extension uses are
 implemented; anything else stops with an error, so a new instruction in the
 extension shows up immediately.
-"""
-import sys
-def load_hex(path):
-    mem=bytearray([0xA5]*0x10000)
-    for line in open(path):
-        line=line.strip()
-        if not line.startswith(':'): continue
-        b=bytes.fromhex(line[1:]); n=b[0]; a=(b[1]<<8)|b[2]; t=b[3]
-        if t==0: mem[a:a+n]=b[4:4+n]
-    return mem
-class CPU:
-    def __init__(s,code):
-        s.code=code; s.iram=bytearray(256); s.C=0; s.sp=0x7F
-        s.xin=[]; s.xout=[]; s.cycles=0
-    def r(s,n): return s.iram[n]
-    @property
-    def A(s): return s.iram[0xE0]
-    @A.setter
-    def A(s,v): s.iram[0xE0]=v&0xFF
-    def push(s,v): s.sp+=1; s.iram[s.sp]=v&0xFF
-    def pop(s): v=s.iram[s.sp]; s.sp-=1; return v
-    def rel(s,pc,o): return (pc+(o-256 if o>127 else o))&0xFFFF
-    def call(s,addr):
-        # push sentinel return 0xFFFF and run until ret pops it
-        s.push(0xFF); s.push(0xFF); pc=addr
-        while True:
-            pc=s.step(pc)
-            if pc==0xFFFF: return
-    def movx_r(s):
-        r0=s.iram[0]  # only @R0 used
-        if r0==0x7B:
-            return s.xin.pop(0) if s.xin else 0xEE
-        raise Exception("movx read %02x"%r0)
-    def movx_w(s,v):
-        if s.iram[0]==0x7C: s.xout.append(v)
-        else: raise Exception("movx write %02x"%s.iram[0])
-    def step(s,pc):
-        c=s.code; op=c[pc]; b1=c[pc+1]; b2=c[pc+2]; I=s.iram
-        if op&0x1F==0x01:  # ajmp
-            return ((pc+2)&0xF800)|((op>>5)<<8)|b1
-        if op&0x1F==0x11:  # acall
-            ret=pc+2; s.push(ret&0xFF); s.push(ret>>8); return ((pc+2)&0xF800)|((op>>5)<<8)|b1
-        if op==0x22: hi=s.pop(); lo=s.pop(); return (hi<<8)|lo
-        if 0xF8<=op<=0xFF: I[op-0xF8]=s.A; return pc+1          # mov Rn,A
-        if 0xE8<=op<=0xEF: s.A=I[op-0xE8]; return pc+1          # mov A,Rn
-        if 0x78<=op<=0x7F: I[op-0x78]=b1; return pc+2           # mov Rn,#
-        if 0x88<=op<=0x8F: I[b1]=I[op-0x88]; return pc+2         # mov dir,Rn
-        if op==0x85: I[b2]=I[b1]; return pc+3                    # mov dir,dir (src,dst)
-        if op==0x75: I[b1]=b2; return pc+3                       # mov dir,#
-        if op==0x74: s.A=b1; return pc+2
-        if op==0xE4: s.A=0; return pc+1
-        if op==0xB4:  # cjne A,#,rel
-            s.C=1 if s.A<b1 else 0; return s.rel(pc+3,b2) if s.A!=b1 else pc+3
-        if op==0x40: return s.rel(pc+2,b1) if s.C else pc+2
-        if op==0x50: return s.rel(pc+2,b1) if not s.C else pc+2
-        if op==0x70: return s.rel(pc+2,b1) if s.A else pc+2
-        if op==0x80: return s.rel(pc+2,b1)
-        if op==0x54: s.A=s.A&b1; return pc+2
-        if 0x48<=op<=0x4F: s.A=s.A|I[op-0x48]; return pc+1     # orl A,Rn
-        if op==0x45: s.A=s.A|I[b1]; return pc+2                  # orl A,dir
-        if op==0x24: t=s.A+b1; s.C=1 if t>255 else 0; s.A=t; return pc+2
-        if op==0xD5: I[b1]=(I[b1]-1)&0xFF; return s.rel(pc+3,b2) if I[b1] else pc+3
-        if op==0xE2: s.A=s.movx_r(); return pc+1
-        if op==0xF2: s.movx_w(s.A); return pc+1
-        if op==0xC3: s.C=0; return pc+1
-        if op==0xD3: s.C=1; return pc+1
-        raise Exception("unimplemented opcode %02X at %04X"%(op,pc))
 
-def process_packet(cpu,pkt):
-    """Model of the stock ProcessInOut: returns reply bytes."""
-    cpu.xin=list(pkt); cpu.xout=[]
-    n=len(pkt)
-    if n==0: return []
-    I=cpu.iram
-    I[0x5C]=n&0xFF; I[0x5D]=((n-1)>>8)+1 if n else 0   # double-djnz form
-    I[0x5D]=(n>>8)+(1 if n&0xFF else 0)
-    def dec():
-        I[0x5C]=(I[0x5C]-1)&0xFF
-        if I[0x5C]: return True
-        I[0x5D]=(I[0x5D]-1)&0xFF
-        return I[0x5D]!=0
+Not modelled: flags other than C, register banks other than 0, most SFRs,
+and the port pins (the extension does not touch them yet). The reply goes
+through autopointer 2 into XDATA, as in the FX2: EP6FIFOBUF for the bulk path.
+"""
+import re
+
+# Internal RAM addresses
+ACC = 0xE0
+B = 0xF0
+DPL, DPH = 0x82, 0x83
+AUTOPTRH2, AUTOPTRL2 = 0x9D, 0x9E
+EP2LL = 0x5C            # stock firmware: bytes left in the packet (low)
+EP2LH = 0x5D            # (high), "double djnz" form
+# Low bytes of the FX2 registers reached with "movx @R0" (MPAGE = E6h)
+XAUTODAT1_LOW = 0x7B    # packet bytes in
+XAUTODAT2_LOW = 0x7C    # reply bytes out
+
+RETURN_SENTINEL = 0xFFFF
+
+# XDATA
+USBCS = 0xE680
+USBCS_HSM = 0x80
+EP6FIFOBUF = 0xF800
+
+
+def load_hex(path):
+    """Code memory from an Intel HEX file; unwritten bytes are A5h."""
+    mem = bytearray([0xA5] * 0x10000)
+    for line in open(path):
+        line = line.strip()
+        if not line.startswith(':'):
+            continue
+        b = bytes.fromhex(line[1:])
+        count, addr, rectype = b[0], (b[1] << 8) | b[2], b[3]
+        if rectype == 0:
+            mem[addr:addr + count] = b[4:4 + count]
+    return mem
+
+
+def load_symbols(lst_path):
+    """DATA symbols from the ASEM-51 listing's symbol table: {NAME: address}."""
+    symbols = {}
+    for line in open(lst_path):
+        m = re.match(r'^(\w+)\s+DATA\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
+        if m:
+            symbols[m.group(1)] = int(m.group(2), 16)
+    return symbols
+
+
+class CPU:
+    def __init__(self, code):
+        self.code = code
+        self.iram = bytearray(256)      # cleared, as the stock firmware does
+        self.C = 0
+        self.sp = 0x7F
+        self.stack_ram = bytearray(256)
+        self.packet_in = []             # bytes read through XAUTODAT1
+        self.xdata = bytearray(0x10000)
+        self.high_speed = True
+
+    @property
+    def A(self):
+        return self.iram[ACC]
+
+    @A.setter
+    def A(self, v):
+        self.iram[ACC] = v & 0xFF
+
+    # The stack lives in indirect RAM. Above 7Fh that is not the SFR space,
+    # which self.iram models at 80h..FFh, so it gets its own memory here.
+    def push(self, v):
+        self.sp += 1
+        self.stack_ram[self.sp] = v & 0xFF
+
+    def pop(self):
+        v = self.stack_ram[self.sp]
+        self.sp -= 1
+        return v
+
+    @staticmethod
+    def rel(pc, offset):
+        return (pc + (offset - 256 if offset > 127 else offset)) & 0xFFFF
+
+    def bit(self, addr):
+        """Value of a bit-addressable bit."""
+        byte = 0x20 + (addr >> 3) if addr < 0x80 else addr & 0xF8
+        return (self.iram[byte] >> (addr & 7)) & 1
+
+    def call(self, addr):
+        """Call a subroutine and run until it returns."""
+        self.push(RETURN_SENTINEL & 0xFF)
+        self.push(RETURN_SENTINEL >> 8)
+        pc = addr
+        while pc != RETURN_SENTINEL:
+            pc = self.step(pc)
+
+    @property
+    def autoptr2(self):
+        return (self.iram[AUTOPTRH2] << 8) | self.iram[AUTOPTRL2]
+
+    @autoptr2.setter
+    def autoptr2(self, a):
+        self.iram[AUTOPTRH2] = (a >> 8) & 0xFF
+        self.iram[AUTOPTRL2] = a & 0xFF
+
+    @property
+    def dptr(self):
+        return (self.iram[DPH] << 8) | self.iram[DPL]
+
+    @dptr.setter
+    def dptr(self, a):
+        self.iram[DPH] = (a >> 8) & 0xFF
+        self.iram[DPL] = a & 0xFF
+
+    def movx_read(self):
+        if self.iram[0] != XAUTODAT1_LOW:          # only @R0 is used
+            raise Exception("movx read from %02X" % self.iram[0])
+        return self.packet_in.pop(0) if self.packet_in else 0xEE
+
+    def movx_write(self, v):
+        if self.iram[0] != XAUTODAT2_LOW:
+            raise Exception("movx write to %02X" % self.iram[0])
+        self.xdata[self.autoptr2] = v
+        self.autoptr2 = self.autoptr2 + 1
+
+    def movx_read_dptr(self):
+        if self.dptr == USBCS:
+            return USBCS_HSM if self.high_speed else 0
+        raise Exception("movx read from %04X" % self.dptr)
+
+    def movx_write_dptr(self, v):
+        if not EP6FIFOBUF <= self.dptr < EP6FIFOBUF + 0x400:
+            raise Exception("movx write to %04X" % self.dptr)
+        self.xdata[self.dptr] = v
+
+    def step(self, pc):
+        """Execute one instruction at pc; return the next pc."""
+        c, I = self.code, self.iram
+        op, b1, b2 = c[pc], c[pc + 1], c[pc + 2]
+
+        # Jumps and calls
+        if op & 0x1F == 0x01:                       # ajmp addr11
+            return ((pc + 2) & 0xF800) | ((op >> 5) << 8) | b1
+        if op & 0x1F == 0x11:                       # acall addr11
+            ret = pc + 2
+            self.push(ret & 0xFF)
+            self.push(ret >> 8)
+            return ((pc + 2) & 0xF800) | ((op >> 5) << 8) | b1
+        if op == 0x22:                              # ret
+            hi = self.pop()
+            lo = self.pop()
+            return (hi << 8) | lo
+        if op == 0xB5:                              # cjne A,direct,rel
+            self.C = 1 if self.A < I[b1] else 0
+            return self.rel(pc + 3, b2) if self.A != I[b1] else pc + 3
+        if op == 0x80:                              # sjmp rel
+            return self.rel(pc + 2, b1)
+        if op == 0x40:                              # jc rel
+            return self.rel(pc + 2, b1) if self.C else pc + 2
+        if op == 0x50:                              # jnc rel
+            return self.rel(pc + 2, b1) if not self.C else pc + 2
+        if op == 0x60:                              # jz rel
+            return self.rel(pc + 2, b1) if self.A == 0 else pc + 2
+        if op == 0x70:                              # jnz rel
+            return self.rel(pc + 2, b1) if self.A else pc + 2
+        if op == 0x20:                              # jb bit,rel
+            return self.rel(pc + 3, b2) if self.bit(b1) else pc + 3
+        if op == 0x30:                              # jnb bit,rel
+            return self.rel(pc + 3, b2) if not self.bit(b1) else pc + 3
+        if op == 0xB4:                              # cjne A,#data,rel
+            self.C = 1 if self.A < b1 else 0
+            return self.rel(pc + 3, b2) if self.A != b1 else pc + 3
+        if op == 0xD5:                              # djnz direct,rel
+            I[b1] = (I[b1] - 1) & 0xFF
+            return self.rel(pc + 3, b2) if I[b1] else pc + 3
+        if 0xD8 <= op <= 0xDF:                      # djnz Rn,rel
+            n = op - 0xD8
+            I[n] = (I[n] - 1) & 0xFF
+            return self.rel(pc + 2, b1) if I[n] else pc + 2
+
+        # Moves
+        if 0xF8 <= op <= 0xFF: I[op - 0xF8] = self.A; return pc + 1     # mov Rn,A
+        if 0xE8 <= op <= 0xEF: self.A = I[op - 0xE8]; return pc + 1     # mov A,Rn
+        if 0x78 <= op <= 0x7F: I[op - 0x78] = b1; return pc + 2         # mov Rn,#data
+        if 0x88 <= op <= 0x8F: I[b1] = I[op - 0x88]; return pc + 2      # mov direct,Rn
+        if op == 0x85: I[b2] = I[b1]; return pc + 3                     # mov direct,direct (src, dst)
+        if op == 0x75: I[b1] = b2; return pc + 3                        # mov direct,#data
+        if op == 0xE5: self.A = I[b1]; return pc + 2                    # mov A,direct
+        if op == 0xF5: I[b1] = self.A; return pc + 2                    # mov direct,A
+        if op == 0x74: self.A = b1; return pc + 2                       # mov A,#data
+        if op == 0xE4: self.A = 0; return pc + 1                        # clr A
+        if 0xA8 <= op <= 0xAF: I[op - 0xA8] = I[b1]; return pc + 2      # mov Rn,direct
+        if op == 0x90: self.dptr = (b1 << 8) | b2; return pc + 3        # mov DPTR,#data16
+        if op == 0x93: self.A = c[(self.A + self.dptr) & 0xFFFF]; return pc + 1   # movc A,@A+DPTR
+        if op == 0xE0: self.A = self.movx_read_dptr(); return pc + 1    # movx A,@DPTR
+        if op == 0xF0: self.movx_write_dptr(self.A); return pc + 1      # movx @DPTR,A
+        if op == 0xE2: self.A = self.movx_read(); return pc + 1         # movx A,@R0
+        if op == 0xF2: self.movx_write(self.A); return pc + 1           # movx @R0,A
+
+        # Logic and arithmetic (only C is modelled)
+        if op == 0x54: self.A &= b1; return pc + 2                      # anl A,#data
+        if op == 0x44: self.A |= b1; return pc + 2                      # orl A,#data
+        if 0x48 <= op <= 0x4F: self.A |= I[op - 0x48]; return pc + 1    # orl A,Rn
+        if op == 0x45: self.A |= I[b1]; return pc + 2                   # orl A,direct
+        if op == 0x64: self.A ^= b1; return pc + 2                      # xrl A,#data
+        if op == 0x65: self.A ^= I[b1]; return pc + 2                   # xrl A,direct
+        if op == 0x63: I[b1] ^= b2; return pc + 3                       # xrl direct,#data
+        if op == 0xF4: self.A ^= 0xFF; return pc + 1                    # cpl A
+        if op == 0xC4: self.A = ((self.A << 4) | (self.A >> 4)); return pc + 1   # swap A
+        if op == 0x23: self.A = ((self.A << 1) | (self.A >> 7)); return pc + 1   # rl A
+        if op == 0x04: self.A += 1; return pc + 1                       # inc A
+        if op == 0x14: self.A -= 1; return pc + 1                       # dec A
+        if 0x08 <= op <= 0x0F: I[op - 0x08] = (I[op - 0x08] + 1) & 0xFF; return pc + 1   # inc Rn
+        if 0x18 <= op <= 0x1F: I[op - 0x18] = (I[op - 0x18] - 1) & 0xFF; return pc + 1   # dec Rn
+        if op == 0x05: I[b1] = (I[b1] + 1) & 0xFF; return pc + 2        # inc direct
+        if op == 0xA3: self.dptr = self.dptr + 1; return pc + 1         # inc DPTR
+        if op == 0x24:                                                  # add A,#data
+            t = self.A + b1
+            self.C = 1 if t > 255 else 0
+            self.A = t
+            return pc + 2
+        if 0x98 <= op <= 0x9F:                                          # subb A,Rn
+            t = self.A - I[op - 0x98] - self.C
+            self.C = 1 if t < 0 else 0
+            self.A = t
+            return pc + 1
+        if op in (0x94, 0x95):                                          # subb A,#data / A,direct
+            t = self.A - (b1 if op == 0x94 else I[b1]) - self.C
+            self.C = 1 if t < 0 else 0
+            self.A = t
+            return pc + 2
+        if op == 0xC3: self.C = 0; return pc + 1                        # clr C
+        if op == 0xD3: self.C = 1; return pc + 1                        # setb C
+
+        raise Exception("unimplemented opcode %02X at %04X" % (op, pc))
+
+
+STOCK_READ_VALUE = 0x55     # what the model returns for stock read opcodes
+
+
+def process_packet(cpu, pkt, reply_base=EP6FIFOBUF):
+    """Model of the stock ProcessInOut loop for one OUT packet.
+    Returns the reply bytes. reply_base is where autopointer 2 starts:
+    EP6FIFOBUF on the bulk path; give another address to model the HID path."""
+    cpu.packet_in = list(pkt)
+    cpu.autoptr2 = reply_base
+    n = len(pkt)
+    if n == 0:
+        return []
+    def stock_reply(v):
+        cpu.xdata[cpu.autoptr2] = v
+        cpu.autoptr2 = cpu.autoptr2 + 1
+    I = cpu.iram
+    I[EP2LL] = n & 0xFF                          # double-djnz form of n
+    I[EP2LH] = (n >> 8) + (1 if n & 0xFF else 0)
+
+    def count_down():
+        """Stock firmware: one byte consumed; False when none are left."""
+        I[EP2LL] = (I[EP2LL] - 1) & 0xFF
+        if I[EP2LL]:
+            return True
+        I[EP2LH] = (I[EP2LH] - 1) & 0xFF
+        return I[EP2LH] != 0
+
     while True:
-        op=cpu.xin.pop(0) if cpu.xin else None
-        if op is None: raise Exception("ran past packet")
-        if op>=0x21:
-            cpu.A=op; I[0]=0x7B; cpu.call(0x002F)
-            if cpu.C: break
-        elif op&0x10 and op<0x20:
-            cpu.xout.append(0x55)   # stock read: fake value
+        if not cpu.packet_in:
+            raise Exception("ran past the end of the packet")
+        op = cpu.packet_in.pop(0)
+        if op >= 0x21:
+            cpu.A = op
+            I[0] = XAUTODAT1_LOW
+            cpu.call(0x002F)
+            if cpu.C:
+                break
+        elif 0x10 <= op <= 0x1F:
+            stock_reply(STOCK_READ_VALUE)
         else:
-            if not dec(): break      # missing second byte (stock: PendingByte)
-            cpu.xin.pop(0)
-        if not dec(): break
-    return cpu.xout
+            if not count_down():                 # missing second byte
+                break
+            cpu.packet_in.pop(0)
+        if not count_down():
+            break
+    return list(cpu.xdata[reply_base:cpu.autoptr2])

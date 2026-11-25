@@ -10,16 +10,21 @@ the stock opcode handler at 002Fh. Nothing is flashed.
 | `fx2.inc` | FX2 registers used, with the names from the Cypress manual |
 | `usb2lpt_stock.inc` | What the extension relies on in the stock firmware: hooks, free areas, variables, the hook calling convention |
 | `test/sim8051.py` | Small 8051 emulator plus a model of the stock opcode loop, for testing on a PC |
-| `test/test_v01.py` | Tests for the current version |
+| `test/test_extension.py` | Tests for the current version (reads variable addresses from the .lst) |
 
 The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V0.1.md`; notes on writing this code are in
 `docs/notes/extension-notes.md`.
 
-## Current state: version 0.1
+## Current state: version 0.3
 
-Answers every opcode the stock firmware passes on, but does not yet enter
-USB2LT48_MODE. See the header of `usb2lt48.a51` for the exact behaviour.
+Answers every opcode the stock firmware passes on. Enters and leaves
+USB2LT48_MODE with LOOPBACK only (no pin is touched), stores the
+configuration values, and applies the a-bit rule including
+RECOVERY_RESYNC. Data transfer operations run end to end in loopback: all
+Receive Schedules and Nibble options, assertion tests (ArrayTest periodic),
+the BAD_PACKING checks, and the reply header backpatched at the end. See
+the header of `usb2lt48.a51` for the exact behaviour.
 
 ## Building, testing and loading
 
@@ -27,7 +32,7 @@ From the repository root:
 
 ```
 tools\build_firmware.cmd                      (assemble: build\usb2lt48.hex, .lst)
-python firmware\test\test_v01.py              (optional: run the tests on the PC)
+python firmware\test\test_extension.py        (optional: run the tests on the PC)
 build\usb2lt48_load.exe                       (load into the adapter and self-test)
 ```
 

@@ -20,6 +20,7 @@ LT48WDR*
 *.lst
 build/
 out/
+__pycache__/
 
 # Editors / OS
 .vs/

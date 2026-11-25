@@ -1,0 +1,381 @@
+"""Tests for the firmware extension, run on the PC with the 8051 emulator.
+
+Usage: python firmware/test/test_extension.py [build/usb2lt48.hex]
+The listing (same name, .lst) must sit next to the HEX file: the tests read
+the addresses of the extension's variables from its symbol table.
+
+Each group starts from a fresh CPU (internal RAM cleared, as after power-up)
+and runs its packets in order, so state carries over within a group.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sim8051 import load_hex, load_symbols, CPU, process_packet, STOCK_READ_VALUE
+
+hex_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "usb2lt48.hex")
+code = load_hex(hex_path)
+sym = load_symbols(os.path.splitext(hex_path)[0] + ".lst")
+
+# ReturnCodes
+SUCCESS, ASSERT_FAILED, BAD_OPCODE, BAD_PARAMETER, BAD_PACKING = 0, 1, 2, 3, 4
+BUSY_TIMEOUT, BAD_MODE = 5, 6
+
+# Configuration opcodes; add A_BIT for a = 1
+HOWFN, CHANGE_MODE, BUSY, IGNORE, PERIOD, COUNTER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
+A_BIT = 0x08
+
+# ChangeOperatingMode flags
+LEAVE, ENTER, POWER, LOOPBACK, RESYNC = 0x00, 0x01, 0x02, 0x04, 0x08
+ENTER_LOOPBACK = ENTER | LOOPBACK
+
+failures = 0
+cpu = None
+
+
+def group(title):
+    global cpu
+    print("--", title)
+    cpu = CPU(code)
+
+
+def report(ok, name, detail=""):
+    global failures
+    print("PASS" if ok else "FAIL", name, detail)
+    if not ok:
+        failures += 1
+
+
+def hexlist(bytes_):
+    return "[" + " ".join("%02X" % b for b in bytes_) + "]"
+
+
+def t(name, pkt, expected):
+    """Send one packet and compare the whole reply."""
+    got = process_packet(cpu, bytes(pkt))
+    report(got == expected, name,
+           hexlist(got) + ("" if got == expected else " expected " + hexlist(expected)))
+
+
+def config(opcode, seq, value):
+    return [opcode, seq, value & 0xFF, value >> 8]
+
+
+# Data transfer opcodes: cc (Command Mode), nn (Receive Nibbles), rrr
+NOT_COMMAND, ONE_COMMAND, ALL_COMMAND = 1, 2, 3
+NIBBLES_NONE, NIBBLE_LOW, NIBBLE_HIGH, NIBBLES_BOTH = 0, 1, 2, 3
+FINAL_SKIP, FINAL_WAIT, FINAL_TEST, FINAL_READ = 0, 1, 2, 3
+OVERLAPPED_SKIP, OVERLAPPED_WAIT, ARRAY_TEST, ARRAY_READ = 4, 5, 6, 7
+
+
+def opcode(schedule, nibbles=NIBBLES_BOTH, command=NOT_COMMAND, a=0):
+    return (command << 6) | (nibbles << 4) | (A_BIT if a else 0) | schedule
+
+
+def data(op, seq, strobes, out):
+    """A data transfer request."""
+    return [op, seq, 1 + len(out), strobes] + list(out)
+
+
+def reply(rc, seq, strobes, in_bytes=()):
+    """A data transfer reply."""
+    return [rc, seq, 1 + len(in_bytes), strobes] + list(in_bytes)
+
+
+def var(name, size=1):
+    """Read a variable of the extension (little-endian)."""
+    a = sym[name.upper()]
+    return int.from_bytes(cpu.iram[a:a + size], "little")
+
+
+def check(name, actual, expected):
+    report(actual == expected, name,
+           "= %X" % actual + ("" if actual == expected else ", expected %X" % expected))
+
+
+def check_defaults(when):
+    check(when + ": BusyDurationTimeout default", var("busy_timeout", 4), 20000)
+    check(when + ": AssertionCheckIgnoreBits default", var("ignore_bits"), 0xFE)
+    check(when + ": AssertionCheckPeriod default", var("check_period", 2), 1)
+    check(when + ": AssertionCheckCounter default", var("check_counter", 2), 0)
+    check(when + ": last sent byte", var("last_sent_byte"), 0xFF)
+
+
+# -----------------------------------------------------------------------------
+group("SIMPLE_MODE (not in USB2LT48_MODE)")
+t("HOWFN success", config(HOWFN, 1, 0x1234), [SUCCESS, 1])
+t("HOWFN with a bit", config(HOWFN | A_BIT, 2, 0), [SUCCESS, 2])
+t("ChangeMode leave while out of the mode", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
+t("enter without LOOPBACK: not implemented -> BAD_PARAMETER", config(CHANGE_MODE, 4, ENTER), [BAD_PARAMETER, 4])
+t("enter with DRIVER_POWER: not implemented -> BAD_PARAMETER", config(CHANGE_MODE, 5, ENTER | POWER), [BAD_PARAMETER, 5])
+t("LOOPBACK + DRIVER_POWER -> BAD_PARAMETER", config(CHANGE_MODE, 6, ENTER | POWER | LOOPBACK), [BAD_PARAMETER, 6])
+t("DRIVER_POWER without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 7, POWER), [BAD_PARAMETER, 7])
+t("LOOPBACK without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 8, LOOPBACK), [BAD_PARAMETER, 8])
+t("reserved bit 4 -> BAD_PARAMETER", config(CHANGE_MODE, 9, ENTER_LOOPBACK | 0x10), [BAD_PARAMETER, 9])
+t("reserved bit 15 -> BAD_PARAMETER", config(CHANGE_MODE, 10, ENTER_LOOPBACK | 0x8000), [BAD_PARAMETER, 10])
+t("HOWFN then ChangeMode: bits 31..16 not zero -> BAD_PARAMETER",
+  config(HOWFN, 11, 1) + config(CHANGE_MODE, 12, ENTER_LOOPBACK), [SUCCESS, 11, BAD_PARAMETER, 12])
+check("still in SIMPLE_MODE", var("mode_flags"), 0)
+t("HOWFN cleared by the next operation",
+  config(HOWFN, 13, 1) + config(HOWFN, 14, 0) + config(CHANGE_MODE, 15, LEAVE), [SUCCESS, 13, SUCCESS, 14, SUCCESS, 15])
+t("HOWFN cleared by a special function",
+  config(HOWFN, 16, 1) + [0x21, 0xAA] + config(CHANGE_MODE, 17, LEAVE), [SUCCESS, 16, SUCCESS, 17])
+t("config 32h -> BAD_MODE, rest discarded", config(BUSY, 18, 0) + config(HOWFN, 19, 0), [BAD_MODE, 18])
+t("config 3Dh -> BAD_MODE", config(COUNTER | A_BIT, 20, 0), [BAD_MODE, 20])
+t("config 36h -> BAD_OPCODE", config(0x36, 21, 0), [BAD_OPCODE, 21])
+t("config 3Fh -> BAD_OPCODE", config(0x3F, 22, 0), [BAD_OPCODE, 22])
+t("special functions: no reply, carry on", [0x21, 1, 0x2F, 2, 0x24, 3] + config(HOWFN, 23, 0), [SUCCESS, 23])
+t("stock operations mixed in", [0x10] + config(HOWFN, 24, 0) + [0x00, 0x55, 0x11], [STOCK_READ_VALUE, SUCCESS, 24, STOCK_READ_VALUE])
+t("data transfer -> BAD_MODE, rest discarded", [0x40, 25, 1, 0] + config(HOWFN, 26, 0), [BAD_MODE, 25, 1, 0])
+t("data transfer FFh -> BAD_MODE", [0xFF, 27, 5, 3, 1, 2, 3, 4], [BAD_MODE, 27, 1, 0])
+t("truncated config (no SequenceNumber)", [0x30], [BAD_PACKING, 0])
+t("truncated config (no parameter)", [0x30, 28], [BAD_PACKING, 28])
+t("truncated config (one parameter byte)", [0x30, 29, 0], [BAD_PACKING, 29])
+t("truncated data transfer (no SequenceNumber)", [0x40], [BAD_PACKING, 0, 1, 0])
+t("truncated special function", config(HOWFN, 30, 0) + [0x22], [SUCCESS, 30])
+pkt, exp = [], []
+for i in range(70):
+    pkt += config(HOWFN, i, 0)
+    exp += [SUCCESS, i]
+t("280-byte packet of 70 config operations", pkt, exp)
+t("264 bytes of special functions, then config", [0x21, 0] * 130 + config(HOWFN, 99, 0), [SUCCESS, 99])
+check("still in SIMPLE_MODE", var("mode_flags"), 0)
+
+# -----------------------------------------------------------------------------
+group("Entering and leaving loopback")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+check("mode flags", var("mode_flags"), ENTER_LOOPBACK)
+check("expected a", var("expected_a"), 0)
+check_defaults("after entering")
+t("set all four values",
+  config(BUSY, 2, 0x1111) + config(IGNORE, 3, 0xFF00) + config(PERIOD, 4, 7) + config(COUNTER, 5, 3),
+  [SUCCESS, 2, SUCCESS, 3, SUCCESS, 4, SUCCESS, 5])
+check("BusyDurationTimeout set", var("busy_timeout", 4), 0x1111)
+check("AssertionCheckIgnoreBits set (low byte only)", var("ignore_bits"), 0x00)
+check("AssertionCheckPeriod set", var("check_period", 2), 7)
+check("AssertionCheckCounter set", var("check_counter", 2), 3)
+t("re-enter: SUCCESS", config(CHANGE_MODE, 6, ENTER_LOOPBACK), [SUCCESS, 6])
+check_defaults("after re-entering")
+t("leave", config(CHANGE_MODE, 7, LEAVE), [SUCCESS, 7])
+check("mode flags after leaving", var("mode_flags"), 0)
+t("config after leaving -> BAD_MODE", config(BUSY, 8, 0), [BAD_MODE, 8])
+t("enter with a = 1 (a not checked outside the mode)", config(CHANGE_MODE | A_BIT, 9, ENTER_LOOPBACK), [SUCCESS, 9])
+check("expected a is 0 anyway", var("expected_a"), 0)
+t("leave while in the mode, with HOWFN before it",
+  config(HOWFN, 10, 0) + config(CHANGE_MODE, 11, LEAVE), [SUCCESS, 10, SUCCESS, 11])
+t("leave again: does nothing, SUCCESS", config(CHANGE_MODE, 12, LEAVE), [SUCCESS, 12])
+
+# -----------------------------------------------------------------------------
+group("Configuration values in USB2LT48_MODE")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("BusyDurationTimeout with HOWFN: 32 bits",
+  config(HOWFN, 2, 0xABCD) + config(BUSY, 3, 0x1234), [SUCCESS, 2, SUCCESS, 3])
+check("BusyDurationTimeout", var("busy_timeout", 4), 0xABCD1234)
+t("BusyDurationTimeout without HOWFN: high word 0", config(BUSY, 4, 0x5678), [SUCCESS, 4])
+check("BusyDurationTimeout", var("busy_timeout", 4), 0x5678)
+t("AssertionCheckPeriod 1000 resets the counter",
+  config(COUNTER, 5, 1) + config(PERIOD, 6, 1000), [SUCCESS, 5, SUCCESS, 6])
+check("counter reset", var("check_counter", 2), 0)
+t("AssertionCheckCounter = period is allowed", config(COUNTER, 7, 1000), [SUCCESS, 7])
+check("counter", var("check_counter", 2), 1000)
+t("AssertionCheckCounter > period -> BAD_PARAMETER", config(COUNTER, 8, 1001), [BAD_PARAMETER, 8])
+check("counter unchanged", var("check_counter", 2), 1000)
+check("expected a toggled by the error", var("expected_a"), A_BIT)
+t("AssertionCheckPeriod 0 -> BAD_PARAMETER", config(PERIOD | A_BIT, 9, 0), [BAD_PARAMETER, 9])
+check("period unchanged", var("check_period", 2), 1000)
+check("expected a toggled back", var("expected_a"), 0)
+t("HOWFN before AssertionCheckPeriod -> BAD_PARAMETER",
+  config(HOWFN, 10, 1) + config(PERIOD, 11, 5), [SUCCESS, 10, BAD_PARAMETER, 11])
+t("HOWFN before AssertionCheckCounter -> BAD_PARAMETER",
+  config(HOWFN | A_BIT, 12, 1) + config(COUNTER | A_BIT, 13, 0), [SUCCESS, 12, BAD_PARAMETER, 13])
+t("HOWFN before AssertionCheckIgnoreBits -> BAD_PARAMETER",
+  config(HOWFN, 14, 1) + config(IGNORE, 15, 0x00), [SUCCESS, 14, BAD_PARAMETER, 15])
+check("ignore bits unchanged", var("ignore_bits"), 0xFE)
+t("HOWFN 0 before AssertionCheckIgnoreBits is fine",
+  config(HOWFN | A_BIT, 16, 0) + config(IGNORE | A_BIT, 17, 0xFFF0), [SUCCESS, 16, SUCCESS, 17])
+check("ignore bits set", var("ignore_bits"), 0xF0)
+t("AssertionCheckPeriod FFFFh", config(PERIOD | A_BIT, 18, 0xFFFF), [SUCCESS, 18])
+t("AssertionCheckCounter FFFFh", config(COUNTER | A_BIT, 19, 0xFFFF), [SUCCESS, 19])
+check("counter", var("check_counter", 2), 0xFFFF)
+t("undefined option 3Eh -> BAD_OPCODE, rest discarded",
+  config(0x3E, 20, 0) + config(HOWFN | A_BIT, 21, 0), [BAD_OPCODE, 20])
+check("expected a toggled", var("expected_a"), 0)
+
+# -----------------------------------------------------------------------------
+group("The a bit in USB2LT48_MODE")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("a = 1 config discarded without a reply, a = 0 one runs",
+  config(BUSY | A_BIT, 2, 0x2222) + config(BUSY, 3, 0x3333), [SUCCESS, 3])
+check("only the a = 0 value set", var("busy_timeout", 4), 0x3333)
+t("a = 1 HOWFN and ChangeMode leave discarded",
+  config(HOWFN | A_BIT, 4, 0) + config(CHANGE_MODE | A_BIT, 5, LEAVE), [])
+check("still in the mode", var("mode_flags"), ENTER_LOOPBACK)
+t("error: reply, rest discarded", config(PERIOD, 6, 0) + config(BUSY, 7, 0), [BAD_PARAMETER, 6])
+check("expected a now 1", var("expected_a"), A_BIT)
+t("stale a = 0 operations discarded, a = 1 runs",
+  config(BUSY, 8, 0) + config(HOWFN, 9, 0) + config(BUSY | A_BIT, 10, 0x1010), [SUCCESS, 10])
+check("value from the a = 1 operation", var("busy_timeout", 4), 0x1010)
+t("stale data transfer stepped over (PacketLength 4)",
+  [0x40, 11, 4, 3, 0x30, 0x31, 0x32] + config(HOWFN | A_BIT, 12, 0), [SUCCESS, 12])
+t("stale data transfer with PacketLength 0",
+  [0x47, 13, 0] + config(HOWFN | A_BIT, 14, 0), [SUCCESS, 14])
+t("stale data transfer longer than the packet: no reply", [0x40, 15, 200, 1, 2, 3], [])
+t("stale data transfer cut before PacketLength: no reply", [0x40, 16], [])
+t("stale truncated config: no reply", [BUSY, 17, 0], [])
+check("expected a unchanged", var("expected_a"), A_BIT)
+t("matching truncated config -> BAD_PACKING", [BUSY | A_BIT, 18, 0], [BAD_PACKING, 18])
+check("expected a toggled", var("expected_a"), 0)
+t("data transfer with matching a and PacketLength 0 -> BAD_PACKING",
+  [0x40, 19, 0] + config(HOWFN, 20, 0), [BAD_PACKING, 19, 1, 0])
+check("expected a toggled", var("expected_a"), A_BIT)
+t("special functions and stock reads still run",
+  [0x21, 0, 0x11] + config(HOWFN | A_BIT, 21, 0), [STOCK_READ_VALUE, SUCCESS, 21])
+t("leave needs the right a: a = 1", config(CHANGE_MODE | A_BIT, 22, LEAVE), [SUCCESS, 22])
+t("BAD_MODE outside the mode", config(BUSY, 23, 0), [BAD_MODE, 23])
+check("expected a not toggled outside the mode", var("expected_a"), A_BIT)
+
+# -----------------------------------------------------------------------------
+group("RECOVERY_RESYNC")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("enter with RESYNC, a = 1, while expecting 0",
+  config(CHANGE_MODE | A_BIT, 2, ENTER_LOOPBACK | RESYNC), [SUCCESS, 2])
+check("expected a = request's a", var("expected_a"), A_BIT)
+t("a = 1 now runs", config(BUSY | A_BIT, 3, 0x4444), [SUCCESS, 3])
+t("RESYNC with matching a", config(CHANGE_MODE | A_BIT, 4, ENTER_LOOPBACK | RESYNC), [SUCCESS, 4])
+check("expected a still 1", var("expected_a"), A_BIT)
+check_defaults("after RESYNC")
+t("mismatched ChangeMode without RESYNC: discarded", config(CHANGE_MODE, 5, ENTER_LOOPBACK), [])
+t("failing RESYNC request, a = 0: error, expected a = not 0",
+  config(CHANGE_MODE, 6, ENTER | POWER | LOOPBACK | RESYNC), [BAD_PARAMETER, 6])
+check("expected a = opposite of the request's a", var("expected_a"), A_BIT)
+check("still in the mode", var("mode_flags"), ENTER_LOOPBACK)
+t("leave with RESYNC and the wrong a", config(CHANGE_MODE, 7, LEAVE | RESYNC), [SUCCESS, 7])
+check("left the mode", var("mode_flags"), 0)
+t("RESYNC leave outside the mode", config(CHANGE_MODE | A_BIT, 8, LEAVE | RESYNC), [SUCCESS, 8])
+t("enter with RESYNC from SIMPLE_MODE, a = 1",
+  config(CHANGE_MODE | A_BIT, 9, ENTER_LOOPBACK | RESYNC), [SUCCESS, 9])
+check("expected a = 1", var("expected_a"), A_BIT)
+t("enter without RESYNC (a = 1 matches) sets expected a = 0",
+  config(CHANGE_MODE | A_BIT, 10, ENTER_LOOPBACK), [SUCCESS, 10])
+check("expected a = 0", var("expected_a"), 0)
+
+# -----------------------------------------------------------------------------
+group("Data transfers in loopback")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("OverlappedSkip, no strobes: reads the idle byte FFh",
+  data(opcode(OVERLAPPED_SKIP), 2, 0, []), reply(SUCCESS, 2, 0, [0xFF]))
+t("FinalRead, one strobe", data(opcode(FINAL_READ), 3, 1, [0x5A]), reply(SUCCESS, 3, 1, [0x5A]))
+check("last sent byte", var("last_sent_byte"), 0x5A)
+t("ArrayRead, three strobes: mid, mid, last",
+  data(opcode(ARRAY_READ), 4, 3, [1, 2, 3]), reply(SUCCESS, 4, 3, [1, 2, 3]))
+t("OverlappedSkip, three strobes: over, mid, mid",
+  data(opcode(OVERLAPPED_SKIP), 5, 3, [4, 5, 6]), reply(SUCCESS, 5, 3, [3, 4, 5]))
+t("OverlappedWait, no strobes and no OutBytes: over only",
+  data(opcode(OVERLAPPED_WAIT), 6, 0, []), reply(SUCCESS, 6, 0, [6]))
+t("FinalSkip and FinalWait return nothing",
+  data(opcode(FINAL_SKIP), 7, 2, [7, 8]) + data(opcode(FINAL_WAIT), 8, 1, [9]),
+  reply(SUCCESS, 7, 2) + reply(SUCCESS, 8, 1))
+t("FinalRead with no strobes returns nothing", data(opcode(FINAL_READ), 9, 0, [0x11]), reply(SUCCESS, 9, 0))
+check("an OutByte without a strobe is not sent", var("last_sent_byte"), 9)
+t("more strobes than OutBytes: the last one is sent again",
+  data(opcode(ARRAY_READ), 10, 4, [0x21, 0x22]), reply(SUCCESS, 10, 4, [0x21, 0x22, 0x22, 0x22]))
+t("fewer strobes: the next OutByte only pre-conditions the bus, the rest are ignored",
+  data(opcode(FINAL_READ), 11, 1, [0x31, 0x32, 0x33]) + data(opcode(OVERLAPPED_SKIP), 12, 0, []),
+  reply(SUCCESS, 11, 1, [0x31]) + reply(SUCCESS, 12, 0, [0x31]))
+t("Receive Nibble options",
+  data(opcode(FINAL_READ, NIBBLE_LOW), 13, 1, [0x5A]) + data(opcode(FINAL_READ, NIBBLE_HIGH), 14, 1, [0x5A])
+  + data(opcode(FINAL_READ, NIBBLES_NONE), 15, 1, [0x5A]),
+  reply(SUCCESS, 13, 1, [0xFA]) + reply(SUCCESS, 14, 1, [0x5F]) + reply(SUCCESS, 15, 1, [0xFF]))
+t("Command Mode options make no difference in loopback",
+  data(opcode(FINAL_READ, command=ONE_COMMAND), 16, 2, [1, 0x41])
+  + data(opcode(FINAL_READ, command=ALL_COMMAND), 17, 1, [0x42]),
+  reply(SUCCESS, 16, 2, [0x41]) + reply(SUCCESS, 17, 1, [0x42]))
+t("mixed with configuration and stock operations",
+  config(BUSY, 18, 100) + [0x11] + data(opcode(FINAL_READ), 19, 1, [0x77]) + config(HOWFN, 20, 0),
+  [SUCCESS, 18, STOCK_READ_VALUE] + reply(SUCCESS, 19, 1, [0x77]) + [SUCCESS, 20])
+check("expected a unchanged by successes", var("expected_a"), 0)
+t("re-entering the mode resets the last sent byte",
+  config(CHANGE_MODE, 21, ENTER_LOOPBACK) + data(opcode(OVERLAPPED_SKIP), 22, 0, []),
+  [SUCCESS, 21] + reply(SUCCESS, 22, 0, [0xFF]))
+
+# -----------------------------------------------------------------------------
+group("Assertion tests in loopback")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("FinalTest passes: bit 0 is 1, nothing returned", data(opcode(FINAL_TEST), 2, 2, [0x00, 0x01]), reply(SUCCESS, 2, 2))
+t("FinalTest fails: errant byte returned, rest discarded",
+  data(opcode(FINAL_TEST), 3, 2, [0x01, 0xF6]) + config(HOWFN, 4, 0), reply(ASSERT_FAILED, 3, 2, [0xF6]))
+check("expected a toggled", var("expected_a"), A_BIT)
+t("FinalTest without strobes tests nothing", data(opcode(FINAL_TEST, a=1), 5, 0, [0x00]), reply(SUCCESS, 5, 0))
+t("nibbles not read are 1s and never fail",
+  data(opcode(FINAL_TEST, NIBBLE_HIGH, a=1), 6, 1, [0x00]), reply(SUCCESS, 6, 1))
+t("AssertionCheckIgnoreBits 0000h: all bits tested",
+  config(IGNORE | A_BIT, 7, 0) + data(opcode(FINAL_TEST, a=1), 8, 1, [0xFF])
+  + data(opcode(FINAL_TEST, a=1), 9, 1, [0x7F]),
+  [SUCCESS, 7] + reply(SUCCESS, 8, 1) + reply(ASSERT_FAILED, 9, 1, [0x7F]))
+t("AssertionCheckIgnoreBits FFFFh: nothing tested",
+  config(IGNORE, 10, 0xFFFF) + data(opcode(FINAL_TEST), 11, 1, [0x00]), [SUCCESS, 10] + reply(SUCCESS, 11, 1))
+t("ArrayTest with the default period 1 tests every strobe",
+  config(IGNORE, 12, 0xFFFE) + data(opcode(ARRAY_TEST), 13, 3, [1, 1, 0]),
+  [SUCCESS, 12] + reply(ASSERT_FAILED, 13, 3, [0]))
+check("counter reset by the test", var("check_counter", 2), 0)
+t("ArrayTest, period 2: tests after strobes 2, 4, ...",
+  config(PERIOD | A_BIT, 14, 2) + data(opcode(ARRAY_TEST, a=1), 15, 3, [0, 1, 0]),
+  [SUCCESS, 14] + reply(SUCCESS, 15, 3))
+check("counter after 3 strobes", var("check_counter", 2), 1)
+t("non-ArrayTest operations leave the counter alone",
+  data(opcode(FINAL_READ, a=1), 16, 5, [1]), reply(SUCCESS, 16, 5, [1]))
+check("counter unchanged", var("check_counter", 2), 1)
+t("ArrayTest continues the count across operations",
+  data(opcode(ARRAY_TEST, a=1), 17, 2, [0, 1]), reply(ASSERT_FAILED, 17, 1, [0]))
+check("counter reset by the test", var("check_counter", 2), 0)
+t("counter = period: the over byte is tested first",
+  config(COUNTER, 18, 2) + data(opcode(ARRAY_TEST), 19, 1, [1]), [SUCCESS, 18] + reply(ASSERT_FAILED, 19, 0, [0]))
+t("counter = period, over byte passes",
+  config(COUNTER | A_BIT, 20, 2) + data(opcode(FINAL_SKIP, a=1), 21, 1, [1])
+  + data(opcode(ARRAY_TEST, a=1), 22, 1, [1]),
+  [SUCCESS, 20] + reply(SUCCESS, 21, 1) + reply(SUCCESS, 22, 1))
+check("counter: tested at over, then one strobe", var("check_counter", 2), 1)
+
+# -----------------------------------------------------------------------------
+group("Data transfer packing checks")
+t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+t("PacketLength 0 -> BAD_PACKING", [opcode(FINAL_READ), 2, 0] + config(HOWFN, 3, 0), reply(BAD_PACKING, 2, 0))
+t("strobes without OutBytes -> BAD_PACKING", [opcode(FINAL_READ, a=1), 4, 1, 2], reply(BAD_PACKING, 4, 0))
+t("OutBytes past the end of the packet -> BAD_PACKING",
+  [opcode(FINAL_READ), 5, 5, 1, 0x10, 0x11], reply(BAD_PACKING, 5, 0))
+check("nothing sent", var("last_sent_byte"), 0xFF)
+t("OutBytes up to the end of the packet are fine",
+  [opcode(FINAL_READ, a=1), 6, 3, 1, 0x10, 0x11], reply(SUCCESS, 6, 1, [0x10]))
+t("packet ends before PacketLength -> BAD_PACKING", [opcode(FINAL_READ, a=1), 7], reply(BAD_PACKING, 7, 0))
+t("packet ends before StrobeCount -> BAD_PACKING", [opcode(FINAL_READ), 8, 1], reply(BAD_PACKING, 8, 0))
+t("ArrayRead, 254 strobes: 254 InBytes",
+  data(opcode(ARRAY_READ, a=1), 9, 254, [0x99]), reply(SUCCESS, 9, 254, [0x99] * 254))
+t("ArrayRead, 255 strobes -> BAD_PACKING", data(opcode(ARRAY_READ, a=1), 10, 255, [0x99]), reply(BAD_PACKING, 10, 0))
+t("OverlappedSkip, 255 strobes -> BAD_PACKING", data(opcode(OVERLAPPED_SKIP), 11, 255, [1]), reply(BAD_PACKING, 11, 0))
+t("FinalRead, 255 strobes is fine", data(opcode(FINAL_READ, a=1), 12, 255, [0x12]), reply(SUCCESS, 12, 255, [0x12]))
+t("second reply exactly fills 512 bytes",
+  data(opcode(ARRAY_READ, a=1), 13, 254, [1]) + data(opcode(ARRAY_READ, a=1), 14, 250, [2]),
+  reply(SUCCESS, 13, 254, [1] * 254) + reply(SUCCESS, 14, 250, [2] * 250))
+t("second reply one byte too long -> BAD_PACKING",
+  data(opcode(ARRAY_READ, a=1), 15, 254, [1]) + data(opcode(ARRAY_READ, a=1), 16, 251, [2]),
+  reply(SUCCESS, 15, 254, [1] * 254) + reply(BAD_PACKING, 16, 0))
+pkt, exp = [], []
+for i in range(65):
+    pkt += config(HOWFN, i, 0)
+    exp += [SUCCESS, i]
+t("data transfer after 260 bytes of the packet",
+  pkt + data(opcode(ARRAY_READ), 70, 3, [7, 8, 9]), exp + reply(SUCCESS, 70, 3, [7, 8, 9]))
+t("OutBytes past the end of a packet longer than 256 bytes -> BAD_PACKING",
+  pkt + [opcode(FINAL_READ), 71, 4, 1, 1, 2], exp + reply(BAD_PACKING, 71, 0))
+cpu.high_speed = False
+t("full speed: reply of 64 bytes fits",
+  data(opcode(ARRAY_READ, a=1), 72, 60, [3]), reply(SUCCESS, 72, 60, [3] * 60))
+t("full speed: 65 bytes -> BAD_PACKING",
+  data(opcode(ARRAY_READ, a=1), 73, 61, [3]), reply(BAD_PACKING, 73, 0))
+cpu.high_speed = True
+got = process_packet(cpu, bytes(data(opcode(FINAL_SKIP), 74, 0, [0])), reply_base=0x0B00)
+report(got == reply(BAD_PACKING, 74, 0), "HID path: data transfers always -> BAD_PACKING", hexlist(got))
+check("expected a", var("expected_a"), A_BIT)
+
+print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
+sys.exit(0 if failures == 0 else 1)

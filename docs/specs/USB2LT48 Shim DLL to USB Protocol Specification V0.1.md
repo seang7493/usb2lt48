@@ -251,7 +251,7 @@ For a **Receive Schedule** of **ArrayTest**, the assertion test need not occur o
 
 The number of generated strobes before the first assertion test can also be specified with the **AssertionCheckCounter** operation. By default the assertion test data strobe counter is initialized to zero whenever an **AssertionCheckPeriod** is specified. If both are to be specified, **AssertionCheckPeriod** must be specified before **AssertionCheckCounter**. The counter increments after each data strobe and when it reaches **AssertionCheckPeriod**, the assertion check is performed and the counter is reset to zero. specifying an **AssertionCheckCounter** equal to **AssertionCheckPeriod** means that the value readable before the first strobe is generated has a pending assertion test. This may be useful for recovering from a timeout of a previous assertion testing operation. Specifying an **AssertionCheckCounter** greater than **AssertionCheckPeriod** is illegal and will cause the FX2 to abort with a **ReturnCode** of **BAD_PARAMETER**.
 
-Like every configuration value (section 4.4), the assertion counter persists across operations and USB packets, so a long vector split into many operations is checked at the same period as one long operation. Unlike the other values, it also changes by itself: it counts every data strobe produced. After an abort it holds the count reached at the point the transfer stopped; the shim DLL may set it explicitly with **AssertionCheckCounter** before resuming.
+Like every configuration value (section 4.4), the assertion counter persists across operations and USB packets, so a long vector split into many operations is checked at the same period as one long operation. Unlike the other values, it also changes by itself: it counts every data strobe produced by an **ArrayTest** operation. Operations with other Receive Schedules leave it unchanged. After an abort it holds the count reached at the point the transfer stopped; the shim DLL may set it explicitly with **AssertionCheckCounter** before resuming.
 
 ### 4.3. Abort Recovery
 
@@ -267,7 +267,19 @@ The high level transfer types from [1] may be represented as several operations 
 ### 4.4. Configuration
 
 Configuration settings are changed with configuration opcodes and associated packets. Configuration values live in the FX2's environment: once set, a value persists across operations, USB packets and aborts until it is changed by another configuration operation, or reset to its default by entering USB2LT48_MODE (section 4.4.1, step 6). **ChangeOperatingMode** and **HighOrderWordForNext** are accepted at any time. All other configuration opcodes are only accepted in USB2LT48_MODE; outside it they are rejected with **BAD_MODE** (section 4.4.1). Configuration options are write only. Each opcode is followed by a **SequenceNumber** and a two-byte parameter, and each produces a reply carrying the **ReturnCode** and the same **SequenceNumber** (section 4.7.1). If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
-**HighOrderWordForNext** setting must immediately preceed the word it extends. It resets to zero after any other operation. It will produce a **SUCCESS** **ReturnCode**.
+**HighOrderWordForNext** setting must immediately preceed the word it extends. It resets to zero after any other operation. It will produce a **SUCCESS** **ReturnCode**. Only **BusyDurationTimeout** and **ChangeOperatingMode** take a high-order word. The other configuration values are intrinsically word values: preceded by a non-zero **HighOrderWordForNext**, they are rejected with **BAD_PARAMETER** and nothing is changed.
+
+Default values, set on entering USB2LT48_MODE:
+
+```plaintext
+| Option                   | Default
+|:-------------------------|:--------
+| BusyDurationTimeout      | 20000 (the application's own default timeout, in the same units, see [1])
+| AssertionCheckIgnoreBits | 0xFFFE (only the least significant bit is a pass/fail bit)
+| AssertionCheckPeriod     | 1
+| AssertionCheckCounter    | 0
+| HighOrderWordForNext     | 0
+```
 
 #### 4.4.1. Preparing for LabTool-48 requests
 
@@ -325,7 +337,7 @@ Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and the FX2's protocol handling without the Driver Board or the LT48 (see `docs/notes/test-plan.md`, section 7.1). Data transfer operations are executed as usual, except:
 
 - No port pin is driven or read. Command Mode selection and strobes have no effect outside the FX2.
-- Each byte "sent" is kept as the **last sent byte**. Every read opportunity of the Receive Schedule (over, mid, last) returns the last sent byte, with the Receive Nibble options applied as usual (unselected nibbles filled with '1' bits). After entering the mode, the last sent byte is 0xFF, the idle level of the data lines.
+- Each byte sent with a strobe is kept as the **last sent byte**. An excess OutByte that only pre-conditions the data bus (section 4.7.2) is not strobed and does not change it. Every read opportunity of the Receive Schedule (over, mid, last) returns the last sent byte, with the Receive Nibble options applied as usual (unselected nibbles filled with '1' bits). After entering the mode, the last sent byte is 0xFF, the idle level of the data lines.
 - Busy is always ready, so BUSY_TIMEOUT cannot occur.
 - Assertion tests are applied to the returned byte as usual.
 
@@ -513,6 +525,19 @@ No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT4
 
 if StobeCount is greater than the length of OutBytes, the last of OutBytes will be re-transmitted
 if StobeCount is less than the length of OutBytes, the first excess of OutBytes will be used to pre-condition the data bus, any other excess OutBytes will be silently discarded.
+An operation with a non-zero StrobeCount needs at least one OutByte. With StrobeCount 0, OutBytes may be empty (PacketLength 1). A PacketLength of 0, a non-zero StrobeCount without OutBytes, or OutBytes running past the end of the USB packet are rejected with **BAD_PACKING**.
+
+The largest number of **InBytes** an operation can return, used for the reply size checks above, depends only on its **Receive Schedule** and **StrobeCount** (S). Every failed assertion test ends the operation, so a test schedule returns at most one byte.
+
+```plaintext
+| Receive Schedule              | Largest number of InBytes
+|:------------------------------|:--------------------------
+| FinalSkip, FinalWait          | 0
+| FinalTest, FinalRead          | 1 if S > 0, else 0
+| OverlappedSkip, OverlappedWait| S, but at least 1
+| ArrayTest                     | 1
+| ArrayRead                     | S
+```
 
 ```plaintext
 | Offset | FieldName      | (FX2 to PC) Description

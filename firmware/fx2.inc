@@ -8,6 +8,8 @@
 
 ; ---- Special function registers (internal data space) ---------------------
 MPAGE           DATA    092h    ; high byte of the address for "movx @Ri"
+AUTOPTRH2       DATA    09Dh    ; autopointer 2 address, high byte
+AUTOPTRL2       DATA    09Eh    ; autopointer 2 address, low byte
 
 ; ---- Registers in external data space (XDATA) -----------------------------
 ; All of these lie in page 0E6h, so with MPAGE = 0E6h they can be reached
@@ -16,3 +18,8 @@ FX2_REG_PAGE    EQU     0E6h
 
 XAUTODAT1       XDATA   0E67Bh  ; read/write through autopointer 1, then increment
 XAUTODAT2       XDATA   0E67Ch  ; read/write through autopointer 2, then increment
+
+; Reached with "movx @DPTR"
+USBCS           XDATA   0E680h  ; USB control and status
+BIT_HSM         EQU     7       ; USBCS: 1 = high speed
+EP6FIFOBUF      XDATA   0F800h  ; endpoint 6 buffer: the bulk reply packet

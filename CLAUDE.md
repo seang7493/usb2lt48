@@ -81,7 +81,7 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
 
 ```
 tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW)
-python firmware\test\test_v01.py              8051 emulator tests on the PC
+python firmware\test\test_extension.py        8051 emulator tests on the PC
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
 build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
@@ -109,20 +109,24 @@ can hang until the adapter is unplugged.
 - Adapter characterised: discovery, timing, OVERLAPPED, decoupled
   OUT-only writes + pool of IN-only 512-byte reads matched by sequence
   number (`docs/notes/usb2lpt-findings.md`).
-- **Firmware extension v0.1 loaded and self-tested on the real adapter**:
-  answers all opcodes, never enters USB2LT48_MODE yet.
+- **Firmware extension v0.3 loaded and self-tested on the real adapter**:
+  USB2LT48_MODE in LOOPBACK only (no pins), config values with defaults,
+  a-bit rule incl. RECOVERY_RESYNC, and data transfers end to end in
+  loopback (schedules, nibbles, assertion tests, BAD_PACKING, a full
+  512-byte reply). Decided for this: AssertionCheckCounter counts only
+  ArrayTest strobes; PacketLength 1 (no OutBytes) is allowed only with
+  StrobeCount 0; in loopback only strobed bytes become the last sent byte
+  (all in the shim spec, with the largest-InBytes table in 4.7.2).
+  Decided: BusyDurationTimeout default 20000 (the app's own default, same
+  units); a non-zero HighOrderWordForNext is BAD_PARAMETER for every word
+  value (all options except BusyDurationTimeout and ChangeOperatingMode).
+  Both are in the shim spec, section 4.4.
 
 ## Next steps
 
-1. Extension: ChangeOperatingMode with USB2LT48_MODE + LOOPBACK (config
-   defaults, expected a bit, leaving the mode); no pins touched in loopback.
-2. One data-transfer operation end to end: opcode decoding, StrobeCount and
-   OutBytes, Receive Schedules with loopback reads, reply header written
-   last (backpatch PacketLength/StrobeCount), BAD_PACKING checks.
-   Extend `firmware/test/` and the loader self-test with each step.
-3. USB stress test tool (test plan section 7.1): pseudo-random packets,
+1. USB stress test tool (test plan section 7.1): pseudo-random packets,
    several in flight, replies checked by sequence number, long runs.
-4. Then: the real byte loop on the pins with the driver board (power-up,
+2. Then: the real byte loop on the pins with the driver board (power-up,
    monitoring), the shim core, layer-1 tests.
-5. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
+3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

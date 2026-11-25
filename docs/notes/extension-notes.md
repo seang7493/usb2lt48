@@ -46,6 +46,16 @@ and round-2 reviews and from `usb2lpt-findings.md`.
   buffering InBytes elsewhere.
 - Check the reply-size limits before running an operation (per operation:
   254 InBytes; per USB packet: one IN packet). See review 2, item 2.3.
+- The space left in the reply packet is the max packet size (512 at high
+  speed, 64 at full speed; USBCS.HSM) less autopointer 2's distance from
+  EP6FIFOBUF. The stock HID SetReport path also calls the hook, but its
+  reply goes into `AnswerBuf`, 8 bytes inside the stock image: v0.3 gives
+  data transfers no room there (BAD_PACKING). Several configuration
+  replies in one HID report can still overrun those 8 bytes; the shim
+  never uses HID.
+- The bytes left in the packet come from the stock count ep2lh:ep2ll
+  ("double djnz" form, still including the opcode): count =
+  (ep2lh - 1) * 256 + ep2ll, with ep2ll = 0 meaning 256.
 
 ## Pins
 
