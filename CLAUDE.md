@@ -84,6 +84,8 @@ tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.ls
 python firmware\test\test_extension.py        8051 emulator tests on the PC
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
 build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
+build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --inject-faults; Ctrl+C stops)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped
 ```
@@ -121,12 +123,15 @@ can hang until the adapter is unplugged.
   units); a non-zero HighOrderWordForNext is BAD_PARAMETER for every word
   value (all options except BusyDurationTimeout and ChangeOperatingMode).
   Both are in the shim spec, section 4.4.
+- **USB stress test** (`tools/usb2lt48_stress`, test plan 7.1) written and
+  clean on the adapter (60 s mixed, full-packet runs at depth 1..8,
+  injected faults recovered). Loopback is FX2-bound at ~7.7 us per strobe
+  (`docs/notes/usb2lpt-findings.md`). An overnight run is still
+  to do (owner).
 
 ## Next steps
 
-1. USB stress test tool (test plan section 7.1): pseudo-random packets,
-   several in flight, replies checked by sequence number, long runs.
-2. Then: the real byte loop on the pins with the driver board (power-up,
+1. The real byte loop on the pins with the driver board (power-up,
    monitoring), the shim core, layer-1 tests.
-3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
+2. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

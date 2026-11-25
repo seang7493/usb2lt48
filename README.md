@@ -42,7 +42,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written; second review mostly closed (`docs/notes/spec-review-2.md`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`); power-up settling still to be measured |
-| Firmware extension | v0.3 loaded and self-tested: USB2LT48_MODE in loopback with data transfers end to end. Next: USB stress test, then the pins |
+| Firmware extension | v0.3 loaded and self-tested: USB2LT48_MODE in loopback with data transfers end to end; USB stress test clean. Next: the pins |
 | Shim DLL | Architecture agreed (protocol spec section 5); not started |
 | Test plan | `docs/notes/test-plan.md` |
 
@@ -56,6 +56,9 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | `firmware/` | FX2 extension module (8051 assembly, ASEM-51) |
 | `shim/` | Shim DLL and loader for `LT48WDR.exe` |
 | `tools/usb2lpt_probe/` | Probe: adapter discovery, firmware fingerprint, registers, timing, overlapped I/O tests |
+| `tools/usb2lt48_load/` | Loads the firmware extension into the adapter's RAM and self-tests it |
+| `tools/usb2lt48_stress/` | USB transport stress test in loopback (test plan section 7.1) |
+| `tools/common/` | Adapter discovery and access shared by the tools |
 | `tools/msvc.cmd` | Runs a command with the Visual Studio C/C++ build environment set up |
 | `third_party/` | Local copies of third-party sources and tools, **not committed** (see below) |
 

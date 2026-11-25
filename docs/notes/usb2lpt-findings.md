@@ -153,3 +153,21 @@ Derived:
 - Design adopted: OUT-only requests, posted read pool, match by sequence
   number. Read buffer = exactly one max packet. Full-speed caveat: avoid
   replies of exactly 64 bytes (or send a ZLP) if the buffer stays 512.
+
+## Stress test in loopback (2026-11-25, `usb2lt48_stress`, extension v0.3)
+
+- Mixed packets (random operations plus edge sizes 4, 5, 63, 64, 65,
+  255..258, 511, 512 bytes each way), depth 4, 60 s: 28527 packets,
+  6.5 MB out and 4.9 MB in, every reply byte correct; no lost, repeated or
+  reordered packets, no timeouts.
+- Full packets (512 bytes out, 512 back, 504 strobes): 256 packets/s,
+  131 KB/s each way, the same at depth 1, 2, 4 and 8. The limit is the
+  FX2: ~3.9 ms per packet, ~7.7 us per strobe in the v0.3 loopback loop
+  (not optimised; the pin loop will be written separately with cycle
+  counts). Mixed packets: ~110 KB/s out.
+- Fault injection (every 100th packet with PacketLength 0): each one
+  answered BAD_PACKING; the packets in flight behind it (a = 0, expected a
+  now 1) were discarded without replies, as the a-bit rule says; recovery
+  (AbortPipe(IN), drain, RECOVERY_RESYNC) worked every time, ~0.2 s each.
+- Reply latency at depth 4 (submit to completion, so including the queue):
+  mostly 2-50 ms with mixed packets, max ~41 ms.
