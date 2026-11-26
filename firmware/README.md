@@ -17,7 +17,12 @@ The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V0.1.md`; notes on writing this code are in
 `docs/notes/extension-notes.md`.
 
-## Current state: version 0.6
+## Current state: version 0.7
+
+Version 0.7: on the pins, one tight loop per Receive Schedule "mid" action
+from Busy low to the next strobe; about twice as fast per strobe
+(`docs/notes/extension-notes.md`, "the critical path";
+`test/measure_turnaround.py` measures it in the emulator).
 
 Version 0.6: with StrobeCount 0, FinalTest and FinalRead wait for Busy and
 then test or read the "over" byte (shim spec 4.5); before, they only waited.

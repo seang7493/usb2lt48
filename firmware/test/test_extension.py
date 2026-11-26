@@ -704,8 +704,9 @@ start = cpu.cycles
 t("ArrayRead of 254 strobes", data(opcode(ARRAY_READ, a=1), 27, 254, list(range(254))),
   reply(SUCCESS, 27, 254, [(i + 1) & 0xFF for i in range(254)]))
 per_strobe = (cpu.cycles - start) / 12 / 254
-# Not optimised yet (one routine per read opportunity); v0.5 takes ~20 us.
-report(per_strobe < 25, "time per strobe with the LT48 busy 3 us", "%.2f us" % per_strobe)
+# v0.5 (one routine per read opportunity) took ~20 us; v0.7's tight loops
+# ~9.4 us, of which 3.9 us are the LT48 (T_rise_0, T_send, busy 3 us).
+report(per_strobe < 10, "time per strobe with the LT48 busy 3 us", "%.2f us" % per_strobe)
 t("leave", config(CHANGE_MODE | A_BIT, 28, LEAVE), [SUCCESS, 28])
 check_stock_pins("after leaving")
 

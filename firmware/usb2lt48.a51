@@ -44,7 +44,8 @@
 ;             Nibble options, assertion tests, BusyDurationTimeout
 ;             (BUSY_TIMEOUT), and on the pins the Command Mode "cc".
 ;             With StrobeCount 0, FinalTest and FinalRead test or read the
-;             "over" byte (version 0.6).
+;             "over" byte (version 0.6). On the pins, tight loops per mid
+;             action from Busy low to the next strobe (version 0.7).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -74,7 +75,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0006h   ; version 0.6 (high byte major, low byte minor)
+EXT_VERSION     EQU     0007h   ; version 0.7 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -184,18 +185,23 @@ IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
 ; Board plugged straight into the LT48 (hardware description, section 5.2,
 ; and the LT48 timings T_... of the parallel interface spec, section 5.1).
 ; FIXME measure on a scope and with cables (test plan, section 7.2).
-STROBE_LOW_LOOPS    EQU 4       ; nStrobe low: 14 cycles, 1.17 us (T_strobe
-                                ; 500 ns, and data setup through the slow
-                                ; rising edges)
-BUSY_SAMPLE_LOOPS   EQU 5       ; nStrobe released to the first Busy sample:
-                                ; 19 cycles, 1.58 us (T_rise_0 + T_send =
-                                ; 1.03 us at the LT48, plus the way back)
-BACK_DATA_LOOPS     EQU 4       ; Busy low to the first BackData sample:
-                                ; 14 cycles, 1.17 us (T_back 500 ns; also
-                                ; covers BackMux rising again after the
-                                ; previous read: T_rise_0 + T_mux)
-BACK_MUX_LOOPS      EQU 3       ; BackMux low to the second sample: 19
-                                ; cycles, 1.6 us (T_fall_0 400 ns + T_mux)
+; About twice the LT48's minimum each, until measured.
+STROBE_LOW_LOOPS    EQU 2       ; nStrobe low: 10 cycles, 0.83 us (T_strobe
+                                ; 500 ns; the slow rising edge only
+                                ; lengthens the pulse at the LT48)
+; nStrobe released to the first Busy sample: at least 13 cycles, 1.08 us
+; (T_rise_0 + T_send = 1.03 us). Not a delay loop: the work done after each
+; release (strobes_on_pins) takes longer; the emulator checks it.
+FAST_POLL_ROUNDS    EQU 8       ; Busy polled in a tight loop for 8 rounds of
+                                ; 3 samples (15 cycles, 1.25 us each), then
+                                ; the timed wait with its Driver Board checks
+BACK_DATA_LOOPS     EQU 3       ; Busy seen low to the first BackData
+                                ; sample: at least 13 cycles, 1.08 us
+                                ; (T_back 500 ns). BackMux rose again at the
+                                ; end of the previous read, a whole strobe
+                                ; cycle before (T_rise_0 + T_mux)
+BACK_MUX_LOOPS      EQU 2       ; BackMux low to the second sample: 13
+                                ; cycles, 1.08 us (T_fall_0 400 ns + T_mux)
 ; Driver Board detection, power-up and monitoring (hardware description,
 ; section 5)
 DETECT_TOGGLES      EQU 4       ; nStrobe low/high pairs that PD0 must follow
@@ -1138,25 +1144,19 @@ execute_operation:
         jc      data_transfer_done      ; A = ReturnCode
         mov     A, R5
         jz      operation_strobes_done
-
-operation_strobe:
-        ; Next OutByte; after the last one, send the last one again.
-        mov     A, R4
-        jz      send_strobe
-        acall   read_argument           ; cannot fail: checked before
-        mov     R3, A
-        dec     R4
-send_strobe:
         mov     A, mode_flags
-        jnb     ACC.BIT_LOOPBACK, strobe_on_pins
+        jb      ACC.BIT_LOOPBACK, operation_strobe
+        ajmp    strobes_on_pins         ; the pins: the tight loops below
+
+        ; Loopback: one strobe at a time, every read opportunity through
+        ; read_opportunity.
+operation_strobe:
+        acall   next_out_byte
         mov     last_sent_byte, R3      ; the simulated LT48 takes the byte
         mov     busy_pending, #1        ; and is busy with it
-        sjmp    strobe_sent
-strobe_on_pins:
-        acall   strobe_pins
-strobe_sent:
         acall   count_array_test_strobe
         djnz    R5, operation_mid
+last_strobe_sent:
         ; "last": after the final strobe
         mov     A, last_action
         acall   read_opportunity
@@ -1188,32 +1188,6 @@ operation_completed:
         sjmp    data_transfer_done
 
 ; -----------------------------------------------------------------------------
-; strobe_pins - send one byte to the LT48 with a strobe (parallel interface
-; spec, section 5.1). Busy is low: the previous read opportunity waited for
-; it. Data and nCommand are set while nStrobe is high and held until after
-; the next Busy wait (T_hold); the Driver Board latches nCommand while Busy
-; is high (T_chold).
-; In:  R3 = byte, R6 = nCommand level (0 = command byte)
-; Out: R6 = nCommand level for the next strobe
-; Uses: A, C, R1, R6
-; Time: 39 cycles (3.25 us) including the call and the return; nStrobe low
-; for 1.17 us, Busy first sampled 1.58 us after nStrobe's release.
-; -----------------------------------------------------------------------------
-strobe_pins:
-        mov     IOB, R3                 ; data
-        mov     A, R6
-        rrc     A
-        mov     PIN_NCOMMAND, C         ; nCommand
-        clr     PIN_NSTROBE
-        mov     R1, #STROBE_LOW_LOOPS
-        djnz    R1, $
-        setb    PIN_NSTROBE             ; the LT48 takes the byte
-        mov     R6, command_rest
-        mov     R1, #BUSY_SAMPLE_LOOPS  ; let Busy come up before sampling it
-        djnz    R1, $
-        ret
-
-; -----------------------------------------------------------------------------
 ; data_transfer_done - backpatch the reply header and finish.
 ; In:  A = ReturnCode, DPTR = reply header, R2 = InBytes written,
 ;      R5 = strobes not produced, strobe_count
@@ -1235,6 +1209,249 @@ data_transfer_done:
         movx    @DPTR, A                ; StrobeCount actually produced
         mov     A, R1
         ajmp    finish_operation
+
+; -----------------------------------------------------------------------------
+; next_out_byte - the byte for the next strobe: the next OutByte, or the
+; last one again once they are used up.
+; In:  R3 = the previous byte, R4 = OutBytes not read yet
+; Out: R3 = byte, R4 updated
+; Uses: A, R0
+; Time: 14 cycles with an OutByte left, 11 without, including the call.
+; -----------------------------------------------------------------------------
+next_out_byte:
+        mov     A, R4
+        jz      next_out_same
+        acall   read_argument           ; cannot fail: checked before
+        mov     R3, A
+        dec     R4
+next_out_same:
+        ret
+
+; -----------------------------------------------------------------------------
+; strobes_on_pins - send the operation's bytes to the LT48 (parallel
+; interface spec, section 5.1), with the "mid" read opportunities in one
+; tight loop per mid action: wait, read, ArrayTest. This is the critical
+; path of every transfer: Busy going low to the next nStrobe rising edge.
+;
+; One strobe, in this order:
+;  1. Release nStrobe: the LT48 takes the byte at the rising edge.
+;  2. After the release, before Busy may be sampled (T_rise_0 + T_send,
+;     13 cycles): store the byte read before the release, count the strobe,
+;     fetch the next byte, put it and nCommand on the pins. The data lines
+;     change after T_hold; nCommand changes while Busy is high, so the
+;     Driver Board's latch holds the old level for the LT48 (T_chold).
+;  3. Poll Busy in a tight loop, a sample every 4 or 7 cycles. If it stays
+;     high for FAST_POLL_ROUNDS rounds, wait_on_pins takes over: timer,
+;     BusyDurationTimeout and the Driver Board checks. The timeout so
+;     starts up to ~10 us late.
+;  4. Busy low: pull nStrobe low at once; data and nCommand are already
+;     stable. For a read, read the nibbles while nStrobe is low. A test is
+;     decided before nStrobe goes low: a failed test ends the operation
+;     without another strobe.
+; In:  R5 = StrobeCount (> 0), R4 = OutBytes not read yet, R3 = the idle
+;      byte, R6 = nCommand level for the first strobe, command_rest,
+;      mid_action, receive_fill, ignore_bits; Busy low (the "over"
+;      opportunity waited for it)
+; Out: all strobes sent: continues at last_strobe_sent, R5 = 0
+;      ended early: continues at data_transfer_done with A = ReturnCode,
+;      R5 = strobes not produced
+; Uses: A, B, C, R0..R6
+; Time from Busy low (as seen by the FX2) to nStrobe released: see the
+; emulator's measure_turnaround.py.
+; -----------------------------------------------------------------------------
+strobes_on_pins:
+        ; The first strobe: Busy is already low.
+        acall   next_out_byte
+        mov     IOB, R3                 ; data
+        mov     A, R6
+        rrc     A
+        mov     PIN_NCOMMAND, C         ; nCommand for the first byte
+        clr     PIN_NSTROBE
+        mov     R6, command_rest        ; nCommand for the later bytes
+        mov     R1, #STROBE_LOW_LOOPS
+        djnz    R1, $
+        mov     A, mid_action
+        cjne    A, #ACT_READ, pins_not_read
+        sjmp    read_first_release
+pins_not_read:
+        cjne    A, #ACT_TEST_IF_DUE, wait_release       ; else ACT_WAIT
+        ajmp    test_release
+
+pins_failed:                            ; A = ReturnCode
+        ajmp    data_transfer_done
+
+        ; ---- mid = wait: the Final schedules ----
+        ; Critical path: Busy seen low (jnb) -> clr -> 2 loops -> setb,
+        ; nStrobe low for 10 cycles.
+wait_busy_low:
+        clr     PIN_NSTROBE
+        mov     R1, #STROBE_LOW_LOOPS
+        djnz    R1, $
+wait_release:
+        setb    PIN_NSTROBE             ; the LT48 takes the byte
+        djnz    R5, wait_next
+        ajmp    last_strobe_sent
+wait_next:
+        acall   next_out_byte
+        mov     IOB, R3                 ; the next byte, after T_hold
+        mov     A, R6
+        rrc     A
+        mov     PIN_NCOMMAND, C
+        mov     R1, #FAST_POLL_ROUNDS
+wait_poll:
+        jnb     PIN_BUSY, wait_busy_low
+        jnb     PIN_BUSY, wait_busy_low
+        jnb     PIN_BUSY, wait_busy_low
+        djnz    R1, wait_poll
+        acall   wait_on_pins            ; still busy: the full wait
+        jnc     wait_busy_low
+        sjmp    pins_failed
+
+        ; ---- mid = read: the Overlapped schedules and ArrayRead ----
+        ; Critical path: Busy seen low -> nStrobe low, T_back, bits 3..0,
+        ; BackMux low, T_mux, bits 7..4 -> release. The nibbles are put
+        ; together and stored after the release.
+read_busy_low:
+        clr     PIN_NSTROBE             ; the strobe starts; read meanwhile
+        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
+        djnz    R1, $
+        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
+        clr     PIN_BACKMUX
+        rl      A
+        swap    A
+        anl     A, #0Fh
+        mov     B, A                    ; bits 3..0
+        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
+        djnz    R1, $
+        mov     A, IOD                  ; bits 7..4
+        setb    PIN_BACKMUX
+        setb    PIN_NSTROBE             ; the LT48 takes the next byte
+        rl      A
+        anl     A, #0F0h
+        orl     A, B
+        orl     A, receive_fill
+        acall   append_in_byte          ; the byte read before the strobe
+        sjmp    read_stored
+read_first_release:
+        setb    PIN_NSTROBE             ; the LT48 takes the byte
+read_stored:
+        djnz    R5, read_next
+        ajmp    last_strobe_sent
+read_next:
+        acall   next_out_byte
+        mov     IOB, R3                 ; the next byte, after T_hold
+        mov     A, R6
+        rrc     A
+        mov     PIN_NCOMMAND, C
+        mov     R1, #FAST_POLL_ROUNDS
+read_poll:
+        jnb     PIN_BUSY, read_busy_low
+        jnb     PIN_BUSY, read_busy_low
+        jnb     PIN_BUSY, read_busy_low
+        djnz    R1, read_poll
+        acall   wait_on_pins            ; still busy: the full wait
+        jnc     read_busy_low
+        sjmp    pins_failed
+
+        ; ---- mid = ArrayTest: test when the counter reaches the period ----
+        ; Not due: as for "wait". Due: Busy seen low -> T_back, read both
+        ; nibbles, test -> nStrobe low only if the test passed.
+test_due_busy_low:
+        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
+        djnz    R1, $
+        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
+        clr     PIN_BACKMUX
+        rl      A
+        swap    A
+        anl     A, #0Fh
+        mov     B, A                    ; bits 3..0
+        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
+        djnz    R1, $
+        mov     A, IOD                  ; bits 7..4
+        setb    PIN_BACKMUX
+        rl      A
+        anl     A, #0F0h
+        orl     A, B
+        orl     A, receive_fill
+        ; Pass if every pass/fail bit (a 0 in AssertionCheckIgnoreBits) is
+        ; 1. The errant byte is returned unmasked.
+        mov     B, A
+        orl     A, ignore_bits
+        cpl     A
+        jnz     test_failed
+test_busy_low:
+        clr     PIN_NSTROBE
+        mov     R1, #STROBE_LOW_LOOPS
+        djnz    R1, $
+test_release:
+        setb    PIN_NSTROBE             ; the LT48 takes the byte
+        acall   count_array_test_strobe
+        djnz    R5, test_next
+        ajmp    last_strobe_sent
+test_next:
+        acall   next_out_byte
+        mov     IOB, R3                 ; the next byte, after T_hold
+        mov     A, R6
+        rrc     A
+        mov     PIN_NCOMMAND, C
+        mov     R1, #FAST_POLL_ROUNDS
+        ; Due at this opportunity? Then the counter starts again.
+        mov     A, check_counter
+        cjne    A, check_period, test_not_due
+        mov     A, check_counter+1
+        cjne    A, check_period+1, test_not_due
+        mov     check_counter, #0
+        mov     check_counter+1, #0
+test_due_poll:
+        jnb     PIN_BUSY, test_due_busy_low
+        jnb     PIN_BUSY, test_due_busy_low
+        jnb     PIN_BUSY, test_due_busy_low
+        djnz    R1, test_due_poll
+        acall   wait_on_pins            ; still busy: the full wait
+        jnc     test_due_busy_low
+        sjmp    test_ended
+test_not_due:
+        jnb     PIN_BUSY, test_busy_low
+        jnb     PIN_BUSY, test_busy_low
+        jnb     PIN_BUSY, test_busy_low
+        djnz    R1, test_not_due
+        acall   wait_on_pins            ; still busy: the full wait
+        jnc     test_busy_low
+        sjmp    test_ended
+test_failed:
+        mov     A, B
+        acall   append_in_byte
+        mov     A, #RC_ASSERT_FAILED
+test_ended:                             ; A = ReturnCode
+        ajmp    data_transfer_done
+
+; -----------------------------------------------------------------------------
+; read_back_byte - the byte the LT48 returns, read on the pins right after
+; Busy went low: wait T_back, read bits 3..0 (BackMux at its idle high
+; level), then bits 7..4 with BackMux low; BackMux is left high. Nibbles not
+; asked for are filled with 1 bits (receive_fill).
+; Out: A = byte
+; Uses: A, B, R1
+; Time: 42 cycles (3.5 us) including the call and the return.
+; -----------------------------------------------------------------------------
+read_back_byte:
+        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
+        djnz    R1, $
+        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
+        clr     PIN_BACKMUX
+        rl      A
+        swap    A
+        anl     A, #0Fh
+        mov     B, A                    ; bits 3..0
+        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
+        djnz    R1, $
+        mov     A, IOD
+        setb    PIN_BACKMUX
+        rl      A
+        anl     A, #0F0h                ; bits 7..4
+        orl     A, B
+        orl     A, receive_fill
+        ret
 
 ; -----------------------------------------------------------------------------
 ; read_opportunity - act on one read opportunity (protocol spec, 4.5 "rrr").
@@ -1438,34 +1655,16 @@ count_timeout_steps:
 ; received_byte - the byte the LT48 returns, with the Receive Nibble options
 ; applied (nibbles not read are filled with 1 bits). Busy is low.
 ; On the pins both nibbles are read (reading has no side effects in the
-; LT48): the low one with BackMux at its idle high level, then the high one
-; with BackMux low. BackMux is left high.
+; LT48): read_back_byte.
 ; Out: A = byte
-; Uses: A, B, R0
-; Time on the pins: 48 cycles (4 us) including the call and the return.
+; Uses: A, B, R1
 ; -----------------------------------------------------------------------------
 received_byte:
         mov     A, mode_flags
         jb      ACC.BIT_LOOPBACK, received_in_loopback
-        mov     R0, #BACK_DATA_LOOPS    ; T_back after Busy low
-        djnz    R0, $
-        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
-        clr     PIN_BACKMUX
-        rl      A
-        swap    A
-        anl     A, #0Fh
-        mov     B, A                    ; the low nibble
-        mov     R0, #BACK_MUX_LOOPS     ; T_mux
-        djnz    R0, $
-        mov     A, IOD
-        setb    PIN_BACKMUX
-        rl      A
-        anl     A, #0F0h                ; the high nibble
-        orl     A, B
-        sjmp    received_fill
+        ajmp    read_back_byte
 received_in_loopback:
         mov     A, last_sent_byte
-received_fill:
         orl     A, receive_fill
         ret
 

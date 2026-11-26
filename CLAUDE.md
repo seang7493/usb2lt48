@@ -82,6 +82,7 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
 ```
 tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW)
 python firmware\test\test_extension.py        8051 emulator tests on the PC
+python firmware\test\measure_turnaround.py [HEX] [BUSY_US]   Busy low -> next strobe, per schedule
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
 build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
@@ -179,11 +180,19 @@ can hang until the adapter is unplugged.
   read the "over" byte (the over byte is also the last one); FinalSkip and
   FinalWait still only wait. Shim spec 4.5 and 4.7.2. The shim reads the
   over byte with FinalRead and needs v0.6.
+- **Extension v0.7: the critical path** (Busy low to the next strobe).
+  One tight loop per "mid" action on the pins (`strobes_on_pins`); all
+  per-strobe work moved after the release, into the T_rise_0 + T_send
+  window. Emulator at 4.5 us busy: 7.2 / 9.2 / 11.8 us per strobe for
+  wait / read / test-every-byte (v0.6: 14.6 / 20.7 / 22.5). Real LT48:
+  Echo Many 500 strobes 5.1 ms (was 9.5). `firmware/test/
+  measure_turnaround.py` measures it. The pin delays (strobe low, T_back,
+  T_mux) are ~2x the LT48 minimum until measured on a scope.
 
 ## Next steps
 
-1. More of the application through the shim (owner runs it): reading a
-   device, then programming one. Then the LT48 stress test (test plan 7.2, Echo Many Bytes), a faster
-   byte loop (one tight loop per Receive Schedule), the XP build.
+1. Measure the pin timing on a scope (owner) and shorten the delays; then
+   the margin test with cables (test plan 7.2). More of the application
+   through the shim (owner runs it): programming a device. The XP build.
 2. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

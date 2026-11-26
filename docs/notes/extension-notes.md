@@ -160,6 +160,46 @@ and round-2 reviews and from `usb2lpt-findings.md`.
   suspend the shim should send ChangeOperatingMode again (FIXME: decide
   whether the extension should catch this itself).
 
+### The byte loop on the pins (v0.7): the critical path
+
+The path that sets the transfer rate runs from Busy going low to the next
+nStrobe rising edge. At 83 ns per FX2 cycle every instruction counts
+(about 0.17 µs). `firmware/test/measure_turnaround.py` measures it in the
+emulator per schedule.
+
+- One tight loop per "mid" action (wait, read, ArrayTest) in
+  `strobes_on_pins`; loopback keeps the general loop.
+- Everything that is not needed before the strobe is done right after
+  the release, in the 13 cycles (T_rise_0 + T_send) the FX2 has to wait
+  before sampling Busy anyway: storing the byte just read, counting the
+  strobe, fetching the next byte, setting data (after T_hold) and nCommand
+  (Busy is high by then, so the Driver Board's latch holds the old level).
+- Busy is polled 3 times per round (4 cycles apart, 7 across the round's
+  djnz); after 8 rounds (10 µs) the timed wait with its Driver Board checks
+  takes over, so BusyDurationTimeout starts up to 10 µs late.
+- Busy low: nStrobe goes low at once and, for a read, the nibbles are
+  read while it is low; the release follows the second nibble. The nibbles
+  are put together after the release.
+- ArrayTest: a due test must be decided before nStrobe goes low (a failed
+  test ends the operation without another strobe), so it cannot overlap
+  the strobe.
+- The delays (strobe low, T_back, T_mux) are about twice the LT48's
+  minimum each until measured on a scope; they are now most of what is
+  left on the path.
+
+Emulator, LT48 busy 4.5 µs per byte, Busy low to release / period per
+strobe:
+
+| Schedule | v0.6 | v0.7 |
+|---|---|---|
+| wait only | 9.2 / 14.6 µs | 1.7 / 7.2 µs |
+| read (both nibbles) | 15.2 / 20.7 µs | 3.7 / 9.2 µs |
+| ArrayTest, test every byte | 17.1 / 22.5 µs | 6.4 / 11.8 µs |
+
+The period includes T_rise_0 + T_send/2 + 4.5 µs at the LT48. On the real
+LT48 Echo Many Bytes through the DLL (500 strobes, USB round trips
+included) went from 9.5 ms to 5.1 ms.
+
 ### Adjustable delays at no cost
 
 Longer cables may need longer delays (test plan §7.2), but the path from
