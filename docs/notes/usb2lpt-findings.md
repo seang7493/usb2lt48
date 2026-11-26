@@ -244,3 +244,51 @@ socket empty. It found the programmer and showed the LT48 firmware ID.
   between.
 - Every transfer returned 1. RequestSize comes back as 0xFFFF, as in the
   driver spec's loops.
+
+## LT48 stress test and the command interpreter (2026-11-26, extension v0.7)
+
+`test_shim_stress` (shim/test): random rounds through the DLL, every byte
+checked: Echo Many with TT 38 (status images) and as TT 2D test vectors
+(random CheckBitsIgnore, one planted failing vector in every other round),
+the version string with TT 2E and TT 35, Echo Single with TT 23.
+
+- 14 minutes: 398,000 rounds, 65 million strobes, no failures; every
+  planted failing vector reported at exactly its position (CheckFailed,
+  RequestSize, BufferPtr, the errant byte). About 11.7 us per strobe on
+  the big transfers, through the DLL and USB.
+- Then the USB cable was bumped: the adapter left the bus and every
+  transfer failed at once with code 2 (no hang). After the reconnection
+  the extension was still in RAM (a USB reset, no power loss), but stale
+  replies were queued in the FX2. The loader's leave retry made it worse:
+  each retry read one stale reply and added a request of its own, so the
+  self-test then got every reply one or two late. Fixed: the loader drains
+  the queue (`usb2lpt_drain`, an IN-only read until none comes within
+  100 ms) after opening and before each try.
+
+The LT48's command interpreter (from the owner, and probed). The Busy rule
+and T_sreset are now in the parallel interface spec (sections 5.1, 7).
+
+- Busy clears when the LT48 takes the byte, before the command runs. A
+  long command (a Delay, a reset) therefore shows as a long Busy on the
+  next byte, as seen with the Delay command (4F).
+- Each strobe is either a read (the MCU takes the PC's byte) or a write
+  (the MCU puts out a reply byte), never both; both clear Busy. The FPGA
+  loop is different: it reads and writes on one strobe.
+- A byte with nCommand high after a command has finished goes to the FPGA
+  (parallel interface spec, section 6), which answered FEh (bit 0 = 0:
+  the pin matches; bits 1..7 undefined). Seen 963 times when a test sent
+  one strobe too many after the version string, with D0h on the data
+  lines: an FPGA write to socket pin 52, which does not exist. Probed again
+  with 50h: that one was an FPGA write to socket pin 20, driver enabled,
+  low, with the ZIF socket empty and no supply rails set; the soft reset
+  below reloaded the FPGA.
+- 50h alone as a command byte (nCommand low): taken (the reply register
+  kept the previous byte), no long Busy on the next byte, the next Echo
+  correct: without AA 55 the soft reset does not act.
+- 50 AA 55: the three bytes are taken at once; the next byte (a NOP)
+  waited 239 ms for Busy, then an Echo was correct and a further NOP took
+  no time. The owner's analysis expected about 2 s (FIXME: why only
+  239 ms; power-on reset may do more).
+- Padding: D0h, as the vendor's application and for the reasons in the
+  parallel interface spec, 5.1 (harmless as an opcode and as FPGA data).
+  00h is not safe: as FPGA data it drives socket pin 0 low.

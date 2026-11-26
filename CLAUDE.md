@@ -96,6 +96,8 @@ build\usb2lpt_probe.exe --list | --no-timing | --overlapped
 tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
+build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
+                                              byte checked (ZIF socket empty; Ctrl+C stops)
 build\usb2lt48_run.exe [LT48WDR.exe]          the application with the shim (USB2LT48_LOG=file logs)
 ```
 
@@ -188,6 +190,15 @@ can hang until the adapter is unplugged.
   Echo Many 500 strobes 5.1 ms (was 9.5). `firmware/test/
   measure_turnaround.py` measures it. The pin delays (strobe low, T_back,
   T_mux) are ~2x the LT48 minimum until measured on a scope.
+- **LT48 stress test** (`test_shim_stress`): 65 million strobes through
+  the DLL, every byte checked, no failures. LT48 interpreter facts (Busy
+  clears on fetch; a strobe is a read or a write; T_sreset 240 ms) are in
+  the parallel interface spec (5.1, 7) and `docs/notes/usb2lpt-
+  findings.md`. Test padding is D0h, as the vendor's (spec 5.1): never
+  00h, which as FPGA data drives socket pin 0 low. A byte with nCommand
+  high goes to the FPGA: read the parallel spec's command reference and
+  FPGA sections before probing the LT48. The loader drains stale FX2
+  replies (`usb2lpt_drain`).
 
 ## Next steps
 

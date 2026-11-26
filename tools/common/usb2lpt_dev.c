@@ -350,3 +350,13 @@ int usb2lpt_transact(HANDLE h, const BYTE *out, DWORD outlen,
     CloseHandle(ov.hEvent);
     return result;
 }
+
+int usb2lpt_drain(HANDLE h)
+{
+    BYTE reply[USB2LPT_MAX_PACKET];
+    DWORD got;
+    int thrown = 0;
+    /* an IN-only read: no OUT bytes */
+    while (thrown < 64 && usb2lpt_transact(h, NULL, 0, reply, &got, 100) == 1) thrown++;
+    return thrown;
+}

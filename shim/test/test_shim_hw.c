@@ -22,6 +22,12 @@
 #define IOCTL_1B_KP_CLOSE          WINDRVR_IOCTL(0x1B)
 #define IOCTL_1C_KP_CALL           WINDRVR_IOCTL(0x1C)
 
+/* Padding bytes: D0h, as the vendor's application (parallel interface spec,
+   5.1). Taken as an opcode it is 50h, the soft reset, which only acts with
+   AA 55 after it; taken as FPGA data it names socket pin 52, which does
+   not exist. (00h would drive socket pin 0 low.) */
+#define PADDING 0xD0
+
 typedef struct { DWORD dwVer; char cVer[100]; } WD_VERSION;
 typedef struct { DWORD hKernelPlugIn; const char *pcDriverName; const char *pcDriverPath; void *pOpenData; } WD_KERNEL_PLUGIN;
 typedef struct { DWORD PortIoBaseAddress; DWORD PortInitialTimeout; } LTPortSpec_t;
@@ -121,7 +127,7 @@ int main(void)
         static const BYTE values[] = { 0x00, 0xFF, 0x12, 0x5A, 0xA5, 0x80, 0x01 };
         int ok = 1;
         for (i = 0; i < sizeof values; i++) {
-            r = fixed(0x23, 0x4C, values[i], 0xD0, 0, &b);
+            r = fixed(0x23, 0x4C, values[i], PADDING, 0, &b);
             if (r != 1 || b != values[i]) {
                 ok = 0;
                 sprintf(detail, "sent %02X, got %02X (result %lu)", values[i], b, (unsigned long)r);
@@ -132,7 +138,7 @@ int main(void)
 
     /* Firmware version string: 51 AA 55 + padding gives the length, then TT 2E
        receives it (the data lines still hold the padding byte) */
-    r = fixed(0x24, 0x51, 0xAA, 0x55, 0xD0, &b);
+    r = fixed(0x24, 0x51, 0xAA, 0x55, PADDING, &b);
     memset(buffer, 0, sizeof buffer);
     memset(&t, 0, sizeof t);
     t.BufferPtr = buffer;
@@ -153,7 +159,7 @@ int main(void)
         for (i = 0; i < pairs; i++) {
             sent[i] = (BYTE)(i * 37 + 11);
             buffer[2 * i] = sent[i];
-            buffer[2 * i + 1] = 0xD0;
+            buffer[2 * i + 1] = PADDING;
         }
         memset(&t, 0, sizeof t);
         t.BufferPtr = buffer;

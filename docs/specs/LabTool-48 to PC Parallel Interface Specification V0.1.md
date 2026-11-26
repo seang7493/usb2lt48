@@ -130,7 +130,7 @@ The LT48 has a best-case turn-around time from returning data to the PC and acce
 
 Both the PC to LT48 forward data bytes and the LT48 to PC back data bytes are clocked with the same data stobe, i.e. the **nStrobe** signal. This imples that a byte is ALWAYS sent in both directions for each rising edge of the strobe. These bytes are not necessarily meaningful. Meaningless bytes that are sent when no actual data is available or required are called "padding" bytes.
 
-If the PC does not need to send data while receiving bytes from the LT48, it will need to send padding bytes. This situation will frequently occur when the LT48 is returning data from the command interpreter. The padding bytes can have any value - the vendor application uses 0xD0. This is an advantagious choice for recovery after lost synchronization. If the padding is mistakenly interpreted as an opcode, it will be interpreted as **LABTOOL_OP_50** - soft reset. If the padding is interpreted as a socket pin number, it will be out of range and not affect actual pins. Note, the **Data N** pins should be set high when the interface is idle to avoid unnecessary electrical current across the connector.
+If the PC does not need to send data while receiving bytes from the LT48, it will need to send padding bytes. This situation will frequently occur when the LT48 is returning data from the command interpreter. The padding bytes can have any value - the vendor application uses 0xD0. This is an advantagious choice for recovery after lost synchronization. If the padding is mistakenly interpreted as an opcode, it will be interpreted as **LABTOOL_OP_50** - soft reset, which only acts when followed by its AA,55 parameters, so a single stray padding byte does not reset the LT48. If the padding is interpreted as a socket pin number, it will be out of range and not affect actual pins. Note, the **Data N** pins should be set high when the interface is idle to avoid unnecessary electrical current across the connector.
 
 If the PC does not require the return data (or padding), it does not need to be read or acknowledged in any way. In many cases, faster throughput can be obtained by not reading returned data, or only reading one of the high or low nibbles.
 
@@ -151,8 +151,10 @@ If the PC does not require the return data (or padding), it does not need to be 
 | T_fall_0 |  400 ns | (1) Typical latency from register low to pin low voltage. 0 meters of cable.
 | T_rstmin |  5.3 us | Debounce time on nReset pin. Minimum pulse width.
 | T_boot   |  5.0 s  | Nominal time for firmware bootstrap to run. (firmware dependent)
+| T_sreset |  240 ms | (2) Soft reset: **Busy** held high on the byte after **LABTOOL_OP_50**,AA,55 (section 7)
 
-(1) rise and fall times specified for 0 meters of cable, NXP LVC07A Open-Collector driver ICs. 
+(1) rise and fall times specified for 0 meters of cable, NXP LVC07A Open-Collector driver ICs. \
+(2) Measured once, firmware version 2.20 (239 ms). TENTATIVE: it is not known why this is much shorter than **T_boot**. 
 Timings are specified at the connector pins. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
 
 ### 5.2. External nCommand latch (optional)
@@ -182,6 +184,8 @@ The default FPGA configuration logic-map implements a flip-flop and tri-state dr
 ## 7. Command Transfers
 
 When **nCommand** is logic '0', data written to the LT48 is interpreted by a command interpreter running on the LT48 microcontroller. The first byte written is a seven bit opcode. The MSB (Most Significant Bit) of the byte written is ignored, it is usually written as zero by the manufacturer's application code and opcodes are specified as 8 bits with the upper bit zero. The specific opcode dictates the number of command / padding bytes following and their interpretation. See the command reference section for details of specific commands. Once an opcode is sent, no further commands or FPGA transfers can occur until the command is complete. It is therefore essential that the PC send and receive the correct number of bytes for a given command to maintain synchronization with the LT48. 
+
+For each strobe, the command interpreter either takes the byte written by the PC or writes a byte back to the PC, never both on one strobe. Either action clears the **Busy** signal, so **Busy** returns low before the command is executed. A slow command (a delay, the soft reset) therefore shows as **Busy** held high on the strobe of the *next* byte, not on the strobe of its own last byte. FPGA transfers (section 6) are different: the FPGA takes the byte and returns one on the same strobe.
 
 The **nCommand** pin is ignored when the command decoder is interpreting opcode parameters or returning opcode data. The opcode could presumably use this as a ninth data bit, but no built-in opcodes work this way. The possibility exists to program soft-opcodes that could behave differently, so it is not known if the **nCommand** signal is _never_ used by the command interpreter code.
 

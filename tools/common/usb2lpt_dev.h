@@ -82,6 +82,11 @@ BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len);
 int usb2lpt_transact(HANDLE h, const BYTE *out, DWORD outlen,
                      BYTE *reply, DWORD *got, DWORD timeout_ms);
 
+/* Reads and throws away replies still queued in the FX2 (left by a program
+   that ended with packets in flight), until none comes within 100 ms.
+   Returns the number of replies thrown away. */
+int usb2lpt_drain(HANDLE h);
+
 /* Prints "what failed: Win32 error N, last USBD status X" to stderr. */
 void usb2lpt_report_error(HANDLE h, const char *what);
 

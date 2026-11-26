@@ -1,0 +1,371 @@
+/*
+ * test_shim_stress.c - LT48 stress test (test plan 7.2): the real LT48
+ * through the shim DLL in normal-DLL mode, in random rounds, every byte
+ * checked. Each round type exercises one of the extension's byte loops:
+ *
+ *   echo38   Echo Many Bytes (4D), N pairs (Di, padding) with TT 38: the
+ *            read loop, low nibble; the status image after each padding
+ *            strobe must hold Di's low nibble
+ *   vectors  Echo Many Bytes with TT 2D, vectors of (Di, padding): the
+ *            ArrayTest loop. A random CheckBitsIgnore; every Di has the
+ *            tested bits at 1, except in every other round one planted
+ *            failing vector, which must be reported exactly there. The
+ *            pairs after it are then sent with TT 2C (the wait loop) to
+ *            finish the Echo Many.
+ *   ver2E    Firmware version string (51 AA 55) with TT 2E: whole bytes
+ *   ver35    The same with TT 35 (overlapped: the length byte, then the
+ *            32 characters; the last strobe clocks out the zero, unread)
+ *   echo23   Echo Single Byte (4C) with TT 23, a random byte
+ *
+ * Only harmless LT48 commands (parallel interface spec, section 8). Keep
+ * the ZIF socket empty.
+ *
+ * Usage: test_shim_stress [--seconds N] [--seed S]   (Ctrl+C stops)
+ * Needs: the extension loaded, the Driver Board and a powered LT48, and
+ * usb2lt48.dll next to this program.
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winioctl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define WINDRVR_IOCTL(n) ((DWORD)CTL_CODE(0x8000 + 5432, 0x0901 + (n), METHOD_NEITHER, FILE_ANY_ACCESS))
+#define IOCTL_1A_KP_OPEN           WINDRVR_IOCTL(0x1A)
+#define IOCTL_1B_KP_CLOSE          WINDRVR_IOCTL(0x1B)
+#define IOCTL_1C_KP_CALL           WINDRVR_IOCTL(0x1C)
+
+typedef struct { DWORD dwVer; char cVer[100]; } WD_VERSION;
+typedef struct { DWORD hKernelPlugIn; const char *pcDriverName; const char *pcDriverPath; void *pOpenData; } WD_KERNEL_PLUGIN;
+typedef struct { DWORD PortIoBaseAddress; DWORD PortInitialTimeout; } LTPortSpec_t;
+typedef struct { DWORD hKernelPlugIn; DWORD dwMessage; void *pData; DWORD dwResult; } WD_KERNEL_PLUGIN_CALL;
+typedef struct {
+    DWORD ConfigTimeout_BaseAddr; WD_VERSION *VersionInfoPtr; DWORD ReturnData_ResumeData;
+    DWORD PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3, unused_20;
+    BYTE *BufferPtr; WORD TestVecSize, RequestSize; DWORD CheckFailed;
+    BYTE CheckBitsActual, CheckBitsIgnore, unused_32, unused_33; DWORD unused_34;
+} LtTransfer_t;
+
+typedef HANDLE (WINAPI *CreateFileA_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+typedef BOOL (WINAPI *DeviceIoControl_t)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
+
+#define PADDING     0xD0            /* as the vendor's application: harmless as an
+                                       opcode (50h needs AA 55) and as FPGA data
+                                       (pin 52); parallel interface spec 5.1 */
+#define MAX_PAIRS   256             /* Echo Many takes N-1 in one byte */
+#define VERSION_LEN 33              /* "LabTool-48 Firmware Version 2.20" and a zero */
+
+static CreateFileA_t u48_CreateFileA;
+static DeviceIoControl_t u48_DeviceIoControl;
+static CloseHandle_t u48_CloseHandle;
+static HANDLE drv;
+static DWORD plugin;
+static volatile LONG stop_requested;
+static DWORD rng = 1;
+
+enum { R_ECHO38, R_VECTORS, R_VER2E, R_VER35, R_ECHO23, ROUND_TYPES };
+static const char *round_names[ROUND_TYPES] = { "echo38", "vectors", "ver2E", "ver35", "echo23" };
+static struct {
+    unsigned long rounds, failures;
+    unsigned long long strobes;
+    double ms;
+} stats[ROUND_TYPES];
+static unsigned long planted, caught, failures_described;
+static BYTE version_ref[VERSION_LEN];
+static LARGE_INTEGER freq;
+
+static DWORD rnd(void)                         /* xorshift32 */
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+    return rng;
+}
+
+static BOOL WINAPI on_ctrl_c(DWORD type)
+{
+    (void)type;
+    InterlockedExchange(&stop_requested, 1);
+    return TRUE;
+}
+
+static double now_ms(void)
+{
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart * 1000.0 / (double)freq.QuadPart;
+}
+
+static DWORD kp_call(DWORD tt, LtTransfer_t *t)
+{
+    WD_KERNEL_PLUGIN_CALL call = { 0 };
+    DWORD n;
+    call.hKernelPlugIn = plugin;
+    call.dwMessage = tt;
+    call.pData = t;
+    u48_DeviceIoControl(drv, IOCTL_1C_KP_CALL, &call, sizeof call, NULL, 0, &n, NULL);
+    return call.dwResult;
+}
+
+static DWORD fixed(DWORD tt, BYTE op, BYTE p1, BYTE p2, BYTE p3, BYTE *returned)
+{
+    LtTransfer_t t;
+    DWORD r;
+    memset(&t, 0, sizeof t);
+    t.OpcodeByte = op; t.ParamByte_1 = p1; t.ParamByte_2 = p2; t.ParamByte_3 = p3;
+    t.PaddingByte = PADDING;
+    r = kp_call(tt, &t);
+    if (returned) *returned = (BYTE)t.ReturnData_ResumeData;
+    return r;
+}
+
+static DWORD buffer_tt(DWORD tt, BYTE *buf, WORD size, LtTransfer_t *t)
+{
+    memset(t, 0, sizeof *t);
+    t->BufferPtr = buf;
+    t->RequestSize = size;
+    t->PaddingByte = PADDING;
+    return kp_call(tt, t);
+}
+
+static int fail(int type, const char *format, ...)
+{
+    va_list ap;
+    stats[type].failures++;
+    if (failures_described++ < 20) {
+        printf("FAIL %s: ", round_names[type]);
+        va_start(ap, format);
+        vprintf(format, ap);
+        va_end(ap);
+        printf("\n");
+    }
+    return 0;
+}
+
+/* After a failure the LT48 may be in the middle of a command: feed it
+   bytes until any Echo Many is surely over, then check it echoes again. */
+static void resynchronise(void)
+{
+    static BYTE zeros[2 * MAX_PAIRS + 8];
+    LtTransfer_t t;
+    BYTE b = 0;
+    buffer_tt(0x2C, zeros, sizeof zeros, &t);
+    fixed(0x23, 0x4C, 0x5A, PADDING, 0, &b);
+    printf("     resynchronised: echo %s\n", b == 0x5A ? "OK" : "still wrong");
+}
+
+/* ---- Rounds ------------------------------------------------------------- */
+static int round_echo38(void)
+{
+    BYTE buf[2 * MAX_PAIRS], sent[MAX_PAIRS];
+    LtTransfer_t t;
+    DWORD pairs = 1 + rnd() % MAX_PAIRS, i, r, n;
+    for (i = 0; i < pairs; i++) {
+        sent[i] = (BYTE)rnd();
+        buf[2 * i] = sent[i];
+        buf[2 * i + 1] = PADDING;
+    }
+    if ((r = fixed(0x20, 0x4D, 0xAA, 0x55, (BYTE)(pairs - 1), NULL)) != 1)
+        return fail(R_ECHO38, "TT 20 (4D) result %lu", r);
+    n = buffer_tt(0x38, buf, (WORD)(2 * pairs), &t);
+    stats[R_ECHO38].strobes += 4 + 2 * pairs;
+    if (n != 1 || t.BufferPtr != buf + 2 * pairs)
+        return fail(R_ECHO38, "TT 38 result %lu, %u of %lu bytes", n,
+                    (unsigned)(t.BufferPtr - buf), (unsigned long)(2 * pairs));
+    for (i = 0; i < pairs; i++) {
+        BYTE expected = (BYTE)(0x80 | ((sent[i] & 0x0F) << 3) | 0x07);
+        if (buf[2 * i + 1] != expected)
+            return fail(R_ECHO38, "pair %lu of %lu: sent %02X, status image %02X, expected %02X",
+                        i, pairs, sent[i], buf[2 * i + 1], expected);
+    }
+    return 1;
+}
+
+static int round_vectors(void)
+{
+    BYTE buf[2 * MAX_PAIRS], sent[MAX_PAIRS];
+    LtTransfer_t t;
+    DWORD pairs = 1 + rnd() % MAX_PAIRS, i, r, n, bad = (DWORD)-1;
+    BYTE ignore = (BYTE)rnd(), tested = (BYTE)~ignore;
+    if (tested && (rnd() & 1)) {
+        BYTE bit;
+        do bit = (BYTE)(1 << (rnd() % 8)); while (!(bit & tested));
+        bad = rnd() % pairs;
+        for (i = 0; i < pairs; i++) sent[i] = (BYTE)(rnd() | tested);
+        sent[bad] &= (BYTE)~bit;
+        planted++;
+    } else {
+        for (i = 0; i < pairs; i++) sent[i] = (BYTE)(rnd() | tested);
+    }
+    for (i = 0; i < pairs; i++) {
+        buf[2 * i] = sent[i];
+        buf[2 * i + 1] = PADDING;
+    }
+    if ((r = fixed(0x20, 0x4D, 0xAA, 0x55, (BYTE)(pairs - 1), NULL)) != 1)
+        return fail(R_VECTORS, "TT 20 (4D) result %lu", r);
+    memset(&t, 0, sizeof t);
+    t.BufferPtr = buf;
+    t.RequestSize = (WORD)pairs;
+    t.TestVecSize = 2;
+    t.CheckBitsIgnore = ignore;
+    n = kp_call(0x2D, &t);
+    if (bad == (DWORD)-1) {
+        stats[R_VECTORS].strobes += 4 + 2 * pairs;
+        if (n != 1 || t.CheckFailed || t.RequestSize != 0xFFFF || t.BufferPtr != buf + 2 * pairs
+            || t.CheckBitsActual != sent[pairs - 1])
+            return fail(R_VECTORS, "%lu vectors, ignore %02X: result %lu, CheckFailed %lu, RS %u, "
+                        "%u bytes sent, CheckBitsActual %02X (expected pass, last %02X)",
+                        pairs, ignore, n, t.CheckFailed, t.RequestSize, (unsigned)(t.BufferPtr - buf),
+                        t.CheckBitsActual, sent[pairs - 1]);
+        return 1;
+    }
+    stats[R_VECTORS].strobes += 4 + 2 * (bad + 1);
+    if (n != 1 || !t.CheckFailed || t.RequestSize != pairs - bad - 1
+        || t.BufferPtr != buf + 2 * (bad + 1) || t.CheckBitsActual != sent[bad]) {
+        fail(R_VECTORS, "%lu vectors, ignore %02X, planted %02X at %lu: result %lu, CheckFailed %lu, "
+             "RS %u, %u bytes sent, CheckBitsActual %02X", pairs, ignore, sent[bad], bad, n,
+             t.CheckFailed, t.RequestSize, (unsigned)(t.BufferPtr - buf), t.CheckBitsActual);
+        resynchronise();
+        return 0;
+    }
+    caught++;
+    /* finish the Echo Many with the pairs after the failing one */
+    if (pairs - bad - 1 > 0) {
+        BYTE *rest = t.BufferPtr;
+        n = buffer_tt(0x2C, rest, (WORD)(2 * (pairs - bad - 1)), &t);
+        stats[R_VECTORS].strobes += 2 * (pairs - bad - 1);
+        if (n != 1 || t.BufferPtr != buf + 2 * pairs)
+            return fail(R_VECTORS, "TT 2C for the rest: result %lu", n);
+    }
+    return 1;
+}
+
+static int round_ver2e(BYTE *out)
+{
+    BYTE buf[VERSION_LEN + 8], len = 0;
+    LtTransfer_t t;
+    DWORD r, n;
+    if ((r = fixed(0x24, 0x51, 0xAA, 0x55, PADDING, &len)) != 1 || len != VERSION_LEN)
+        return fail(R_VER2E, "TT 24 (51): result %lu, length %u", r, len);
+    memset(buf, 0, sizeof buf);
+    n = buffer_tt(0x2E, buf, VERSION_LEN, &t);
+    stats[R_VER2E].strobes += 4 + VERSION_LEN;
+    if (out) { memcpy(out, buf, VERSION_LEN); return n == 1; }
+    if (n != 1 || memcmp(buf, version_ref, VERSION_LEN) != 0)
+        return fail(R_VER2E, "TT 2E result %lu, \"%.33s\"", n, (char *)buf);
+    return 1;
+}
+
+static int round_ver35(void)
+{
+    BYTE buf[VERSION_LEN + 8], len = 0;
+    LtTransfer_t t;
+    DWORD r, n;
+    if ((r = fixed(0x24, 0x51, 0xAA, 0x55, PADDING, &len)) != 1 || len != VERSION_LEN)
+        return fail(R_VER35, "TT 24 (51): result %lu, length %u", r, len);
+    memset(buf, 0, sizeof buf);
+    /* Read before each of the 33 strobes: the length again, then characters
+       0..31. The last strobe clocks out the terminating zero, unread. */
+    n = buffer_tt(0x35, buf, VERSION_LEN, &t);
+    stats[R_VER35].strobes += 4 + VERSION_LEN;
+    if (n != 1 || buf[0] != VERSION_LEN || memcmp(buf + 1, version_ref, VERSION_LEN - 1) != 0)
+        return fail(R_VER35, "TT 35 result %lu: %02X \"%.32s\"", n, buf[0], (char *)buf + 1);
+    return 1;
+}
+
+static int round_echo23(void)
+{
+    BYTE v = (BYTE)rnd(), b = 0;
+    DWORD r = fixed(0x23, 0x4C, v, PADDING, 0, &b);
+    stats[R_ECHO23].strobes += 3;
+    if (r != 1 || b != v) return fail(R_ECHO23, "sent %02X, got %02X, result %lu", v, b, r);
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    HMODULE dll;
+    WD_KERNEL_PLUGIN kp;
+    LTPortSpec_t port = { 0x378, 20000 };
+    double seconds = 60, start, last_report, now;
+    unsigned long total = 0, total_failures = 0;
+    DWORD n, seed = GetTickCount() | 1;
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0) | 1;
+        else { printf("usage: test_shim_stress [--seconds N] [--seed S]\n"); return 2; }
+    }
+    rng = seed;
+    QueryPerformanceFrequency(&freq);
+    SetConsoleCtrlHandler(on_ctrl_c, TRUE);
+
+    dll = LoadLibraryA("usb2lt48.dll");
+    if (!dll) { printf("usb2lt48.dll not found\n"); return 1; }
+    u48_CreateFileA = (CreateFileA_t)GetProcAddress(dll, "U48_CreateFileA");
+    u48_DeviceIoControl = (DeviceIoControl_t)GetProcAddress(dll, "U48_DeviceIoControl");
+    u48_CloseHandle = (CloseHandle_t)GetProcAddress(dll, "U48_CloseHandle");
+    if (!u48_CreateFileA || !u48_DeviceIoControl || !u48_CloseHandle) { printf("exports missing\n"); return 1; }
+    drv = u48_CreateFileA("\\\\.\\WINDRVR", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                          OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    memset(&kp, 0, sizeof kp);
+    kp.pcDriverName = "LTKP1";
+    kp.pOpenData = &port;
+    u48_DeviceIoControl(drv, IOCTL_1A_KP_OPEN, &kp, sizeof kp, NULL, 0, &n, NULL);
+    plugin = kp.hKernelPlugIn;
+    if (!plugin) { printf("KP_OPEN failed\n"); return 1; }
+
+    if (fixed(0x1D, 0x00, 0, 0, 0, NULL) != 1 || !round_ver2e(version_ref)
+        || memcmp(version_ref, "LabTool-48", 10) != 0) {
+        printf("The LT48 does not answer (version string \"%.33s\")\n", (char *)version_ref);
+        return 1;
+    }
+    printf("LT48: \"%s\". Seed %lu, %.0f s (Ctrl+C stops)\n", (char *)version_ref,
+           (unsigned long)seed, seconds);
+
+    start = last_report = now_ms();
+    while (!stop_requested && (now = now_ms()) - start < seconds * 1000.0) {
+        int type = (int)(rnd() % 10);
+        double t0;
+        type = type < 3 ? R_ECHO38 : type < 6 ? R_VECTORS : type < 7 ? R_VER2E : type < 8 ? R_VER35 : R_ECHO23;
+        t0 = now_ms();
+        switch (type) {
+        case R_ECHO38:  round_echo38(); break;
+        case R_VECTORS: round_vectors(); break;
+        case R_VER2E:   round_ver2e(NULL); break;
+        case R_VER35:   round_ver35(); break;
+        default:        round_echo23(); break;
+        }
+        stats[type].ms += now_ms() - t0;
+        stats[type].rounds++;
+        total++;
+        if (now - last_report >= 10000.0) {
+            unsigned long long strobes = 0;
+            total_failures = 0;
+            for (i = 0; i < ROUND_TYPES; i++) { strobes += stats[i].strobes; total_failures += stats[i].failures; }
+            printf("[%6.0f s] rounds %lu  strobes %llu  failures %lu\n", (now - start) / 1000.0,
+                   total, strobes, total_failures);
+            last_report = now;
+        }
+    }
+
+    total_failures = 0;
+    printf("\nAfter %.1f s, seed %lu:\n", (now_ms() - start) / 1000.0, (unsigned long)seed);
+    printf("  %-8s %9s %9s %12s %10s\n", "round", "rounds", "failures", "strobes", "us/strobe");
+    for (i = 0; i < ROUND_TYPES; i++) {
+        printf("  %-8s %9lu %9lu %12llu %10.2f\n", round_names[i], stats[i].rounds, stats[i].failures,
+               stats[i].strobes, stats[i].strobes ? stats[i].ms * 1000.0 / (double)stats[i].strobes : 0.0);
+        total_failures += stats[i].failures;
+    }
+    printf("  planted failing vectors %lu, reported exactly %lu\n", planted, caught);
+
+    fixed(0x1D, 0x00, 0, 0, 0, NULL);
+    u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
+    u48_CloseHandle(drv);
+    printf(total_failures ? "RESULT: %lu FAILURES\n" : "RESULT: no failures\n", total_failures);
+    return total_failures ? 1 : 0;
+}

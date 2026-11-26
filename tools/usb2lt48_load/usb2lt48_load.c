@@ -310,8 +310,9 @@ static void full_packet_case(BYTE *out, DWORD *outlen, BYTE *expect, DWORD *expe
 static int self_test(HANDLE h)
 {
     size_t t;
-    int failures = 0;
+    int failures = 0, thrown = usb2lpt_drain(h);
 
+    if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
     printf("Self-test:\n");
     for (t = 0; t < sizeof tests / sizeof tests[0]; t++) {
         const TestCase *c = &tests[t];
@@ -363,15 +364,19 @@ static int self_test(HANDLE h)
 
 /* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS.
    A program that ended with packets in flight can leave replies queued in
-   the FX2; each try reads one of them, so a few tries get past them. */
+   the FX2, and a reply that comes too late joins them: so the queue is
+   drained before each try. (Retrying without draining only moves the
+   stale replies on to whatever is sent next.) */
 static int leave_mode(HANDLE h)
 {
     static const BYTE leave[] = { 0x31, 0xF0, 0x08, 0x00 };
     int attempt;
-    for (attempt = 0; attempt < 4; attempt++) {
+    for (attempt = 0; attempt < 3; attempt++) {
         BYTE reply[USB2LPT_MAX_PACKET];
         DWORD got = 0, i;
-        int r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
+        int r, thrown = usb2lpt_drain(h);
+        if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
+        r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
         if (r == 1 && got == 2 && reply[0] == 0x00 && reply[1] == 0xF0) {
             printf("The loaded extension left USB2LT48_MODE.\n");
             return 1;

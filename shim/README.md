@@ -17,6 +17,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `launcher/usb2lt48_run.c` | Starts `LT48WDR.exe` suspended, injects the DLL, installs the hooks |
 | `test/test_shim.c` | Layer 1/2 tests: core and session against a reference model of the old plug-in |
 | `test/test_shim_hw.c` | Layer 4 test: the real LT48 through the DLL in normal-DLL mode |
+| `test/test_shim_stress.c` | LT48 stress test (test plan 7.2): random rounds of Echo Many (TT 38 and TT 2D test vectors with planted failures), the version string (TT 2E, TT 35) and Echo Single, every byte checked |
 
 ## Build and run
 
@@ -24,6 +25,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 tools\build_shim.cmd                 build\usb2lt48.dll, usb2lt48_run.exe, test_shim.exe, test_shim_hw.exe
 build\test_shim.exe [N] [SEED]       N random sequences of transfers, compared with the reference model
 build\test_shim_hw.exe               against the real LT48 (extension loaded, ZIF socket empty)
+build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF socket empty)
 build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim
 ```
 
