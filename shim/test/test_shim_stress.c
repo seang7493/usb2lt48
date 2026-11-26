@@ -21,6 +21,8 @@
  * the ZIF socket empty.
  *
  * Usage: test_shim_stress [--seconds N] [--seed S]   (Ctrl+C stops)
+ * The LT48's LEDs are orange while it runs and green when it has finished.
+ * The LT48's LEDs are orange while it runs and green when it has finished.
  * Needs: the extension loaded, the Driver Board and a powered LT48, and
  * usb2lt48.dll next to this program.
  */
@@ -57,6 +59,8 @@ typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
                                        (pin 52); parallel interface spec 5.1 */
 #define MAX_PAIRS   256             /* Echo Many takes N-1 in one byte */
 #define VERSION_LEN 33              /* "LabTool-48 Firmware Version 2.20" and a zero */
+#define LED_ORANGE  0x01            /* LABTOOL_OP_40 bits */
+#define LED_GREEN   0x04
 
 static CreateFileA_t u48_CreateFileA;
 static DeviceIoControl_t u48_DeviceIoControl;
@@ -326,6 +330,9 @@ int main(int argc, char **argv)
     }
     printf("LT48: \"%s\". Seed %lu, %.0f s (Ctrl+C stops)\n", (char *)version_ref,
            (unsigned long)seed, seconds);
+    /* The LT48's LEDs show the run across the room (LABTOOL_OP_40):
+       orange while it runs, green when it has finished. */
+    fixed(0x1E, 0x40, LED_ORANGE, 0, 0, NULL);
 
     start = last_report = now_ms();
     while (!stop_requested && (now = now_ms()) - start < seconds * 1000.0) {
@@ -364,6 +371,7 @@ int main(int argc, char **argv)
     printf("  planted failing vectors %lu, reported exactly %lu\n", planted, caught);
 
     fixed(0x1D, 0x00, 0, 0, 0, NULL);
+    fixed(0x1E, 0x40, LED_GREEN, 0, 0, NULL);
     u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
     u48_CloseHandle(drv);
     printf(total_failures ? "RESULT: %lu FAILURES\n" : "RESULT: no failures\n", total_failures);

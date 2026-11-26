@@ -9,12 +9,14 @@ sweep (tools/timing_sweep.py), so each step can be compared with the CRO.
               starts -> the first BackData read starts
   back_mux    BackMux pulled low (instruction ends) -> the second BackData
               read starts
+  send        nStrobe released (instruction ends) -> the next Busy sample
+              starts, in the wait loop (T_rise + T_send must fit in it)
 
 Minimum over 100 strobes each. The pins are sampled somewhere inside the
 reading instruction, so treat these as instruction boundaries, +/- 1 cycle.
 
 Usage: python firmware/test/measure_delays.py [build/usb2lt48.hex]
-Prints one line: strobe_low=N back_data=N back_mux=N (cycles, 83.3 ns each)
+Prints one line: strobe_low=N back_data=N back_mux=N send=N (cycles, 83.3 ns each)
 """
 import os
 import sys
@@ -38,7 +40,8 @@ def run(code, schedule, nibbles):
     hw.attach(cpu)
     hw.busy_us = 3.0
     assert process_packet(cpu, bytes([0x31, 1, 0x03, 0x00]))[0] == 0   # enter, DRIVER_POWER
-    marks = {"low": [], "high": [], "busy_low_seen": [], "iod_reads": [], "backmux_low": []}
+    marks = {"low": [], "high": [], "busy_low_seen": [], "iod_reads": [], "backmux_low": [],
+             "busy_samples": []}
     step = cpu.step
 
     def traced(pc):
@@ -47,8 +50,10 @@ def run(code, schedule, nibbles):
         nstrobe_before = hw.out["nstrobe"]
         next_pc = step(pc)
         end = cpu.cycles
-        if op == 0x30 and b1 == PIN_BUSY_BIT and next_pc != pc + 3:     # jnb Busy taken
-            marks["busy_low_seen"].append(start)
+        if op == 0x30 and b1 == PIN_BUSY_BIT:                           # jnb Busy
+            marks["busy_samples"].append(start)
+            if next_pc != pc + 3:                                       # taken: low
+                marks["busy_low_seen"].append(start)
         if op == 0xE5 and b1 == IOD:                                    # mov A,IOD
             marks["iod_reads"].append(start)
         if op == 0xC2 and b1 == PIN_BACKMUX_BIT:                        # clr BackMux
@@ -77,15 +82,17 @@ def measure(hex_path):
     m, _ = run(code, FINAL_WAIT, NIBBLES_NONE)
     widths = [after(t, m["high"]) - t for t in m["low"] if after(t, m["high"]) is not None]
     strobe_low = min(widths)
+    send = min(after(t, m["busy_samples"]) - t for t in m["high"]
+               if after(t, m["busy_samples"]) is not None)
     m, _ = run(code, ARRAY_READ, NIBBLES_BOTH)
     back_data = min(after(t, m["iod_reads"]) - t for t in m["busy_low_seen"]
                     if after(t, m["iod_reads"]) is not None)
     back_mux = min(after(t, m["iod_reads"]) - t for t in m["backmux_low"]
                    if after(t, m["iod_reads"]) is not None)
-    return strobe_low, back_data, back_mux
+    return strobe_low, back_data, back_mux, send
 
 
 if __name__ == "__main__":
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "usb2lt48.hex")
-    s, d, x = measure(path)
-    print("strobe_low=%d back_data=%d back_mux=%d" % (s, d, x))
+    s, d, x, w = measure(path)
+    print("strobe_low=%d back_data=%d back_mux=%d send=%d" % (s, d, x, w))

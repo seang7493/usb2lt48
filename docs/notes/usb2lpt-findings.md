@@ -363,3 +363,34 @@ at 0 together: 20 rounds x 6 patterns x 20,000 = 2.4 million strobes, no
 failures. So with no cable the instructions around each pin change are
 enough; the delay loops add nothing needed. Not yet known: what a cable
 needs (rerun with `--label`), and the margin at the LT48 end (CRO).
+
+**10 m cable** (Driver Board to LT48; label "10m"). Here the test fails,
+and the failures name one window: nStrobe released to the first Busy
+sample. It had no delay of its own (at least 13 cycles of work, 25 in the
+wait loop), so `SEND_EXTRA_CYCLES` was added (shipped 0, the shipped code
+unchanged); it applies before each loop's first Busy sample and on
+entering `wait_on_pins`.
+
+- First contact (NOP and echoes of 52h/D0h only) on a slow base, every
+  delay 120 cycles: 500 of 500 right. Shipped delays: 500 of 500. All
+  three delays 0: 16 of 500 wrong (D0h read as D2h).
+- A first sweep held the other delays at the slow base and passed
+  everywhere: a 10 us send window lets the LT48 answer before the FX2
+  looks, so short nibble delays never show. The sweep now keeps the
+  others at their shipped values (`--others`); `--base` is only for the
+  command-mode phases.
+- Send delay at 0..2 extra cycles (others shipped or 0) fails: the LT48
+  counts 15..20 fewer strobes than the FX2 sent (the FX2 saw the old "not
+  busy" before the slow rising edge reached the LT48, and strobed again),
+  and after the slip about half the reads are wrong. With long nibble
+  delays but no send delay: exactly one wrong read per USB operation (20
+  per 5,000 strobes), at the wait after an operation's last strobe, which
+  comes sooner after the release than the waits in the loop.
+- From 3 extra cycles (wait loop: 28 cycles, 2.3 us from the release to
+  the first sample) every pattern passes, whatever the other delays.
+- With the send delay at 4: strobe_low, back_data and back_mux each pass
+  from 0. All three at 0 with send 4 together: 10 rounds x 6 patterns x
+  20,000 = 1.2 million strobes, no failures.
+
+So on 10 m only the send window needs time, about 3 cycles more than the
+code gives; how much margin to add over that is open (CRO, other cables).

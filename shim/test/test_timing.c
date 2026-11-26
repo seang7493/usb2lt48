@@ -29,6 +29,8 @@
  *   results   read the results (LABTOOL_OP_52) and decide pass or fail
  *   check     all of it in one run, on the firmware that is loaded: for
  *             the shipped delays, e.g. with another cable
+ *   contact   first contact over an untried cable or firmware: NOPs and
+ *             echoes of 00 and D0 only, harmless if a strobe is lost
  *   controls  (proven firmware) faults made on purpose - a damaged byte,
  *             missing strobes - must be reported exactly
  *
@@ -39,6 +41,8 @@
  *   test_timing results receive|send COUNT FIRST XOR ADD [--sent-errors N]
  *   test_timing check   [--count N] [--rounds R]
  *   test_timing controls
+ *   test_timing contact [ROUNDS]
+ *   test_timing led HEX       (LABTOOL_OP_40: 01 orange, 02 red, 04 green)
  * FIRST, XOR, ADD in hex. The next pattern byte is (byte XOR Xor) + Add.
  * Output: one line "RESULT PASS|FAIL key=value ..." per decision; exit
  * code 0 for pass.
@@ -419,6 +423,33 @@ static int cmd_check(unsigned count, int rounds)
     return failures ? 1 : 0;
 }
 
+/* First contact over an untried cable or firmware: only bytes that are
+   harmless whatever the LT48 makes of them: NOP (00, command mode), and
+   Echo Single Byte (4C, command mode) of 52 or D0 with D0 padding (data
+   mode). If a strobe is lost or doubled, a command-mode byte is 00 (NOP)
+   or 4C (an echo), and a data-mode byte reaches either the command
+   interpreter as 52 or D0 (52 and 50 without AA 55: nothing happens) or
+   the FPGA as pin 20 with its driver disabled (52) or the non-existent pin
+   52 (D0). Never 00 in data mode: as FPGA data it drives socket pin 0. */
+static int cmd_contact(int rounds)
+{
+    int i, bad = 0, first_bad = -1;
+    for (i = 0; i < rounds; i++) {
+        BYTE v = (BYTE)(i & 1 ? 0xD0 : 0x52), b = 0x5A;
+        DWORD r1 = fixed(0x1D, 0x00, 0, 0, 0, NULL);
+        DWORD r2 = fixed(0x23, 0x4C, v, PADDING, 0, &b);
+        if (r1 != 1 || r2 != 1 || b != v) {
+            if (first_bad < 0) {
+                first_bad = i;
+                printf("round %d: NOP %lu, echo of %02X -> %02X (result %lu)\n", i, r1, v, b, r2);
+            }
+            bad++;
+        }
+    }
+    printf("RESULT %s contact: %d of %d NOP + echo rounds wrong\n", bad ? "FAIL" : "PASS", bad, rounds);
+    return bad ? 1 : 0;
+}
+
 /* Controls on the proven firmware: faults made on purpose, which the
    handlers must report exactly, so a PASS of the sweep means something. */
 static int control(const char *name, int ok)
@@ -485,7 +516,9 @@ static void usage(void)
            "       test_timing burst   receive|send COUNT FIRST XOR ADD\n"
            "       test_timing results receive|send COUNT FIRST XOR ADD [--sent ERRORS FIRSTBAD GOT WANTED]\n"
            "       test_timing check   [--count N] [--rounds R]\n"
-           "       test_timing controls\n");
+           "       test_timing controls\n"
+           "       test_timing contact [ROUNDS]\n"
+           "       test_timing led HEX   (01 orange, 02 red, 04 green)\n");
 }
 
 int main(int argc, char **argv)
@@ -520,6 +553,13 @@ int main(int argc, char **argv)
             w = (unsigned)strtoul(argv[11], NULL, 16);
         }
         rc = read_and_judge(&p, errors, first_bad, (BYTE)g, (BYTE)w);
+    } else if (!strcmp(argv[1], "led") && argc > 2) {
+        /* LABTOOL_OP_40 Set LEDs: 01h orange, 02h red, 04h green */
+        DWORD r = fixed(0x1E, 0x40, (BYTE)strtoul(argv[2], NULL, 16), 0, 0, NULL);
+        printf("RESULT %s LEDs %s\n", r == 1 ? "PASS" : "FAIL", argv[2]);
+        rc = r == 1 ? 0 : 1;
+    } else if (!strcmp(argv[1], "contact")) {
+        rc = cmd_contact(argc > 2 ? atoi(argv[2]) : 500);
     } else if (!strcmp(argv[1], "controls")) {
         rc = cmd_controls();
     } else if (!strcmp(argv[1], "check")) {
