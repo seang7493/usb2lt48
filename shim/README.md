@@ -83,8 +83,9 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   returned to the application as a timeout at the wait where the transfer
   stopped. After all of them except LT48_UNPOWERED the session re-enters
   the mode before the next transfer.
-- Plug-in version (TT 2F): 158, "USB2LT48 shim V0.1 (LTKP 1.58 compatible)
-  for USB2LT48". Framework version (IOCTL 0F): 505.
+- Plug-in version (TT 2F): 158, "USB2LT48 shim V0.1 for USB2LT48" (the
+  application shows the text before " for"; its window cut a longer text
+  off after about 29 characters). Framework version (IOCTL 0F): 505.
 - IOCTL_55 (card lock) returns a non-zero hCard (1, 2, ...) in the
   WD_CARD_REGISTER layout; the application gives up without one
   (`docs/notes/usb2lpt-findings.md`). Nothing is locked.

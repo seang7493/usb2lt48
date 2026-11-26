@@ -137,7 +137,7 @@ typedef struct {
 #define FRAMEWORK_VERSION   505
 #define FRAMEWORK_TEXT      "WinDriver V5.05 compatible (USB2LT48 shim)"
 #define PLUGIN_VERSION      158
-#define PLUGIN_TEXT         "USB2LT48 shim V0.1 (LTKP 1.58 compatible) for USB2LT48"
+#define PLUGIN_TEXT         "USB2LT48 shim V0.1 for USB2LT48"   /* shown up to " for": 18 chars, as the original */
 
 /* ---- State ----------------------------------------------------------------- */
 #define MAX_HANDLES 8

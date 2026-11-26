@@ -1039,7 +1039,8 @@ data_check:
         acall   read_argument           ; StrobeCount
         jc      data_bad_packing
         mov     strobe_count, A
-        ; Every strobe needs an OutByte to send; only an operation without
+        ; Strobes need at least one OutByte: once they are used up, the
+        ; last one is sent again (next_out_byte). Only an operation without
         ; strobes may come without OutBytes.
         jz      out_bytes_ok
         mov     A, R4
