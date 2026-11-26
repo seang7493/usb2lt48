@@ -180,14 +180,19 @@ IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
         $ERROR (enter_pin_mode copies MODE_DRIVER_POWER into OED)
         ENDIF
 
-; Delays on the pins, as loop counts of "djnz Rn,$": 3 cycles (250 ns) per
-; pass, plus 2 cycles to load the count. The defaults are for the Driver
-; Board plugged straight into the LT48 (hardware description, section 5.2,
-; and the LT48 timings T_... of the parallel interface spec, section 5.1).
+; Delays on the pins, in exact FX2 cycles (83 ns each) spent in
+; DELAY_CYCLES, on top of the instructions around them. The defaults are for
+; the Driver Board plugged straight into the LT48 (hardware description,
+; section 5.2, and the LT48 timings T_... of the parallel interface spec,
+; section 5.1). Each can be set from the command line for the timing sweep
+; (tools/timing_sweep.py): ASEMW ... /DEFINE:SET_STROBE_LOW:4
 ; FIXME measure on a scope and with cables (test plan, section 7.2).
 ; About twice the LT48's minimum each, until measured.
-STROBE_LOW_LOOPS    EQU 2       ; nStrobe low: 10 cycles, 0.83 us (T_strobe
-                                ; 500 ns; the slow rising edge only
+        IFDEF SET_STROBE_LOW
+STROBE_LOW_CYCLES   EQU SET_STROBE_LOW
+        ELSE
+STROBE_LOW_CYCLES   EQU 8       ; nStrobe low: 10 cycles, 0.83 us (T_strobe
+        ENDIF                   ; 500 ns; the slow rising edge only
                                 ; lengthens the pulse at the LT48)
 ; nStrobe released to the first Busy sample: at least 13 cycles, 1.08 us
 ; (T_rise_0 + T_send = 1.03 us). Not a delay loop: the work done after each
@@ -195,13 +200,42 @@ STROBE_LOW_LOOPS    EQU 2       ; nStrobe low: 10 cycles, 0.83 us (T_strobe
 FAST_POLL_ROUNDS    EQU 8       ; Busy polled in a tight loop for 8 rounds of
                                 ; 3 samples (15 cycles, 1.25 us each), then
                                 ; the timed wait with its Driver Board checks
-BACK_DATA_LOOPS     EQU 3       ; Busy seen low to the first BackData
-                                ; sample: at least 13 cycles, 1.08 us
+        IFDEF SET_BACK_DATA
+BACK_DATA_CYCLES    EQU SET_BACK_DATA
+        ELSE
+BACK_DATA_CYCLES    EQU 11      ; Busy seen low to the first BackData
+        ENDIF                   ; sample: 13 cycles, 1.08 us
                                 ; (T_back 500 ns). BackMux rose again at the
                                 ; end of the previous read, a whole strobe
                                 ; cycle before (T_rise_0 + T_mux)
-BACK_MUX_LOOPS      EQU 2       ; BackMux low to the second sample: 13
-                                ; cycles, 1.08 us (T_fall_0 400 ns + T_mux)
+        IFDEF SET_BACK_MUX
+BACK_MUX_CYCLES     EQU SET_BACK_MUX
+        ELSE
+BACK_MUX_CYCLES     EQU 8       ; BackMux low to the second sample: 13
+        ENDIF                   ; cycles, 1.08 us (T_fall_0 400 ns + T_mux)
+
+; -----------------------------------------------------------------------------
+; DELAY_CYCLES n - spend exactly n FX2 cycles, 0 <= n <= 767.
+; Up to 4 cycles as NOPs (1 cycle each); from 5 cycles "mov R1,#k" (2)
+; plus "djnz R1,$" (3 per pass) plus 0..2 NOPs.
+; Uses: R1 (from 5 cycles)
+; -----------------------------------------------------------------------------
+DELAY_CYCLES MACRO n
+        IF (n) < 0 OR (n) > 767
+        $ERROR (DELAY_CYCLES: 0..767 cycles)
+        ENDIF
+        IF (n) < 5
+        REPT (n)
+        nop
+        ENDM
+        ELSE
+        mov     R1, #((n) - 2) / 3
+        djnz    R1, $
+        REPT ((n) - 2) MOD 3
+        nop
+        ENDM
+        ENDIF
+        ENDM
 ; Driver Board detection, power-up and monitoring (hardware description,
 ; section 5)
 DETECT_TOGGLES      EQU 4       ; nStrobe low/high pairs that PD0 must follow
@@ -1269,8 +1303,7 @@ strobes_on_pins:
         mov     PIN_NCOMMAND, C         ; nCommand for the first byte
         clr     PIN_NSTROBE
         mov     R6, command_rest        ; nCommand for the later bytes
-        mov     R1, #STROBE_LOW_LOOPS
-        djnz    R1, $
+        DELAY_CYCLES STROBE_LOW_CYCLES
         mov     A, mid_action
         cjne    A, #ACT_READ, pins_not_read
         sjmp    read_first_release
@@ -1286,8 +1319,7 @@ pins_failed:                            ; A = ReturnCode
         ; nStrobe low for 10 cycles.
 wait_busy_low:
         clr     PIN_NSTROBE
-        mov     R1, #STROBE_LOW_LOOPS
-        djnz    R1, $
+        DELAY_CYCLES STROBE_LOW_CYCLES
 wait_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
         djnz    R5, wait_next
@@ -1314,16 +1346,14 @@ wait_poll:
         ; together and stored after the release.
 read_busy_low:
         clr     PIN_NSTROBE             ; the strobe starts; read meanwhile
-        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
-        djnz    R1, $
+        DELAY_CYCLES BACK_DATA_CYCLES   ; T_back after Busy low
         mov     A, IOD                  ; BackData 4..1 on PD6..PD3
         clr     PIN_BACKMUX
         rl      A
         swap    A
         anl     A, #0Fh
         mov     B, A                    ; bits 3..0
-        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
-        djnz    R1, $
+        DELAY_CYCLES BACK_MUX_CYCLES    ; T_fall_0 + T_mux
         mov     A, IOD                  ; bits 7..4
         setb    PIN_BACKMUX
         setb    PIN_NSTROBE             ; the LT48 takes the next byte
@@ -1358,16 +1388,14 @@ read_poll:
         ; Not due: as for "wait". Due: Busy seen low -> T_back, read both
         ; nibbles, test -> nStrobe low only if the test passed.
 test_due_busy_low:
-        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
-        djnz    R1, $
+        DELAY_CYCLES BACK_DATA_CYCLES   ; T_back after Busy low
         mov     A, IOD                  ; BackData 4..1 on PD6..PD3
         clr     PIN_BACKMUX
         rl      A
         swap    A
         anl     A, #0Fh
         mov     B, A                    ; bits 3..0
-        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
-        djnz    R1, $
+        DELAY_CYCLES BACK_MUX_CYCLES    ; T_fall_0 + T_mux
         mov     A, IOD                  ; bits 7..4
         setb    PIN_BACKMUX
         rl      A
@@ -1382,8 +1410,7 @@ test_due_busy_low:
         jnz     test_failed
 test_busy_low:
         clr     PIN_NSTROBE
-        mov     R1, #STROBE_LOW_LOOPS
-        djnz    R1, $
+        DELAY_CYCLES STROBE_LOW_CYCLES
 test_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
         acall   count_array_test_strobe
@@ -1436,16 +1463,14 @@ test_ended:                             ; A = ReturnCode
 ; Time: 42 cycles (3.5 us) including the call and the return.
 ; -----------------------------------------------------------------------------
 read_back_byte:
-        mov     R1, #BACK_DATA_LOOPS    ; T_back after Busy low
-        djnz    R1, $
+        DELAY_CYCLES BACK_DATA_CYCLES   ; T_back after Busy low
         mov     A, IOD                  ; BackData 4..1 on PD6..PD3
         clr     PIN_BACKMUX
         rl      A
         swap    A
         anl     A, #0Fh
         mov     B, A                    ; bits 3..0
-        mov     R1, #BACK_MUX_LOOPS     ; T_fall_0 + T_mux
-        djnz    R1, $
+        DELAY_CYCLES BACK_MUX_CYCLES    ; T_fall_0 + T_mux
         mov     A, IOD
         setb    PIN_BACKMUX
         rl      A

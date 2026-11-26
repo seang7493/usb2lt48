@@ -378,6 +378,16 @@ class CPU:
             self.A, I[b1] = I[b1], self.A
             return pc + 2
         if op == 0xD3: self.C = 1; return pc + 1                        # setb C
+        if op == 0x00: return pc + 1                                    # nop
+        if 0x68 <= op <= 0x6F: self.A ^= I[op - 0x68]; return pc + 1    # xrl A,Rn
+        if op in (0x76, 0x77): I[I[op - 0x76]] = b1; return pc + 2      # mov @Ri,#data
+        if op == 0xC0: self.push(I[b1]); return pc + 2                  # push direct
+        if op == 0xD0: I[b1] = self.pop(); return pc + 2                # pop direct
+        if 0x28 <= op <= 0x2F:                                          # add A,Rn
+            t = self.A + I[op - 0x28]
+            self.C = 1 if t > 255 else 0
+            self.A = t
+            return pc + 1
 
         raise Exception("unimplemented opcode %02X at %04X" % (op, pc))
 

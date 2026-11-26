@@ -221,6 +221,30 @@ Decision: write the delays parametric from the start, with defaults for
 no cable, and find the real values by experiment (margin test, test plan
 §7.2).
 
+### Exact cycle counts: DELAY_CYCLES
+
+The three pin delays are now cycle counts, `STROBE_LOW_CYCLES`,
+`BACK_DATA_CYCLES` and `BACK_MUX_CYCLES`, spent by the macro
+`DELAY_CYCLES n`: up to 4 cycles as NOPs, from 5 cycles `mov R1,#k` +
+`djnz R1,$` + 0..2 NOPs, so every n from 0 is exact. The defaults (8, 11,
+8) give the same code as the old loop counts (2, 3, 2), byte for byte.
+
+For the margin test the assembler sets them from the command line:
+`ASEMW ... /DEFINE:SET_STROBE_LOW:4`. (ASEM-51 cannot test with IFNDEF a
+symbol the source itself defines: it is defined by pass 2, so the result
+differs between the passes. Hence the separate `SET_...` names.)
+
+At the FX2's pins (emulator, `firmware/test/measure_delays.py`) each
+delay adds a fixed number of cycles of surrounding code: strobe low =
+STROBE_LOW_CYCLES + 2; the Busy sample that saw Busy low to the first
+nibble read = BACK_DATA_CYCLES + 6; BackMux low to the second nibble read
+= BACK_MUX_CYCLES + 6. Shipped: 10, 17 and 14 cycles.
+
+A run-time setting would need a variable-length delay on the critical
+path (a jump into a NOP ladder costs ~6 cycles even at zero), so a
+measured value for a cable is better built in, or chosen by the shim from
+a few prebuilt values (T.B.D. once cables have been measured).
+
 ## Abort bit check
 
 Compare each USB2LT48 opcode's a bit (bit 3) with the expected a before

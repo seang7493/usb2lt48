@@ -306,3 +306,59 @@ and T_sreset are now in the parallel interface spec (sections 5.1, 7).
 - Padding: D0h, as the vendor's application and for the reasons in the
   parallel interface spec, 5.1 (harmless as an opcode and as FPGA data).
   00h is not safe: as FPGA data it drives socket pin 0 low.
+
+## Pin timing sweep with the LT48's own test handlers (2026-11-26, v0.7)
+
+`tools/timing_sweep.py`, `shim/test/test_timing.c`, handlers in
+`firmware/lt48_test/lt48_timing.a51` (LABTOOL_OP_71 receive check, 72
+send check; results in LT48 internal RAM 70h..7Eh). Test plan 7.2,
+"margin test".
+
+**LABTOOL_OP_39 and 3A take Count + 1 bytes** (firmware 2.20). The
+parallel spec's symbol table calls their Nl,Nm a "Count", but a count of
+1 wrote two bytes (4100h and 4101h both 5Ah) and read two bytes, with the
+LT48 in step afterwards. So Nm:Nl is the number of bytes minus one, like
+Nn of the other opcodes. FIXME the spec (owner's decision).
+
+Found the hard way: the first handler load sent Count = 340 for 340
+bytes, so the LT48 took the next command's opcode (3Ah) as data and fell
+out of step. The bytes after that were taken as commands, by the byte
+stream most likely 2A (Pulse VHH2, P1 55h, Tu 0), 55 (current limit DAC,
+Vc 0) and 41 (Start/Stop Oscillator), then FPGA writes; the read-back
+was all FFh. ZIF socket empty, no supply rails set. Recovered with
+LABTOOL_OP_49 AA 55 (Panic), then a soft reset (50 AA 55); version string
+and echo correct afterwards. The test program now reads the code back
+before anything runs it, and puts RET at both entries if it differs.
+Lesson: an untried command with a length field is tried first with a
+data-mode byte after it, so that a wrong length goes to the FPGA.
+
+Method:
+
+- A firmware variant per step, one delay changed by `/DEFINE:SET_...`
+  (exact FX2 cycles, `DELAY_CYCLES`). Only the burst runs on the variant:
+  the opcode 71h or 72h (command mode, from the idle data FFh, so its bits
+  only fall), then data mode only. Loading the handlers, clearing and
+  reading the results run on the default firmware: a lost strobe inside
+  an ordinary command would make the bytes after it opcodes.
+- Strobe width: receive check, TT 2C (the wait loop), patterns 00/FF
+  (all data bits rise together), 55/AA, a count. The LT48 counts strobes
+  and compares every byte.
+- T_back, T_mux: send check, TT 2E (the read loop), replies 0F/F0, 5A/A5,
+  3C/C3: the nibbles differ and both change on every byte.
+- Controls on the default firmware (`test_timing controls`): a damaged
+  byte is reported at its index; announced-but-missing strobes end in the
+  handler's timeout with the exact count, for both checks. All pass.
+
+Results, Driver Board plugged straight into the LT48 (label "direct"):
+
+| Delay | Shipped | Swept | Failures | Lowest pass | At the FX2 pins then |
+|---|---|---|---|---|---|
+| STROBE_LOW_CYCLES | 8 | 0..8 | 0 | 0 | strobe low 2 cycles (167 ns) |
+| BACK_DATA_CYCLES | 11 | 0..11 | 0 | 0 | Busy seen low to nibble 6 cycles (0.5 us) |
+| BACK_MUX_CYCLES | 8 | 0..8 | 0 | 0 | BackMux to nibble 6 cycles (0.5 us) |
+
+3 patterns x 20,000 strobes per step, 1.92 million strobes. Then all three
+at 0 together: 20 rounds x 6 patterns x 20,000 = 2.4 million strobes, no
+failures. So with no cable the instructions around each pin change are
+enough; the delay loops add nothing needed. Not yet known: what a cable
+needs (rerun with `--label`), and the margin at the LT48 end (CRO).

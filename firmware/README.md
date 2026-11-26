@@ -12,6 +12,9 @@ the stock opcode handler at 002Fh. Nothing is flashed.
 | `test/sim8051.py` | Small 8051 emulator plus a model of the stock opcode loop, for testing on a PC |
 | `test/sim_hw.py` | Pin model: ports, Driver Board and an LT48, with checks for electrical hazards and timing at the LT48 |
 | `test/test_extension.py` | Tests for the current version (reads variable addresses from the .lst) |
+| `test/measure_delays.py` | The pin delays of a build in FX2 cycles at the FX2's pins (for the timing sweep and the CRO) |
+| `lt48_test/lt48_timing.a51` | Not for the FX2: test handlers that run on the LT48's own MCU as soft opcodes 71h and 72h, for the timing sweep (`tools/timing_sweep.py`) |
+| `test/test_lt48_timing.py` | Emulator tests of those handlers |
 
 The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V0.1.md`; notes on writing this code are in
@@ -46,7 +49,7 @@ From the repository root:
 
 ```
 tools\build_firmware.cmd                      (assemble: build\usb2lt48.hex, .lst)
-python firmware\test\test_extension.py        (optional: run the tests on the PC)
+python firmware\test\test_extension.py        (optional: run the tests on the PC) firmware\test\test_lt48_timing.py      (optional: the LT48 test handlers)
 build\usb2lt48_load.exe                       (load into the adapter and self-test)
 ```
 

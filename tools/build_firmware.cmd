@@ -9,4 +9,7 @@ if not exist "%ASEMW%" (
 )
 if not exist build mkdir build
 "%ASEMW%" firmware\usb2lt48.a51 build\usb2lt48.hex build\usb2lt48.lst /INCLUDES:firmware
+if errorlevel 1 exit /b %ERRORLEVEL%
+rem The LT48's own test handlers for the timing sweep: build\lt48_timing.hex
+"%ASEMW%" firmware\lt48_test\lt48_timing.a51 build\lt48_timing.hex build\lt48_timing.lst
 exit /b %ERRORLEVEL%

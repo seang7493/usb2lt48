@@ -290,10 +290,19 @@ transport.
   bounce), 55h/AAh (adjacent lines switching opposite ways, crosstalk).
 - Both nCommand levels, Receive Schedules with and without returned
   data, and long runs of 255-strobe operations.
-- **Margin test:** a diagnostic setting in the extension shortens the
-  delays (strobe width, Busy-sampling delay, BackMux settling) step by
-  step, to find where errors start. The nominal delays should have a
-  clear margin; how much is the useful result of this test.
+- **Margin test:** shorten the delays (strobe width, Busy-sampling delay,
+  BackMux settling) step by step, to find where errors start. The nominal
+  delays should have a clear margin; how much is the useful result of this
+  test. Done as `tools/timing_sweep.py`: each step is a firmware variant
+  built with one delay changed (exact FX2 cycles, `/DEFINE:SET_...`), so
+  the code measured is the code that ships, with no diagnostic setting in
+  the extension. The LT48 checks every strobe itself, with our own soft
+  opcodes (`firmware/lt48_test/`): a count and a pattern compare on the
+  LT48 side for strobes, a pattern of replies for the nibble reads.
+  `test_timing controls` proves the check catches a damaged byte and
+  missing strobes. Only the test burst runs on the variant; everything in
+  command mode runs on the default firmware, since a lost strobe inside an
+  ordinary command would turn the bytes after it into opcodes.
 - Conditions worth varying: a USB hub in between, other USB traffic on
   the same controller (for example copying to a USB disk), and CPU load on
   the PC.

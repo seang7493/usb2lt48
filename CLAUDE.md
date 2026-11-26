@@ -99,7 +99,17 @@ build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
                                               byte checked (ZIF socket empty; Ctrl+C stops)
 build\usb2lt48_run.exe [LT48WDR.exe]          the application with the shim (USB2LT48_LOG=file logs)
+python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
+build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
+python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
+                                              cycle count; --set a=N,b=N --rounds R soaks one
+python firmware\test\measure_delays.py [HEX]  pin delays of a build in FX2 cycles
 ```
+
+LT48 commands with a length (LABTOOL_OP_39/3A take Count+1 bytes!): try a
+new one with a data-mode byte after it, so a wrong length goes to the FPGA,
+not the command interpreter. A lost or extra byte inside a command makes
+the following bytes opcodes.
 
 `tools\msvc.cmd` finds Visual Studio with vswhere and sets up the compiler
 environment. ASEM-51 for Windows is in `third_party\asem51\` (use
