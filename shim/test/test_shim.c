@@ -424,7 +424,9 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
                 || f->reply_len + 4 + u48_max_in_bytes(rrr, strobes) > f->max_packet
                 || (strobes && n_out < 1) || pos > len)
                 f->limit_violations++;
-            rc = fx2_opportunity(f, fx2_actions[rrr][0], fill, &n_in, in);
+            /* no strobes: FinalTest and FinalRead apply "last" to the over byte */
+            rc = fx2_opportunity(f, fx2_actions[rrr][strobes == 0 && (rrr == RS_FINAL_TEST || rrr == RS_FINAL_READ)
+                                                     ? 2 : 0], fill, &n_in, in);
             for (k = 0; rc == RC_SUCCESS && k < strobes; k++) {
                 u8 b = out[k < n_out ? k : n_out - 1];
                 int command = (cc == 3) || (cc == 2 && k == 0);
@@ -753,7 +755,7 @@ static void golden_tests(void)
     {   /* ignore bits, period, ArrayTest of 6 strobes, read for CheckBitsActual */
         static const u8 e[] = { 0x33, 0x05, 0xF0, 0xFF, 0x34, 0x06, 0x03, 0x00,
                                 0x76, 0x07, 0x07, 0x06, 0x11, 0x22, 0x33, 0x00, 0x00, 0x00,
-                                0x74, 0x08, 0x01, 0x00 };
+                                0x73, 0x08, 0x01, 0x00 };   /* FinalRead, no strobes */
         expect_packets("TT 2D (2 vectors of 3): assertion settings, ArrayTest, CheckBitsActual read", e, sizeof e);
     }
     lt48_free(&shim_side.lt);

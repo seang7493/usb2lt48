@@ -174,6 +174,11 @@ can hang until the adapter is unplugged.
   (driver spec 3.3), and closing the session in DLL_PROCESS_DETACH
   (DataMan-48 exits without KP_CLOSE; pending reads would keep the
   process from ending). Stale FX2 replies are drained on open.
+  DataMan-48 also read an EEPROM (488 transfers, one code-2 retry).
+- **Extension v0.6**: with StrobeCount 0, FinalTest/FinalRead test or
+  read the "over" byte (the over byte is also the last one); FinalSkip and
+  FinalWait still only wait. Shim spec 4.5 and 4.7.2. The shim reads the
+  over byte with FinalRead and needs v0.6.
 
 ## Next steps
 

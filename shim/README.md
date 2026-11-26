@@ -57,7 +57,7 @@ BufferPtr and ResumeData follow from the number of strobes produced.
 
 - Export prefix `U48_`; hook installer `U48_InstallHooks` (also usable as a
   thread start routine for the launcher).
-- KP_OPEN finds the adapter, checks that the extension (0.5 or later) is
+- KP_OPEN finds the adapter, checks that the extension (0.6 or later) is
   loaded and enters USB2LT48_MODE with DRIVER_POWER. Without an adapter or
   extension the plug-in handle is 0 and a message box says why. Without the
   Driver Board or a powered LT48 the handle is still given; a message box

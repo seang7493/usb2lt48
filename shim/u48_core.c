@@ -50,7 +50,7 @@ int u48_max_in_bytes(int schedule, int strobes)
 {
     switch (schedule) {
     case RS_FINAL_SKIP: case RS_FINAL_WAIT: return 0;
-    case RS_FINAL_TEST: case RS_FINAL_READ: return strobes > 0 ? 1 : 0;
+    case RS_FINAL_TEST: case RS_FINAL_READ: return 1;  /* the over byte if no strobes */
     case RS_OVERLAPPED_SKIP: case RS_OVERLAPPED_WAIT: return strobes > 0 ? strobes : 1;
     case RS_ARRAY_TEST: return 1;
     default: return strobes;            /* RS_ARRAY_READ */
@@ -299,12 +299,13 @@ static int fill_data_op(U48Job *j, U48Op *op, int strobes, int out_room, int in_
     return 4 + op->n_out <= out_room && 4 + op->max_in <= in_room;
 }
 
-/* A 0-strobe operation that reads the byte waiting before any strobe. */
+/* A 0-strobe operation that reads the byte waiting before any strobe:
+   FinalRead with no strobes reads the "over" byte (shim spec 4.5). */
 static int fill_over_read(U48Job *j, U48Op *op, int role, int out_room, int in_room)
 {
     memset(op, 0, sizeof *op);
     op->kind = U48_OP_DATA;
-    op->opcode = (u8)(CC_NOT_COMMAND | (j->nn ? j->nn : NN_BOTH) | RS_OVERLAPPED_SKIP);
+    op->opcode = (u8)(CC_NOT_COMMAND | (j->nn ? j->nn : NN_BOTH) | RS_FINAL_READ);
     op->first_strobe = role == U48_ROLE_TRAILING ? j->total : 0;
     op->max_in = 1;
     op->role = role;

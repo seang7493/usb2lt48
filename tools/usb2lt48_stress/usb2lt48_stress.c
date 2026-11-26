@@ -122,6 +122,15 @@ static const BYTE schedule_actions[8][3] = {
     { ACT_TEST, ACT_TEST, ACT_TEST },   /* ArrayTest (tested only when due) */
     { ACT_WAIT, ACT_READ, ACT_READ },   /* ArrayRead */
 };
+/* The "over" action. With no strobes the over byte is also the last one:
+   FinalTest and FinalRead apply their "last" action to it. */
+static int over_action(int schedule, int strobes)
+{
+    if (strobes == 0 && (schedule == FINAL_TEST || schedule == FINAL_READ))
+        return schedule_actions[schedule][2];
+    return schedule_actions[schedule][0];
+}
+
 /* Bits filled with 1s for the nibbles not read, by "nn" */
 static const BYTE nibble_fill[4] = { 0xFF, 0xF0, 0x0F, 0x00 };
 
@@ -131,7 +140,7 @@ static const BYTE nibble_fill[4] = { 0xFF, 0xF0, 0x0F, 0x00 };
 static int max_in_bytes(int schedule, int strobes)
 {
     switch (schedule) {
-    case FINAL_TEST: case FINAL_READ:           return strobes > 0 ? 1 : 0;
+    case FINAL_TEST: case FINAL_READ:           return 1;   /* the over byte if no strobes */
     case OVERLAPPED_SKIP: case OVERLAPPED_WAIT: return strobes > 0 ? strobes : 1;
     case ARRAY_TEST:                            return 1;
     case ARRAY_READ:                            return strobes;
@@ -195,6 +204,8 @@ static void add_data_op(Builder *b, int command, int nibbles, int schedule, int 
     BYTE fill = nibble_fill[nibbles];
     int i, n_in = 0;
 
+    /* a FinalRead without strobes would read a byte not known yet */
+    if (b->last_sent < 0 && over_action(schedule, strobes) == ACT_READ) schedule = FINAL_WAIT;
     o[0] = (BYTE)((command << 6) | (nibbles << 4) | schedule);
     o[1] = b->seq;
     o[2] = (BYTE)(1 + n_out);
@@ -204,7 +215,7 @@ static void add_data_op(Builder *b, int command, int nibbles, int schedule, int 
     e[0] = RC_SUCCESS;
     e[1] = b->seq;
     e[3] = (BYTE)strobes;
-    if (schedule_actions[schedule][0] == ACT_READ)
+    if (over_action(schedule, strobes) == ACT_READ)
         e[4 + n_in++] = (BYTE)(b->last_sent | fill);
     for (i = 0; i < strobes; i++) {
         int action = schedule_actions[schedule][i < strobes - 1 ? 1 : 2];

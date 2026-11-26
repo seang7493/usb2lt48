@@ -314,7 +314,7 @@ t("OverlappedWait, no strobes and no OutBytes: over only",
 t("FinalSkip and FinalWait return nothing",
   data(opcode(FINAL_SKIP), 7, 2, [7, 8]) + data(opcode(FINAL_WAIT), 8, 1, [9]),
   reply(SUCCESS, 7, 2) + reply(SUCCESS, 8, 1))
-t("FinalRead with no strobes returns nothing", data(opcode(FINAL_READ), 9, 0, [0x11]), reply(SUCCESS, 9, 0))
+t("FinalRead with no strobes reads the over byte", data(opcode(FINAL_READ), 9, 0, [0x11]), reply(SUCCESS, 9, 0, [9]))
 check("an OutByte without a strobe is not sent", var("last_sent_byte"), 9)
 t("more strobes than OutBytes: the last one is sent again",
   data(opcode(ARRAY_READ), 10, 4, [0x21, 0x22]), reply(SUCCESS, 10, 4, [0x21, 0x22, 0x22, 0x22]))
@@ -344,7 +344,9 @@ t("FinalTest passes: bit 0 is 1, nothing returned", data(opcode(FINAL_TEST), 2, 
 t("FinalTest fails: errant byte returned, rest discarded",
   data(opcode(FINAL_TEST), 3, 2, [0x01, 0xF6]) + config(HOWFN, 4, 0), reply(ASSERT_FAILED, 3, 2, [0xF6]))
 check("expected a toggled", var("expected_a"), A_BIT)
-t("FinalTest without strobes tests nothing", data(opcode(FINAL_TEST, a=1), 5, 0, [0x00]), reply(SUCCESS, 5, 0))
+t("FinalTest without strobes tests the over byte: passes",
+  data(opcode(FINAL_SKIP, a=1), 5, 1, [0x01]) + data(opcode(FINAL_TEST, a=1), 0x25, 0, [0x00]),
+  reply(SUCCESS, 5, 1) + reply(SUCCESS, 0x25, 0))
 t("nibbles not read are 1s and never fail",
   data(opcode(FINAL_TEST, NIBBLE_HIGH, a=1), 6, 1, [0x00]), reply(SUCCESS, 6, 1))
 t("AssertionCheckIgnoreBits 0000h: all bits tested",
@@ -374,6 +376,11 @@ t("counter = period, over byte passes",
   + data(opcode(ARRAY_TEST, a=1), 22, 1, [1]),
   [SUCCESS, 20] + reply(SUCCESS, 21, 1) + reply(SUCCESS, 22, 1))
 check("counter: tested at over, then one strobe", var("check_counter", 2), 1)
+t("FinalTest without strobes tests the over byte: fails",
+  data(opcode(FINAL_SKIP, a=1), 23, 1, [0xF6]) + data(opcode(FINAL_TEST, a=1), 24, 0, []),
+  reply(SUCCESS, 23, 1) + reply(ASSERT_FAILED, 24, 0, [0xF6]))
+check("expected a toggled", var("expected_a"), 0)
+check("FinalTest leaves the counter alone", var("check_counter", 2), 1)
 
 # -----------------------------------------------------------------------------
 group("Data transfer packing checks")
@@ -459,6 +466,12 @@ timed("the next operation's 'over' waits for it (time between packets not counte
       data(opcode(OVERLAPPED_SKIP), 18, 0, []), reply(SUCCESS, 18, 0, [0x12]), 500, 700)
 timed("no strobe, no pending Busy: no wait",
       data(opcode(OVERLAPPED_WAIT), 19, 0, []), reply(SUCCESS, 19, 0, [0x12]), 0, 60)
+t("strobe and leave Busy pending", data(opcode(FINAL_SKIP), 0x40, 1, [0x14]), reply(SUCCESS, 0x40, 1))
+timed("FinalRead without strobes: waits for Busy, then reads the over byte",
+      data(opcode(FINAL_READ), 0x41, 0, []), reply(SUCCESS, 0x41, 0, [0x14]), 500, 700)
+t("strobe and leave Busy pending", data(opcode(FINAL_SKIP), 0x42, 1, [0x15]), reply(SUCCESS, 0x42, 1))
+timed("FinalSkip without strobes still waits for Busy",
+      data(opcode(FINAL_SKIP), 0x43, 0, []), reply(SUCCESS, 0x43, 0), 500, 700)
 
 t("BusyDurationTimeout 2500: 10 ms", config(BUSY, 20, 2500), [SUCCESS, 20])
 t("LoopbackBusyDuration 9900 us: within the timeout", config(LOOPBACK_BUSY, 21, 9900), [SUCCESS, 21])
@@ -655,6 +668,10 @@ t("FinalSkip, then OverlappedSkip: the over byte waits for Busy",
   data(opcode(FINAL_SKIP), 14, 1, [0x50]) + data(opcode(OVERLAPPED_SKIP), 15, 0, []),
   reply(SUCCESS, 14, 1) + reply(SUCCESS, 15, 0, [0x51]))
 check("BackMux left high", hw.out["backmux"], 1)
+hw.received.clear()
+t("FinalRead without strobes: the byte the LT48 presents, nothing sent",
+  data(opcode(FINAL_READ), 0x35, 0, []), reply(SUCCESS, 0x35, 0, [0x51]))
+check("no strobe", hw.received, [])
 
 hw.response = lambda byte, command: byte    # echo: bit 0 is the pass/fail bit
 t("FinalTest passes", data(opcode(FINAL_TEST), 16, 2, [0x00, 0x01]), reply(SUCCESS, 16, 2))
@@ -668,6 +685,9 @@ t("a vector split across operations is tested at its end",
   config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
   [SUCCESS, 21] + reply(SUCCESS, 22, 1) + reply(SUCCESS, 23, 2))
 check("counter: one byte into the next vector", var("check_counter", 2), 1)
+t("FinalTest without strobes tests the byte the LT48 presents",
+  data(opcode(FINAL_SKIP), 0x36, 1, [0x01]) + data(opcode(FINAL_TEST), 0x37, 0, []),
+  reply(SUCCESS, 0x36, 1) + reply(SUCCESS, 0x37, 0))
 
 hw.busy_us = 5000
 t("BusyDurationTimeout 250 (1 ms)", config(BUSY, 24, 250), [SUCCESS, 24])

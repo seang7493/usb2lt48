@@ -11,7 +11,7 @@
 
 typedef struct U48Usb U48Usb;
 
-/* Finds the adapter, checks the firmware and that the extension (0.5 or
+/* Finds the adapter, checks the firmware and that the extension (0.6 or
    later) is loaded, and posts the reads. NULL on failure, with the reason
    in why. */
 U48Usb *u48_usb_open(char *why, int why_size);

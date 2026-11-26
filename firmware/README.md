@@ -17,7 +17,10 @@ The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V0.1.md`; notes on writing this code are in
 `docs/notes/extension-notes.md`.
 
-## Current state: version 0.5
+## Current state: version 0.6
+
+Version 0.6: with StrobeCount 0, FinalTest and FinalRead wait for Busy and
+then test or read the "over" byte (shim spec 4.5); before, they only waited.
 
 Answers every opcode the stock firmware passes on. Enters and leaves
 USB2LT48_MODE on the pins (taking them over from the stock firmware and

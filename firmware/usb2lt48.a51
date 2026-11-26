@@ -43,6 +43,8 @@
 ;             OutBytes and StrobeCount, all eight Receive Schedules, Receive
 ;             Nibble options, assertion tests, BusyDurationTimeout
 ;             (BUSY_TIMEOUT), and on the pins the Command Mode "cc".
+;             With StrobeCount 0, FinalTest and FinalRead test or read the
+;             "over" byte (version 0.6).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -72,7 +74,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0005h   ; version 0.5 (high byte major, low byte minor)
+EXT_VERSION     EQU     0006h   ; version 0.6 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -91,6 +93,8 @@ FIRST_DATA_OPCODE   EQU 40h     ; cc != 00: data transfer operations
 CONFIG_OPTION_MASK  EQU 07h     ; the "fff" bits of a configuration opcode
 ABORT_BIT           EQU 08h     ; the "a" bit of every USB2LT48 opcode
 RECEIVE_SCHEDULE_MASK EQU 07h   ; the "rrr" bits of a data transfer opcode
+TEST_OR_READ_MASK   EQU 06h     ; "rrr" bits that tell FinalTest/FinalRead apart
+FINAL_TEST_OR_READ  EQU 02h     ; ... from the other schedules: 01x
 
 ; Configuration options (the "fff" field)
 OPT_HIGH_ORDER_WORD EQU 0       ; HighOrderWordForNext
@@ -217,7 +221,6 @@ ACT_TEST_IF_DUE     EQU 4       ; ArrayTest: test when the counter reaches the p
 
 ; Largest number of InBytes a Receive Schedule can return
 MAX_IN_NONE         EQU 0       ; none
-MAX_IN_ONE_IF_STROBES EQU 1     ; one if StrobeCount > 0, else none
 MAX_IN_AT_LEAST_ONE EQU 2       ; StrobeCount, but at least one
 MAX_IN_ONE          EQU 3       ; one
 MAX_IN_STROBES      EQU 4       ; StrobeCount
@@ -1528,6 +1531,17 @@ get_receive_schedule:
         mov     A, R1
         movc    A, @A+DPTR
         mov     last_action, A
+
+        ; StrobeCount 0: the "over" byte is also the "last" one. FinalTest
+        ; and FinalRead wait for it (as every Final schedule does) and then
+        ; test or read it; FinalSkip and FinalWait only wait, as before.
+        mov     A, strobe_count
+        jnz     schedule_actions_done
+        mov     A, R7
+        anl     A, #TEST_OR_READ_MASK
+        cjne    A, #FINAL_TEST_OR_READ, schedule_actions_done
+        mov     over_action, last_action
+schedule_actions_done:
         inc     R1
         mov     A, R1
         movc    A, @A+DPTR              ; A = MAX_IN_* rule
@@ -1541,11 +1555,6 @@ max_in_not_one:
         mov     R1, strobe_count
         sjmp    max_in_check
 max_in_not_strobes:
-        cjne    A, #MAX_IN_ONE_IF_STROBES, max_in_not_one_if
-        mov     A, strobe_count
-        jz      max_in_check
-        sjmp    max_in_is_one
-max_in_not_one_if:
         cjne    A, #MAX_IN_AT_LEAST_ONE, max_in_check   ; MAX_IN_NONE
         mov     R1, strobe_count
         mov     A, R1
@@ -1570,8 +1579,8 @@ nibble_fill_table:
 schedule_table:
         DB      ACT_WAIT, ACT_WAIT, ACT_SKIP, MAX_IN_NONE               ; FinalSkip
         DB      ACT_WAIT, ACT_WAIT, ACT_WAIT, MAX_IN_NONE               ; FinalWait
-        DB      ACT_WAIT, ACT_WAIT, ACT_TEST, MAX_IN_ONE_IF_STROBES     ; FinalTest
-        DB      ACT_WAIT, ACT_WAIT, ACT_READ, MAX_IN_ONE_IF_STROBES     ; FinalRead
+        DB      ACT_WAIT, ACT_WAIT, ACT_TEST, MAX_IN_ONE                ; FinalTest
+        DB      ACT_WAIT, ACT_WAIT, ACT_READ, MAX_IN_ONE                ; FinalRead
         DB      ACT_READ, ACT_READ, ACT_SKIP, MAX_IN_AT_LEAST_ONE       ; OverlappedSkip
         DB      ACT_READ, ACT_READ, ACT_WAIT, MAX_IN_AT_LEAST_ONE       ; OverlappedWait
         DB      ACT_TEST_IF_DUE, ACT_TEST_IF_DUE, ACT_TEST_IF_DUE, MAX_IN_ONE   ; ArrayTest
