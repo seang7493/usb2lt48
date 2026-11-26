@@ -4,7 +4,7 @@ USB2LT48 project - Sean Gallagher 2026
 ## 1. Introduction
 
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model numbers.
-The LT48 interfaces to and is controlled by a personal computer running (obselete versions of) the Microsoft Windows operating system.
+The LT48 interfaces to and is controlled by a personal computer running (obsolete versions of) the Microsoft Windows operating system.
 
 The USB2LPT project is an open-source USB adapter exposing a parallel port interface for PC's running windows. Unlike most such adapters, the USB2LPT adapter contains a general purpose microcontroller that can be reprogrammed to run non-standard protocols. 
 
