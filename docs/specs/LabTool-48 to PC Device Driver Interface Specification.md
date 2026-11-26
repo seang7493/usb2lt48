@@ -310,8 +310,8 @@ H4 |  | 25 39 3A 29 26 3B 3C  | 29  |  |  | ## ## 3E 3F 40 ##  |  | 3D 3D 41 42 
 H5 |  |  x  x  x  |  x  x  x  |  |  |  x  |  x  ?  |  x  |  |  x  |  ?  |  |  |  |  |  |  x  x  x  x | H5 
 ---|-------------------------------------------------------------------------------------------------|---
 P1 |  |           |           |  |  |     |  P  T  |     |  P W2  |     |  |  |  |  |  |             | P1
-A1 |  |           |           |  |  |     |  O  I  |     |  L DM  |     |  |  |  |  |  |             | P2
-R1 |  |           |           |  |  |     |  R  M  |     |  U 8B  |     |  |  |  |  |  |             | P3
+A1 |  |           |           |  |  |     |  O  I  |     |  L DM  |     |  |  |  |  |  |             | A1
+R1 |  |           |           |  |  |     |  R  M  |     |  U 8B  |     |  |  |  |  |  |             | R1
 == |  |  x  x  x  |  x  x  x  |  |  |  x  |  T  E  |  x  |  G  |  |  ?  |  |  |  |  |  |  x  x  x  x | ==
 P2 | W2 W2 W2 W2 W2 W2 W2 W2  |  |  |  |  |  A  O  |  |  |  I  |  | W2  |  |  | W2 W2  |  |  |  |  | | P2
 A2 | CM CM CM CM CM CM CM CM  |  |  |  |  |  D  U  |  |  |  N CM  | CM  |  |  | CM CM  |  |  |  |  | | A2
@@ -412,7 +412,7 @@ The fixed-length transfer types are relatively simple and require only a few par
 | --, 39 |  -  I  I  -  - | no Opcode, 2 parameters, nothing returned
 | --, 3A |  -  I  I  I  - | no Opcode, 3 parameters, nothing returned
 | --, 3B |  -  I  I  - O8 | no Opcode, 2 parameters, byte returned
-| --. 3C |  -  I  I  I O8 | no Opcode, 3 parameters, byte returned
+| --, 3C |  -  I  I  I O8 | no Opcode, 3 parameters, byte returned
 | --, 3D |  -  -  -  - O5 | nothing sent, status image returned
 n.b. 0B,27 and 0C,28 seem indistinguishable. The all return the LEAST significant nibble. The application uses 27.
 ```
