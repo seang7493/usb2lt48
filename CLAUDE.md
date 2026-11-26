@@ -190,8 +190,9 @@ can hang until the adapter is unplugged.
   Echo Many 500 strobes 5.1 ms (was 9.5). `firmware/test/
   measure_turnaround.py` measures it. The pin delays (strobe low, T_back,
   T_mux) are ~2x the LT48 minimum until measured on a scope.
-- **LT48 stress test** (`test_shim_stress`): 65 million strobes through
-  the DLL, every byte checked, no failures. LT48 interpreter facts (Busy
+- **LT48 stress test** (`test_shim_stress`): 4 hours, 1.1 billion strobes
+  through the DLL, every byte checked, no failures; all 1 million planted
+  failing vectors reported exactly. LT48 interpreter facts (Busy
   clears on fetch; a strobe is a read or a write; T_sreset 240 ms) are in
   the parallel interface spec (5.1, 7) and `docs/notes/usb2lpt-
   findings.md`. Test padding is D0h, as the vendor's (spec 5.1): never

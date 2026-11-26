@@ -264,6 +264,20 @@ the version string with TT 2E and TT 35, Echo Single with TT 23.
   self-test then got every reply one or two late. Fixed: the loader drains
   the queue (`usb2lpt_drain`, an IN-only read until none comes within
   100 ms) after opening and before each try.
+- 4 hours (seed 368348671, 2026-11-26): 6.72 million rounds, 1.106 billion
+  strobes, no failures; 1,004,650 planted failing vectors, all reported
+  exactly. Throughput stayed flat over the whole run (about 76,000 strobes
+  per second in every 10 s interval):
+
+  | Round   | Rounds    | Strobes     | us/strobe |
+  |---------|-----------|-------------|-----------|
+  | echo38  | 2,015,919 | 526,006,864 | 11.99     |
+  | vectors | 2,015,983 | 526,231,232 | 12.00     |
+  | ver2E   |   671,226 |  24,835,399 | 26.88     |
+  | ver35   |   671,771 |  24,855,527 | 26.86     |
+  | echo23  | 1,342,758 |   4,028,274 | 107.58    |
+
+  The short rounds are dominated by USB round trips, not by the strobes.
 
 The LT48's command interpreter (from the owner, and probed). The Busy rule
 and T_sreset are now in the parallel interface spec (sections 5.1, 7).
