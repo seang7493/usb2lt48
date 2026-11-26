@@ -195,6 +195,8 @@ The **nCommand** pin is ignored when the command decoder is interpreting opcode 
 
 Symbols used for parameter bytes in the command definitions below.
 
+**Counts sent to the LT48 are the number of items minus one**, in one byte (**Nn**) or two (**Nl,Nm**): a count of 0 means one item, so a command with a count always has at least one item. Sending the number of items instead makes the LT48 take one byte too many, and every byte after that is interpreted out of step. Counts returned by the LT48 (**No**) are the actual number of items.
+
 ```plaintext
 Vn - DAC Number [0-3]->(VCCP,VHH1B,VHH1A,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
@@ -209,9 +211,9 @@ AA - Literal 0AAh, The first confirmation byte
 55 - Literal 055h, The second confirmation byte
 Di - Input Data to Opcode. Opcode specific semantics
 Do - Output Data from Opcode. Opcode specific semantics (The data sent from PC to LT48 is ignored)
-Nn - Count-1. Number of items following / length / whatever
-No - Output Count. Number of items following / length / whatever
-Nl,Nm - Count  LSB/MSB
+Nn - Count-1. Number of items following / length / whatever, minus one
+No - Output Count. Number of items following / length / whatever (not minus one)
+Nl,Nm - Count-1 LSB/MSB. Number of items following, minus one
 Xl,Xm - XMem Address LSB,MSB
 Xi - Internal Memory Indirect Address
 ?? - Soft Opcodes can define whatever parameters they like

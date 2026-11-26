@@ -106,9 +106,10 @@ python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware
 python firmware\test\measure_delays.py [HEX]  pin delays of a build in FX2 cycles
 ```
 
-LT48 commands with a length (LABTOOL_OP_39/3A take Count+1 bytes!): try a
-new one with a data-mode byte after it, so a wrong length goes to the FPGA,
-not the command interpreter. A lost or extra byte inside a command makes
+Every count sent to the LT48 (Nn, Nl:Nm) is the number of items minus one
+(parallel spec, section 8); only returned counts (No) are not. Try a new
+command with a length with a data-mode byte after it, so a wrong length
+goes to the FPGA, not the command interpreter. A lost or extra byte inside a command makes
 the following bytes opcodes.
 
 `tools\msvc.cmd` finds Visual Studio with vswhere and sets up the compiler

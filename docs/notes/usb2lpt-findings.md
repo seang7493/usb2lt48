@@ -318,7 +318,8 @@ send check; results in LT48 internal RAM 70h..7Eh). Test plan 7.2,
 parallel spec's symbol table calls their Nl,Nm a "Count", but a count of
 1 wrote two bytes (4100h and 4101h both 5Ah) and read two bytes, with the
 LT48 in step afterwards. So Nm:Nl is the number of bytes minus one, like
-Nn of the other opcodes. FIXME the spec (owner's decision).
+Nn of the other opcodes. The owner: the LT48 uses counts minus one
+everywhere. Now stated for all counts in the parallel spec, section 8.
 
 Found the hard way: the first handler load sent Count = 340 for 340
 bytes, so the LT48 took the next command's opcode (3Ah) as data and fell
