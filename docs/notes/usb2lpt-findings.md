@@ -547,3 +547,71 @@ width, as at 1 ms).
 - The scope stops after a single-shot capture; `:RUN` starts it again
   (`:TRIGger:STATus?` then TRIG or AUTO instead of STOP). Until then a
   readout gives the old capture.
+
+### nStrobe and Busy at the LT48 connector (2026-11-27, test plan 7.3 A1)
+
+Probes on the Driver Board's LT48 connector (component side): CH1 pin 1
+nStrobe, CH2 pin 11 Busy. No cable (the board plugged into the LT48, as
+for C), extension v0.8 as bundled in the shim (shipped delays:
+STROBE_LOW_CYCLES 8, SEND_EXTRA_CYCLES 0). Traffic from an 8 s
+`test_shim_stress` (no failures); single shot on nStrobe falling at
+1.5 V, 2 us per division (4 ns per sample). Five strobes in the capture,
+all alike. Both signals swing to 5 V (the LT48's pull-ups and Busy
+driver).
+
+- **nStrobe falls fast** (one sample) with a short undershoot, then reads
+  about -0.4 V while low: the probe's ground lead, as with PD0.
+- **nStrobe rises slowly** (open collector, pull-up only), from the
+  start of the rise: 0.8 V after 50 ns, 1.5 V after 90 ns, 2.0 V after
+  120 ns, 3.0 V after 205 ns, 4.0 V after 350 ns, 4.5 V after 480 ns,
+  5.0 V after 740..790 ns. That fits T_rise_0 (830 ns to pin high) in the
+  parallel spec, 5.1.
+- **Strobe low:** 0.93 us at 1.5 V (the firmware's 0.83 us plus the
+  rise). T_strobe is 500 ns: about 1.9 times the minimum.
+- **Busy rises 160 ns after nStrobe crosses 1.5 V** on the rising edge
+  (all five strobes the same), i.e. about 250 ns after nStrobe starts to
+  rise. The LT48 acts on the rising edge, as the spec says. Busy's own
+  edges are fast (one or two samples) and clean.
+- The firmware samples Busy no earlier than 1.03 us after the release
+  (T_rise_0 + T_send): about 0.8 us later than Busy is actually high at
+  0 m. Room to shorten, but the 10 m cable needed SEND_EXTRA_CYCLES 3
+  in the timing sweep, so not without cable measurements.
+- **Busy high 1.65..2.15 us** (in steps of about 170 ns) during the
+  stress test's echoes and vectors: much shorter than the 4.5 us that
+  `measure_turnaround.py` assumes.
+- **Busy low to the next nStrobe falling: 3.8..4.1 us**, or 8.6..8.9 us
+  on alternate strobes; strobe to strobe 6.84 us and 11.83 us
+  alternately (5.9 us and 10.9 us from one release to the next fall).
+  With Busy this short, most likely the FX2's per-strobe work after the
+  release sets the pace, not the turnaround: the FX2 is still working
+  when Busy falls (loopback, with no pins, needs 7.7 us per strobe). Which round types the two periods belong to is not known
+  from this capture.
+
+### nStrobe and D0 at the LT48 connector (2026-11-27, test plan 7.3 A2)
+
+As A1, CH2 on pin 2 (D0). Three strobes and three D0 changes in the
+capture (stress test again without failures).
+
+- **D0 changes 2.7..2.8 us after nStrobe rises** (at 1.5 V; twice) and
+  is then stable until well past the next rising edge: hold about 9
+  times T_hold (300 ns). Busy rises 160 ns after nStrobe (A1), so the
+  LT48's register, clocked by Busy (parallel spec 5.1), sees the same
+  margin less 160 ns.
+- **Setup before the rising edge: 2.4, 3.2 and 8.1 us** (D0 at 1.5 V to
+  nStrobe at 1.5 V). T_setup is 100 ns. Once D0 rose 0.44 us *before*
+  nStrobe fell: the data are set before the strobe, as the firmware
+  intends.
+- **D0 rises faster than nStrobe:** 1.5 V after 56 ns, 2.0 V after
+  80 ns, 3.5 V (CMOS high for the 74HC374) after 190 ns, 4.5 V after
+  320 ns, 5.0 V after 430 ns (nStrobe: 3.0 V after 205 ns, 5.0 V after
+  about 770 ns). D0 falls in one or two samples with a 0.5 V undershoot.
+- D0 settles at about 5.7 V high, nStrobe at about 5.15 V (Busy 5.6 V):
+  readings of one probe each, not compared on the same channel.
+  Possibly the load of the 100K to PD0 on nStrobe; not investigated.
+- One strobe in this capture was low for 1.93 us instead of 0.93 us: a
+  read strobe (`read_busy_low`), which stays low while the firmware waits
+  T_back, reads bits 3..0, switches BackMux, waits T_mux and reads bits
+  7..4. Its length is set by BACK_DATA_CYCLES and BACK_MUX_CYCLES, not
+  STROBE_LOW_CYCLES (captures B1/B2).
+- The 2.7 us hold is the firmware's `next_out_byte` after the release:
+  the next byte goes out only then (`wait_next`, `read_next`).
