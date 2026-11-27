@@ -20,12 +20,16 @@ typedef struct U48Usb U48Usb;
    for it again (Retry), 0 to carry on without it (Ignore). */
 typedef int (*U48AskRetry)(const char *text);
 
+/* Tells the user something and waits for OK. */
+typedef void (*U48Tell)(const char *text);
+
 /* Connects: finds the adapter, checks the stock firmware, loads the
    extension if needed and posts the reads. If no adapter is plugged in,
    ask() decides between looking again and giving up (ask may be NULL:
-   give up). NULL on failure, with the reason in why (empty if the user
-   chose Ignore). */
-U48Usb *u48_usb_open(U48AskRetry ask, char *why, int why_size);
+   give up). tell() (may be NULL) reports a disconnect that was recovered
+   without asking. NULL on failure, with the reason in why (empty if the
+   user chose Ignore). */
+U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size);
 
 U48Transport *u48_usb_transport(U48Usb *u);
 

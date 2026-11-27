@@ -290,6 +290,13 @@ static void show_problem(const char *text)
     MessageBoxA(NULL, text, "USB2LT48", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
 }
 
+/* A disconnect recovered without asking (u48_usb.c). */
+static void tell(const char *text)
+{
+    log_printf("Telling: %s\n", text);
+    u48_tell(text);
+}
+
 /* While no adapter is connected: Retry or Ignore (u48_usb.c asks). */
 static int ask_retry(const char *text)
 {
@@ -308,7 +315,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
     log_printf("KP_OPEN %s, timeout %lu\n", kp->pcDriverName ? kp->pcDriverName : "(null)",
                (unsigned long)timeout);
     if (!usb) {
-        usb = u48_usb_open(ask_retry, why, sizeof why);
+        usb = u48_usb_open(ask_retry, tell, why, sizeof why);
         if (!usb) {
             if (why[0]) show_problem(why);
             kp->hKernelPlugIn = 0;

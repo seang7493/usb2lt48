@@ -53,9 +53,13 @@ USB2LPT.SYS fails every call on the old handle at once once the adapter
 has gone (ERROR_DEVICE_REMOVED). After a failed or timed-out call the shim
 probes the adapter with an XRAM read; if it has gone:
 
-1. The handle is closed and the adapter looked for quietly for 2 s: a
-   bumped cable is usually back within that time, and nothing is shown.
-2. Then a box asks: Retry or Ignore. It presses Retry by itself when the
+1. The handle is closed and the adapter looked for for 2 s: a bumped
+   cable is usually back within that time. Then a box with only OK says
+   that the link was interrupted and recovered, and that data may have
+   been corrupted (verify or program again): the user must learn that
+   bumping the cable causes errors.
+2. Otherwise a box asks: Retry or Ignore (it says the same about the
+   data). It presses Retry by itself when the
    adapter is plugged in again. Retry reconnects: drains stale replies,
    loads the extension if it was lost, and the next transfer enters the
    mode again (CHECK_EXTENSION, Driver Board detection and power).
@@ -63,8 +67,13 @@ probes the adapter with an XRAM read; if it has gone:
    boxes come; the adapter is looked for quietly at most once a second and
    picked up when it is plugged in again.
 
-The transfer that hit the fault always fails: how much of it reached the
-LT48 is not known. Without an adapter at KP_OPEN the same box asks; Ignore
+The transfer that hit the fault always fails (as a first-wait timeout):
+how much of it reached the LT48 is not known. The shim does not try to
+bring the LT48 back in step: if the fault cut a command (for example the
+data of an Echo Many), the LT48 takes the next bytes as the rest of it.
+A fault during programming most likely leaves the device in the socket
+wrong anyway; noticing that (verify) and telling the user is the
+application's job. Without an adapter at KP_OPEN the same box asks; Ignore
 then fails the open as before. While the box is open, transfers called
 from the application's window messages fail at once instead of running
 inside the one that is waiting.

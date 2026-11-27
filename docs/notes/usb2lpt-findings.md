@@ -434,7 +434,13 @@ The LT48 stress test through the shim with reconnection
   waiting for Echo Many bytes. After reconnecting, the next bytes went to
   that command: the version-string length came back 55h instead of 21h
   and an echo of FEh came back 4Ch. The stress test's own resynchronising
-  put it right within a round; an application would not. The shim does
-  not resynchronise the LT48 after a reconnection yet.
+  put it right within a round; an application would not. Decided
+  (owner): the shim fails the TT and leaves recovery to the application;
+  a fault during programming most likely spoils the device anyway, which
+  the application's verify has to catch.
+- With the OK box for a quiet recovery: unplugged and straight back in,
+  the adapter was back after 1,703 ms (extension lost and loaded again,
+  so the FX2 had lost power), the box with the data warning appeared, one
+  transfer failed, and the run went on to the end.
 - A bump can keep the FX2 powered (extension in RAM, stale replies
   drained); a real unplug loses the extension.

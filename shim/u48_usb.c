@@ -20,7 +20,9 @@
  * After a failed call the adapter is probed with an XRAM read; if it is
  * gone, the handle is closed and the adapter looked for: first quietly for
  * a short while (a bumped cable is usually back within a second), then
- * through ask() (Retry / Ignore). After Ignore, every call fails at once,
+ * through ask() (Retry / Ignore). A disconnect recovered quietly is still
+ * reported through tell() (OK): the user should know that the link broke
+ * and that data may have been lost. After Ignore, every call fails at once,
  * and the adapter is looked for again quietly at most once a second, so it
  * is picked up when it is plugged back in. The transfer that hit the fault
  * always fails: how much of it reached the LT48 is not known.
@@ -56,6 +58,7 @@ struct U48Usb {
     OVERLAPPED write_ov;
     U48Transport transport;
     U48AskRetry ask;
+    U48Tell tell;
     int ignored;                    /* the user chose Ignore: no more questions */
     DWORD last_search;              /* GetTickCount of the last quiet search */
 };
@@ -274,13 +277,20 @@ static void lost_adapter(U48Usb *u, DWORD err)
             r = connect(u, why, sizeof why);
             if (r == 1) {
                 LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
+                if (u->tell)
+                    u->tell("The USB link to the USB2LPT adapter was interrupted (a bumped cable?) "
+                            "and has been recovered.\n\n"
+                            "The operation in progress failed, and data may have been corrupted. "
+                            "If a device was being programmed, verify it or program it again.");
                 return;
             }
             if (r == 0) break;
         }
     } while (GetTickCount() - start < QUIET_SEARCH_MS);
 
-    _snprintf(text, sizeof text, "The USB2LPT adapter was disconnected.\n\n"
+    _snprintf(text, sizeof text, "The USB2LPT adapter was disconnected. The operation in progress "
+              "failed, and data may have been corrupted: if a device was being programmed, verify it "
+              "or program it again.\n\n"
               "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
               "Ignore: carry on without it. Transfers fail until it is plugged in again.");
     for (;;) {
@@ -394,7 +404,7 @@ static int usb_reload(void *ctx)
 }
 
 /* ---- Opening and closing ------------------------------------------------------------- */
-U48Usb *u48_usb_open(U48AskRetry ask, char *why, int why_size)
+U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size)
 {
     U48Usb *u;
     int i, r;
@@ -405,6 +415,7 @@ U48Usb *u48_usb_open(U48AskRetry ask, char *why, int why_size)
     if (!u) return NULL;
     u->h = INVALID_HANDLE_VALUE;
     u->ask = ask;
+    u->tell = tell;
     u->write_ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     for (i = 0; i < READS; i++) u->reads[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     u->transport.ctx = u;

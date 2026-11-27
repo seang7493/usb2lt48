@@ -237,10 +237,9 @@ can hang until the adapter is unplugged.
 1. Measure the pin timing on a scope (owner) and shorten the delays; then
    the margin test with cables (test plan 7.2). More of the application
    through the shim (owner runs it): programming a device. The XP build.
-2. USB faults: the shim now reconnects (quietly for 2 s, then a Retry /
-   Ignore box; `shim/README.md`). Still to do: try it with real unplugs
-   and bumps (owner), log what happens (error codes, extension and Driver
-   Board survival, LT48 in step), then decide on LT48 resync after a cut
-   command and on an idle watcher thread.
+2. USB faults: done and tried with real bumps and unplugs (findings,
+   2026-11-27). Decided: the shim fails the TT that hit the fault and does
+   not resynchronise the LT48; the application recovers. Open: an idle
+   watcher thread (notice a disconnect before the next transfer).
 3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

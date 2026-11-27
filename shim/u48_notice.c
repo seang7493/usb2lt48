@@ -76,3 +76,10 @@ int u48_ask_retry_ignore(const char *text, int (*present)(void))
     box = NULL;
     return r == IDRETRY;
 }
+
+void u48_tell(const char *text)
+{
+    HWND owner = GetActiveWindow();
+    MessageBoxA(owner, text, "USB2LT48",
+                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | (owner ? 0 : MB_TASKMODAL));
+}

@@ -12,4 +12,8 @@
    Returns 1 for Retry, 0 for Ignore (or closing the box). */
 int u48_ask_retry_ignore(const char *text, int (*present)(void));
 
+/* Shows text in a message box with an OK button, owned by the calling
+   thread's active window, and waits for OK. */
+void u48_tell(const char *text);
+
 #endif
