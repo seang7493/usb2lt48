@@ -797,3 +797,30 @@ v0.9 puts each byte out while nStrobe is held low
 Bundled v0.10, shipped delays, board plugged into the LT48:
 `test_shim_hw` all pass; stress test 60 s, 4.6 million strobes, no
 failures. Not yet measured on a cable.
+
+### 1.8 m cable (2026-11-27, extension v0.10)
+
+Standard printer cable, 1.8 m, from the Driver Board's LT48 connector
+to the LT48.
+
+- Shipped v0.10: `test_shim_hw` all pass; stress test 60 s, 4.7 million
+  strobes, no failures.
+- **Timing sweep** (label "1.8m", `build/timing/sweep_1.8m.txt`): every
+  delay passes at its shortest (strobe low 8 cycles, Busy low to the
+  first nibble 12, BackMux to the second nibble 6, at the FX2 pins),
+  3 patterns x 20,000 strobes per step; SEND_EXTRA_CYCLES 0 passes all
+  six patterns. All three at the shortest together: 10 rounds x
+  6 patterns x 20,000 = 1.2 million strobes, no failures.
+- **Scope, board end** (CH1 nStrobe, CH2 D0, USB-shell ground; two
+  captures with the stress test): nStrobe rises from the release to
+  1.5 V in 140 ns, 2.0 V in 210 ns, 3.0 V in 400 ns, 3.5 V in 530 ns,
+  4.0 V in 690..730 ns (0 m: 3.0 V in 205 ns; 10 m: 1.6 us). D0 the
+  same (3.5 V in 540..550 ns). Released while nStrobe was high: the
+  v0.10 head start.
+- After each release nStrobe stays clean once past 3 V (largest drop
+  0.6 V, 12 releases). Twice, about 8 us after a release, nStrobe and
+  D0 rang together by about 1 V around 5 V (down to 4.6 V): the same on
+  both probes, so ground or common-mode noise from another line
+  switching; far above any threshold.
+- So at 1.8 m the cable costs nothing measurable: the shortest delays
+  pass, as at 0 m.

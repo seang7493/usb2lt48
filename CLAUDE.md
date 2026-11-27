@@ -242,8 +242,9 @@ can hang until the adapter is unplugged.
   a head start (released right after the previous strobe, old OR new);
   only falling bits wait for the strobe. Clean at 0 m. Probe ground: the
   FX2 USB connector's shell, never the cable backshell. Cable length:
-  `docs/notes/cable-length.md` (proposal: board on the LT48, distance
-  through USB, at most about 2 m of parallel cable once 1.8 m is tested).
+  `docs/notes/cable-length.md`: decided, at most 2 m of parallel cable
+  (hardware description 5.2); 1.8 m passes with every delay at its
+  shortest. Distance through USB.
 
 ## Next steps
 

@@ -1,7 +1,7 @@
 # Parallel cable length: decision note
 
-Status: proposed (2026-11-27). For the owner to edit; the supported
-maximum waits for the 1.8 m cable measurements.
+Status: decided (owner, 2026-11-27): at most 2 m of parallel cable,
+in the hardware description, section 5.2.
 
 ## The question
 
@@ -54,10 +54,11 @@ LT48 cycle, and drive only the falling bits while nStrobe is held low
 
 1. Design point: Driver Board on the LT48, no parallel cable; distance
    through USB. Shipped delays tuned for that, with margin.
-2. Supported: up to about 2 m of standard printer cable, once the 1.8 m
-   cable passes the timing sweep and a stress test with the shipped
-   build (T.B.D.). The hardware description and the README then say:
-   at most 2 m of parallel cable; use a USB extension beyond that.
+2. Supported: up to about 2 m of standard printer cable. The 1.8 m
+   cable passed the timing sweep with every delay at its shortest, a
+   1.2 million-strobe soak with all of them shortest together, and a
+   60 s stress test with the shipped build (findings, "1.8 m cable").
+   The hardware description says so (section 5.2).
 3. 10 m: not supported. Possible with a build with `SET_SEND_EXTRA`
    (findings); not promised.
 4. Extension v0.10: the head start for rising data bits (owner: yes).
