@@ -448,3 +448,42 @@ The LT48 stress test through the shim with reconnection
   transfer failed, and the run went on to the end.
 - A bump can keep the FX2 powered (extension in RAM, stale replies
   drained); a real unplug loses the extension.
+
+## The scope over USB (2026-11-27, OWON VDS6104A)
+
+For the pin timing measurements (test plan 7.3). No command manual was
+found (searched: OWON's PC-scope and handheld manuals, other makers'
+SCPI lists); everything here was found by trying.
+
+- USB ID 5345:1235, a USBTMC device (class FE/03/01). Works with NI-VISA
+  and pyvisa: resource `USB0::0x5345::0x1235::<serial>::INSTR`. `*IDN?`
+  gives `OWON VDS6104A <serial> V2.0.2.011`. OWON's own PC program talks
+  to it too.
+- OWON's command dialect, not the common `:CHANnel1:` / `:TIMebase:`
+  forms. Unknown commands get no answer at all (a read then times out),
+  not an error.
+- Answered (values as the scope was set): `:HORIzontal:SCALe?` 200us,
+  `:HORIzontal:OFFSet?` 0.00, `:CH1:SCALe?` 50.0mV, `:CH1:OFFSet?`
+  2.000000e+00 (divisions), `:CH1:COUPling?` DC, `:CH1:PROBe?` 10.0,
+  `:ACQuire:MODE?` SAMPle, `:ACQuire:DEPMEM?` 10K, `:TRIGger:STATus?`
+  AUTO, `:TRIGger:TYPE?` SINGle, `:TRIGger:SINGle:EDGe:SOURce?` CH1,
+  `:TRIGger:SINGle:EDGe:SLOPe?` RISE, `:TRIGger:SINGle:EDGe:LEVel?`
+  0.000000e+00, `:TRIGger:SINGle:SWEep?` AUTO.
+- No answer: `:WAVeform:FORMat?`, `:ACQuire:SRATe?`, `:MEASure...`,
+  `:DATa:WAVe:SCReen...`.
+- Setting values was not tried yet (the same names without `?`, most
+  likely).
+- **Waveform readout:**
+  1. `:WAVeform:BEGin CH1` (needed first; without it the preamble query
+     gets no answer);
+  2. `:WAVeform:PREamble?`: `#9000001024` and 1,024 bytes of binary
+     header, not decoded yet;
+  3. `:WAVeform:RANGe 0,100`: the samples to read (start, count);
+  4. `:WAVeform:FETCh?`: `#9` + nine digits of length, then 2 bytes per
+     sample (100 samples gave 200 bytes);
+  5. `:WAVeform:END`.
+- Scaling, not confirmed: with no signal every sample read `00 32`. A
+  guess is a signed 8-bit ADC value in the high-order position, 25 counts
+  per division, 32h = 50 = the 2-division offset. Time per sample from
+  timebase and memory depth. Both to be checked against a known signal
+  before measuring.

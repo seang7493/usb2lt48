@@ -368,6 +368,140 @@ so the original LT48 timings already allowed for some cable.
 The diagnostic opcodes are a test feature. Whether they stay in release
 firmware, or only in a test build, is T.B.D.
 
+### 7.3 Pin timing on the scope
+
+The margin test (7.2) finds where errors start, but not how close the
+pins come to the LT48's timings, or why. This section measures the edges
+themselves at the LT48 connector, the only fixed point of reference
+(hardware description, section 5.2). It settles the FIXMEs in the
+hardware description (5.1, 5.2) and the FX2 delay defaults
+(`firmware/usb2lt48.a51`, "Delays on the pins"), and it gives evidence for
+the T.B.C. timings of the parallel spec (section 5.1).
+
+What a scope can and cannot show:
+
+- **Measured directly:** what the FX2 and the Driver Board deliver
+  (strobe width, setup and hold of data and nCommand, rise and fall
+  times), and the LT48's own reactions (nStrobe to Busy, Busy pulse
+  width, Busy to BackData, BackMux to BackData).
+- **Not measured:** the LT48's input minima (T_strobe, T_setup, T_hold).
+  They are only compared with what we deliver: the margin is the result.
+- **The FX2's sample moments** (Busy, BackData) are not visible on any
+  pin. They are a known number of FX2 cycles from visible edges
+  (`firmware/test/measure_delays.py`, 83.3 ns per cycle, +/- 1 cycle).
+
+**Equipment.** OWON VDS6104A (4 channels, USB, controlled with SCPI
+through VISA; commands in `docs/notes/usb2lpt-findings.md`). 10x probes,
+DC coupling. The edges towards the LT48 fall fast (LVC07A), so use short
+ground connections (spring tips) where the falling edge or its ringing
+matters; the rising edges are slow (around 1 µs) and are not affected.
+The LT48 is powered, ZIF socket empty.
+
+**Probe points** (owner, soldered onto one Driver Board). LT48 side of
+the board, DB25 pin numbers:
+
+| Pin | Signal | Used in |
+|---|---|---|
+| 1 | nStrobe | A, B, D |
+| 2 | Data 1 (D0) | A |
+| 11 | Busy | A, B, D |
+| 15 | BackData 1 (bit 0/4) | B |
+| 16 | nCommand (after the board's latch) | A |
+| 17 | BackMux | B |
+| 18..25 | Ground, one point near each group | all |
+
+FX2 side of the board:
+
+| Pin | Signal | Used in |
+|---|---|---|
+| 1 | nStrobe (FX2 output) | D |
+| 11 | Busy (as the FX2 sees it) | D |
+| 21 | PD0 (detection, monitoring) | C |
+| 22 | GluePwr (PD1, the board's supply) | C |
+| ground | | all |
+
+With the board plugged straight into the LT48, the LT48 side of the board
+is the LT48 connector. With a cable in between, the LT48 end of the cable
+is needed instead: a DB25 adapter or breakout with the same points,
+between the cable and the LT48. T.B.D. (owner).
+
+**Thresholds.** Edges are timed where the receiving input switches, not
+at 50 %:
+
+- nStrobe at the LT48: 74HC14 Schmitt input; rising edge at its upper
+  threshold (about 3 V), falling edge at its lower one (about 2 V).
+- Data and nCommand at the LT48: CMOS levels without hysteresis; high
+  counts from 3.5 V, low from 1.0 V.
+- Busy and BackData at the FX2: its input thresholds (TTL-like, about
+  0.8 V / 2.0 V).
+
+The exact values are T.B.C. (parts' data sheets at 5 V); the script keeps
+them as parameters, and also reports 10-90 % rise and fall times.
+
+**Traffic.** Each capture needs strobes repeating while the scope waits
+for a trigger. `test_timing burst` (the LT48's own soft opcodes 71/72,
+7.2) gives long bursts in data mode with a chosen pattern; `test_timing
+prepare` loads the handlers first. Echo Many and the fixed TTs (opcode
+with nCommand low, parameters high) give nCommand edges.
+
+| Capture | Ch 1 | Ch 2 | Ch 3 | Ch 4 | Trigger | Traffic |
+|---|---|---|---|---|---|---|
+| A send | nStrobe | Busy | nCommand | D0 | nStrobe falling | receive check 55h/AAh (D0 changes every strobe); Echo Many and Set LEDs repeated (nCommand edges) |
+| B read | nStrobe | Busy | BackMux | BackData 1 | nStrobe falling | send check 5Ah/A5h and 0Fh/F0h (both nibbles change every byte) |
+| C power | GluePwr | PD0 | nStrobe | (spare) | GluePwr rising | entering and leaving the mode (`usb2lt48_send "31 01 03 00"` with DRIVER_POWER, `"31 02 00 00"` to leave) |
+| D cable | nStrobe at FX2 | nStrobe at LT48 | Busy at LT48 | Busy at FX2 | nStrobe at FX2 falling | as A |
+
+**Measurements** (each over many strobes in one capture: minimum, mean,
+maximum):
+
+- **A, send side:**
+  - nStrobe low width at the LT48 thresholds (against T_strobe 500 ns).
+  - D0 and nCommand: last change to valid level -> nStrobe rising
+    (against T_setup 100 ns); nStrobe rising -> next change of D0 (against
+    T_hold 300 ns); nCommand hold after nStrobe rising (with the board's
+    latch, T_hold applies to nCommand, parallel spec 5.2).
+  - Rise and fall times of nStrobe, D0, nCommand (against T_rise_0
+    830 ns, T_fall_0 400 ns).
+  - nStrobe rising -> Busy rising (the LT48's reaction; T_send, T_persist).
+  - Busy pulse width (the LT48's service time per byte; T_fpga in data
+    mode).
+  - Busy falling -> next nStrobe falling: the FX2's turnaround as the LT48
+    sees it, compared with the emulator (`measure_turnaround.py`).
+  - nStrobe rising -> the FX2's first Busy sample (from the cycle count)
+    compared with nStrobe rising -> Busy rising: the send window's margin,
+    the one that failed on 10 m (7.2).
+- **B, read side:**
+  - Busy falling -> BackData 1 settled (T_back 500 ns), and BackMux
+    falling -> BackData 1 settled (T_mux 100 ns), at the LT48 connector.
+  - Each compared with the FX2's sample moments (cycle counts from the
+    BackMux and nStrobe edges): the margin of the nibble reads.
+- **C, Driver Board power** (hardware description 5.1):
+  - GluePwr from PD1 switched on to 3.0 V and to its final level, and the
+    settled level under load (FIXME there: 2 ms assumed).
+  - The same for switching off (the 2 ms before detection runs again).
+  - Monitoring: PD0 pulled low and released, time back to a high level
+    with the board present (FIXME there: the delay of the check).
+  - No glitch on nStrobe at the LT48 while the supply ramps (idle levels
+    set first).
+- **D, the cable:** delay and rise time added by each cable, both
+  directions, and ringing on Busy at the FX2 end.
+
+**Cables.** A, B and D with each cable of 7.2 (none, 0.3 m, 1.2 m,
+1.8 m, 10 m), with the shipped firmware and with the sweep's lowest
+passing variant, so each margin of 7.2 can be seen on the pins.
+
+**Script.** `tools/scope_timing.py` (T.B.D.): sets up the channels,
+timebase and trigger, starts the traffic, takes single captures, reads the
+samples, finds the edges and prints each measurement with its LT48 limit
+and the margin; optionally saves the raw samples (CSV) for a second look.
+Before it measures, it checks the sample scaling with a known signal
+(still unconfirmed, see the findings).
+
+**Results** go to `docs/notes/usb2lpt-findings.md`. Then, with the owner:
+the delay defaults with a safety margin (how much is T.B.D.), the
+hardware description FIXMEs, and whether the measured LT48 reactions
+confirm the T.B.C. values of the parallel spec.
+
 ## 8. Layer 5: LT48WDR.exe
 
 - Program, read and verify real chips from several device families.

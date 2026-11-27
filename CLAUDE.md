@@ -234,7 +234,9 @@ can hang until the adapter is unplugged.
 
 ## Next steps
 
-1. Measure the pin timing on a scope (owner) and shorten the delays; then
+1. Measure the pin timing on a scope (test plan 7.3; OWON VDS6104A over
+   USB, findings; waiting for probe points on a Driver Board) and shorten
+   the delays; then
    the margin test with cables (test plan 7.2). More of the application
    through the shim (owner runs it): programming a device. The XP build.
 2. USB faults: done and tried with real bumps and unplugs (findings,
