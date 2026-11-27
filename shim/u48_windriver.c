@@ -313,6 +313,11 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             show_problem("The LabTool-48 seems to be switched off (Driver Board found). "
                          "The next transfer tries again.");
             break;
+        case RC_EXTENSION_CORRUPT:
+            show_problem("The USB2LT48 firmware extension in the USB2LPT adapter is damaged "
+                         "(its checksum does not match). The Driver Board was switched off. "
+                         "Run usb2lt48_load.exe again.");
+            break;
         default:
             show_problem("The USB2LPT adapter did not accept USB2LT48_MODE.");
             break;

@@ -301,6 +301,35 @@ Rules:
 - Time comes from a free-running hardware timer, not from counting calls,
   because the call rate differs between the main loop and the Busy wait.
 
+## Code check (CHECK_EXTENSION, v0.8)
+
+ChangeOperatingMode bit 4 makes the extension check its own code before
+the request does anything else (shim spec 4.4.1). The CRC is CRC-16 with
+the CCITT polynomial 1021h, MSB first, initial value FFFFh, no final XOR,
+computed bit by bit (`crc_bytes`: about 130 cycles per byte).
+
+- What is covered: the version block (0008h..000Ah), the two hook jumps
+  (002Fh..0030h, 0036h..0037h) and the code from 0039h up to and
+  including `extension_crc`, the last two bytes of the code. Variables are
+  in internal RAM and not covered.
+- The assembler can't compute a CRC over its own output, so the build runs
+  `tools/add_crc.py` after ASEM: it puts the CRC of everything before
+  `extension_crc` there, high byte first. The CRC over everything including
+  the stored CRC is then 0000h, which is what the firmware tests: no
+  compare against a stored value. `timing_sweep.py` does the same for its
+  variants. Nothing may follow `extension_crc` in the code.
+- 1.9 KB (v0.8) take 21 ms, emulator and adapter alike.
+- On a mismatch only a few instructions run: PD1 off, signals idle, the
+  DRIVER_POWER flag cleared, reply EXTENSION_CORRUPT. The leave-mode
+  routines are not trusted.
+- Limits: damage in the code a ChangeOperatingMode request runs itself
+  (the opcode hook, `on_opcode`, the configuration dispatch, the CRC
+  routine) can crash or misreport before or during the check; the
+  emulator tests therefore flip bits only elsewhere. Everything else (the
+  byte loops, the monitoring, the version block, the main-loop hook, the
+  stored CRC) is caught for any 1- or 2-bit error and any burst up to 16
+  bits.
+
 ## Long waits
 
 While the extension waits for Busy (up to ~6.5 s for LABTOOL_OP_4F, longer

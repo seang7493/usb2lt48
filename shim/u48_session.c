@@ -205,7 +205,9 @@ static int enter_once(U48Session *s)
     int rc;
     memset(&p, 0, sizeof p);
     s->a = 0;                       /* RECOVERY_RESYNC: expected a := 0 */
-    add_config(s, &p, OPT_CHANGE_MODE, (u16)(s->mode | MODE_RECOVERY_RESYNC), NULL);
+    /* Entering happens only when a session opens and after a fault, so the
+       extension's code is checked every time (about 20 ms). */
+    add_config(s, &p, OPT_CHANGE_MODE, (u16)(s->mode | MODE_RECOVERY_RESYNC | MODE_CHECK_EXTENSION), NULL);
     /* the defaults after entering (shim spec 4.4) */
     s->timeout_known = 1;
     s->timeout_sent = 20000;

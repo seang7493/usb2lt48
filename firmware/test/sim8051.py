@@ -65,10 +65,11 @@ def load_hex(path):
 
 
 def load_symbols(lst_path):
-    """DATA symbols from the ASEM-51 listing's symbol table: {NAME: address}."""
+    """DATA and CODE symbols from the ASEM-51 listing's symbol table:
+    {NAME: address}."""
     symbols = {}
     for line in open(lst_path):
-        m = re.match(r'^(\w+)\s+DATA\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
+        m = re.match(r'^(\w+)\s+(?:DATA|CODE)\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
         if m:
             symbols[m.group(1)] = int(m.group(2), 16)
     return symbols
@@ -188,6 +189,8 @@ class CPU:
         self.autoptr2 = self.autoptr2 + 1
 
     def movx_read_dptr(self):
+        if self.dptr < 0x1000:                     # the FX2's program RAM
+            return self.code[self.dptr]
         if self.dptr == USBCS:
             return USBCS_HSM if self.high_speed else 0
         if self.dptr == GPIFIDLECTL and self.hw:
@@ -380,6 +383,9 @@ class CPU:
         if op == 0xD3: self.C = 1; return pc + 1                        # setb C
         if op == 0x00: return pc + 1                                    # nop
         if 0x68 <= op <= 0x6F: self.A ^= I[op - 0x68]; return pc + 1    # xrl A,Rn
+        if 0xC8 <= op <= 0xCF:                                          # xch A,Rn
+            self.A, I[op - 0xC8] = I[op - 0xC8], self.A
+            return pc + 1
         if op in (0x76, 0x77): I[I[op - 0x76]] = b1; return pc + 2      # mov @Ri,#data
         if op == 0xC0: self.push(I[b1]); return pc + 2                  # push direct
         if op == 0xD0: I[b1] = self.pop(); return pc + 2                # pop direct

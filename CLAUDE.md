@@ -72,15 +72,17 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
   at once. Hand over with idle levels set in both places first.
 - **PD1 powers the driver board.** Only switch it on after the detection
   checks (PD0 follows nStrobe, PD2 high). Hardware description section 5.
-- **The extension lives in RAM only**: any adapter reset (unplug, USB reset,
-  PC sleep) loses it; run the loader again.
+- **The extension lives in RAM only**: unplugging or PC sleep loses it;
+  run the loader again. A brief cable bump once left it in RAM (a USB
+  reset without power loss), so it can also survive, possibly damaged:
+  CHECK_EXTENSION tells.
 - The stock firmware discards opcodes >= 21h with no reply unless the
   extension is hooked in, so a read waiting for a reply would never finish.
 
 ## Build, load, test (from the repository root, PowerShell or cmd)
 
 ```
-tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW)
+tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW), add the CRC
 python firmware\test\test_extension.py        8051 emulator tests on the PC
 python firmware\test\measure_turnaround.py [HEX] [BUSY_US]   Busy low -> next strobe, per schedule
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
@@ -120,7 +122,7 @@ has build tasks.
 Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
 can hang until the adapter is unplugged.
 
-## Where things stand (2026-11-25)
+## Where things stand (2026-11-27)
 
 - Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
   resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
@@ -211,11 +213,27 @@ can hang until the adapter is unplugged.
   high goes to the FPGA: read the parallel spec's command reference and
   FPGA sections before probing the LT48. The loader drains stale FX2
   replies (`usb2lpt_drain`).
+- **Timing sweep** (`tools/timing_sweep.py`, LT48 soft opcodes 71/72):
+  direct cable, every pin delay passes at 0 extra cycles. 10 m cable: the
+  send window (SEND_EXTRA_CYCLES) fails at 0..2, passes from 3; with 4 the
+  other delays pass at 0. Shipped values unchanged until the scope
+  measurements and other cables (`docs/notes/usb2lpt-findings.md`).
+- **Extension v0.8: CHECK_EXTENSION** (ChangeOperatingMode bit 4,
+  EXTENSION_CORRUPT 09h): CRC-16 over the extension's fixed bytes, stored
+  by `tools/add_crc.py` in the build; 21 ms. The loader tests it with a
+  flipped bit, the shim sets it on every mode entry and needs v0.8.
+  `docs/notes/extension-notes.md`.
 
 ## Next steps
 
 1. Measure the pin timing on a scope (owner) and shorten the delays; then
    the margin test with cables (test plan 7.2). More of the application
    through the shim (owner runs it): programming a device. The XP build.
-2. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
+2. USB faults (cable bumps): a bump test in `test_shim_stress` (error
+   codes, time to re-appear, extension and Driver Board survival, LT48 in
+   step), then reconnecting in the shim (USB2LPT.SYS fails the old handle
+   with ERROR_DEVICE_REMOVED; reopen, drain, CHECK_EXTENSION, re-enter),
+   maybe a watcher thread with device notifications and a "reconnect the
+   adapter" notice.
+3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

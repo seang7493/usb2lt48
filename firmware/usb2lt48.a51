@@ -28,6 +28,10 @@
 ;               0005h  enter USB2LT48_MODE with LOOPBACK: no pins touched,
 ;                      last sent byte = FFh
 ;               bit 3  RECOVERY_RESYNC with any of the above
+;               bit 4  CHECK_EXTENSION with any of the above: first a
+;                      CRC-16 over the extension's fixed bytes; if it
+;                      does not match, EXTENSION_CORRUPT, the Driver
+;                      Board switched off, nothing else done (version 0.8)
 ;               anything else BAD_PARAMETER. Entering resets the
 ;               configuration values and sets the expected a.
 ;   32h..35h, 3Ah..3Dh  BusyDurationTimeout, AssertionCheckIgnoreBits,
@@ -75,7 +79,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0007h   ; version 0.7 (high byte major, low byte minor)
+EXT_VERSION     EQU     0008h   ; version 0.8 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -87,6 +91,7 @@ RC_BUSY_TIMEOUT EQU     05h
 RC_BAD_MODE     EQU     06h
 RC_NO_DRIVER_BOARD EQU  07h
 RC_LT48_UNPOWERED EQU   08h
+RC_EXTENSION_CORRUPT EQU 09h
 
 ; Opcode ranges and fields (protocol spec, section 4.5)
 FIRST_CONFIG_OPCODE EQU 30h     ; 0011afff: configuration operations
@@ -113,11 +118,21 @@ MODE_USB2LT48       EQU 01h     ; bit 0: in (or enter) USB2LT48_MODE
 MODE_DRIVER_POWER   EQU 02h     ; bit 1: Driver Board powered
 MODE_LOOPBACK       EQU 04h     ; bit 2: diagnostic loopback, no pins
 MODE_RECOVERY_RESYNC EQU 08h    ; bit 3: take this request's a bit
-MODE_RESERVED_MASK  EQU 0F0h    ; bits 7..4 of the low byte must be 0
+MODE_CHECK_EXTENSION EQU 10h    ; bit 4: check the CRC first
+MODE_RESERVED_MASK  EQU 0E0h    ; bits 7..5 of the low byte must be 0
 BIT_USB2LT48        EQU 0       ; bit numbers of the flags above
 BIT_DRIVER_POWER    EQU 1
 BIT_LOOPBACK        EQU 2
 BIT_RECOVERY_RESYNC EQU 3
+BIT_CHECK_EXTENSION EQU 4
+
+; CRC-16 over the extension's fixed bytes (CHECK_EXTENSION): CCITT
+; polynomial, MSB first, initial value FFFFh, no final XOR. The build
+; (tools\add_crc.py) stores the CRC of everything before it, high byte
+; first, at extension_crc, the last two bytes of the code; the CRC over
+; the bytes including the stored CRC is then 0000h.
+CRC_POLYNOMIAL      EQU 1021h
+CRC_INITIAL         EQU 0FFFFh
 
 ; Configuration defaults, set on entering USB2LT48_MODE (protocol spec,
 ; section 4.4.1, step 6).
@@ -509,11 +524,12 @@ config_bad_packing:
 ;      for RECOVERY_RESYNC).
 ; Out: A = ReturnCode. After BAD_PARAMETER nothing has changed. After
 ;      NO_DRIVER_BOARD or LT48_UNPOWERED the FX2 is in USB2LT48_MODE on the
-;      pins with the Driver Board unpowered.
-; Uses: A, B, DPTR, R0, R1
+;      pins with the Driver Board unpowered. After EXTENSION_CORRUPT the
+;      Driver Board is unpowered and nothing else has changed.
+; Uses: A, B, DPTR, R0, R1, R3, R4, R5
 ; -----------------------------------------------------------------------------
 change_operating_mode:
-        ; Reserved flags 31..4 must all be zero.
+        ; Reserved flags 31..5 must all be zero.
         mov     A, R2
         anl     A, #MODE_RESERVED_MASK
         orl     A, R3
@@ -521,6 +537,12 @@ change_operating_mode:
         orl     A, high_word+1
         jnz     mode_bad_parameter
 
+        ; CHECK_EXTENSION: the CRC first, before anything is changed.
+        mov     A, R2
+        jnb     ACC.BIT_CHECK_EXTENSION, mode_checked
+        acall   check_extension
+        jc      extension_corrupt
+mode_checked:
         mov     A, R2
         jb      ACC.BIT_USB2LT48, enter_mode
 
@@ -533,6 +555,86 @@ change_operating_mode:
 
 mode_bad_parameter:
         mov     A, #RC_BAD_PARAMETER
+        ret
+
+; The CRC does not match: some of this code is damaged, so run as little
+; of it as possible. A powered Driver Board is switched off at once, as
+; when it has gone (driver_board_gone, written out here); the routines
+; that leave the mode are not trusted.
+extension_corrupt:
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, corrupt_reply
+        clr     PIN_DRIVER_POWER
+        mov     IOB, #IDLE_DATA_BYTE
+        orl     IOA, #OEA_CONTROL_LINES
+        anl     mode_flags, #(0FFh XOR MODE_DRIVER_POWER)
+corrupt_reply:
+        mov     A, #RC_EXTENSION_CORRUPT
+        ret
+
+; -----------------------------------------------------------------------------
+; check_extension - CRC-16 over the extension's fixed bytes: the version
+; block, the opcode hook and main-loop hook jumps, and the code from
+; EXT_CODE_START up to and including the stored CRC (see CRC_POLYNOMIAL).
+; Out: C = 0 if the CRC matches (the result is 0000h), C = 1 if not
+; Uses: A, DPTR, R0, R1, R3, R4, R5
+; Time: about 130 cycles (11 us) per byte; about 20 ms for 1.8 KB.
+; -----------------------------------------------------------------------------
+check_extension:
+        mov     R4, #LOW(CRC_INITIAL)
+        mov     R5, #HIGH(CRC_INITIAL)
+        mov     DPTR, #EXT_VERSION_ADDR
+        mov     R0, #3                  ; version, check byte
+        mov     R3, #1
+        acall   crc_bytes
+        mov     DPTR, #HOOK_OPCODE
+        mov     R0, #2                  ; AJMP on_opcode
+        mov     R3, #1
+        acall   crc_bytes
+        mov     DPTR, #HOOK_MAIN_LOOP
+        mov     R0, #2                  ; AJMP on_main_loop
+        mov     R3, #1
+        acall   crc_bytes
+        mov     DPTR, #EXT_CODE_START
+        mov     R0, #LOW(CHECKED_CODE_BYTES)
+        mov     R3, #HIGH(CHECKED_CODE_BYTES - 1) + 1
+        acall   crc_bytes
+        mov     A, R4
+        orl     A, R5
+        add     A, #0FFh                ; C = 1 unless the CRC is 0000h
+        ret
+
+; -----------------------------------------------------------------------------
+; crc_bytes - add bytes of the extension to the CRC (see CRC_POLYNOMIAL).
+; In:  DPTR = first byte; R0 = LOW(count), R3 = HIGH(count - 1) + 1 (a
+;      "double djnz" count of 1..65536 bytes); R5:R4 = CRC so far
+; Out: R5:R4 = CRC; DPTR past the last byte
+; Uses: A, DPTR, R0, R1, R3, R4, R5
+; Time: 15 cycles per byte plus 12 per bit, 6 more for each bit that
+;       takes the polynomial: about 130 cycles per byte.
+; -----------------------------------------------------------------------------
+crc_bytes:
+        movx    A, @DPTR
+        inc     DPTR
+        xrl     A, R5                   ; the byte goes into the high byte
+        mov     R5, A
+        mov     R1, #8
+crc_next_bit:
+        mov     A, R4                   ; CRC left by one bit
+        add     A, R4
+        mov     R4, A
+        mov     A, R5
+        rlc     A                       ; C = the bit shifted out
+        jnc     crc_bit_done
+        xrl     A, #HIGH(CRC_POLYNOMIAL)
+        xch     A, R4
+        xrl     A, #LOW(CRC_POLYNOMIAL)
+        xch     A, R4
+crc_bit_done:
+        mov     R5, A
+        djnz    R1, crc_next_bit
+        djnz    R0, crc_bytes
+        djnz    R3, crc_bytes
         ret
 
 enter_mode:
@@ -1973,5 +2075,18 @@ write_reply_byte:
         mov     R0, #LOW(XAUTODAT2)
         movx    @R0, A
         ret
+
+; =============================================================================
+; The expected CRC: the last two bytes of the code, high byte first. Written
+; by tools\add_crc.py after assembling; 0000h in the assembler's output.
+; Nothing may follow it.
+; =============================================================================
+
+extension_crc:
+        DW      0
+CHECKED_CODE_BYTES  EQU extension_crc + 2 - EXT_CODE_START
+        IF extension_crc + 2 > EXT_CODE_END + 1
+        $ERROR (the extension does not fit in the free code area)
+        ENDIF
 
         END

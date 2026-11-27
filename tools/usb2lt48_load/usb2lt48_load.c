@@ -227,7 +227,7 @@ typedef struct {
 } TestCase;
 
 /* Every packet produces a reply, so a missing reply means a fault. Expected
-   replies are for extension version 0.5. The pin mode is only entered with
+   replies are for extension version 0.8. The pin mode is only entered with
    the Driver Board unpowered: nothing reaches the LT48.
    The timed tests check the simulated Busy and BUSY_TIMEOUT against the PC's
    clock; their upper limits allow for the USB round trip.
@@ -237,6 +237,7 @@ typedef struct {
    outside USB2LT48_MODE. */
 static const TestCase tests[] = {
     { "ChangeOperatingMode leave + RECOVERY_RESYNC", { 0x31, 0x00, 0x08, 0x00 }, 4, { 0x00, 0x00 }, 2, 0 },
+    { "CHECK_EXTENSION: the code's CRC matches",  { 0x31, 0x50, 0x10, 0x00 }, 4, { 0x00, 0x50 }, 2, 0, 0, 0, 100 },
     { "HighOrderWordForNext",                    { 0x30, 0x01, 0x00, 0x00 }, 4, { 0x00, 0x01 }, 2, 0 },
     { "special function skipped, then config",   { 0x21, 0x55, 0x30, 0x02, 0x00, 0x00 }, 6, { 0x00, 0x02 }, 2, 0 },
     { "undefined config opcode -> BAD_OPCODE",   { 0x37, 0x03, 0x00, 0x00 }, 4, { 0x02, 0x03 }, 2, 0 },
@@ -360,6 +361,45 @@ static int self_test(HANDLE h)
     }
     printf(failures ? "Self-test FAILED\n" : "Self-test passed\n");
     return failures == 0;
+}
+
+/* Sends one ChangeOperatingMode request and checks the reply. */
+static int mode_request(HANDLE h, BYTE seq, BYTE flags, BYTE expected_rc, const char *what)
+{
+    BYTE out[4], reply[USB2LPT_MAX_PACKET];
+    DWORD got = 0;
+    int r, ok;
+    out[0] = 0x31; out[1] = seq; out[2] = flags; out[3] = 0x00;
+    r = usb2lpt_transact(h, out, sizeof out, reply, &got, 1000);
+    ok = r == 1 && got == 2 && reply[0] == expected_rc && reply[1] == seq;
+    printf("  %-52s %s", what, ok ? "OK" : "FAILED");
+    if (!ok && r == 1) printf("  got %lu bytes: %02X %02X", (unsigned long)got, reply[0], reply[1]);
+    else if (!ok) printf("  (%s)", r == 0 ? "no reply" : "I/O error");
+    printf("\n");
+    return ok;
+}
+
+/* CHECK_EXTENSION against a damaged extension: one bit of the stored CRC
+   (the last byte of the code, never executed) is flipped in the adapter's
+   RAM, then put back. Outside USB2LT48_MODE, so nothing is driven. */
+static int damage_test(HANDLE h)
+{
+    WORD crc_addr = CODE_END;
+    BYTE good, bad, back = 0;
+    int ok;
+    while (crc_addr > CODE_START && !present[crc_addr]) crc_addr--;
+    if (!usb2lpt_xram_read(h, crc_addr, &good, 1)) return 0;
+    bad = (BYTE)(good ^ 0x01);
+    if (!usb2lpt_xram_write(h, crc_addr, &bad, 1)) return 0;
+    ok = mode_request(h, 0x51, 0x10, 0x09, "one bit damaged -> EXTENSION_CORRUPT");
+    if (!usb2lpt_xram_write(h, crc_addr, &good, 1) || !usb2lpt_xram_read(h, crc_addr, &back, 1)
+        || back != good) {
+        fprintf(stderr, "Putting back the byte at %04Xh failed: load the extension again.\n", crc_addr);
+        return 0;
+    }
+    ok &= mode_request(h, 0x52, 0x10, 0x00, "repaired -> SUCCESS");
+    printf(ok ? "Damage test passed\n" : "Damage test FAILED\n");
+    return ok;
 }
 
 /* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS.
@@ -489,6 +529,8 @@ int main(int argc, char **argv)
             return 1;
         }
         if (!self_test(h)) { CloseHandle(h); return 1; }
+        /* needs the HEX file, for the address of the stored CRC */
+        if (do_load && !damage_test(h)) { CloseHandle(h); return 1; }
     }
     CloseHandle(h);
     return 0;

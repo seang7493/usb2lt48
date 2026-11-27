@@ -50,6 +50,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "firmware", "test"))
 import measure_delays                                            # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import add_crc                                                   # noqa: E402
 
 ASEMW = os.path.join(ROOT, "third_party", "asem51", "ASEMW.EXE")
 SOURCE = os.path.join(ROOT, "firmware", "usb2lt48.a51")
@@ -118,6 +120,7 @@ def build_variant(settings):
     rc, out = run([ASEMW, SOURCE, hex_path, lst_path, "/INCLUDES:firmware"] + defines, check=False)
     if rc != 0 or "no errors" not in out:
         raise SystemExit("assembling %s failed:\n%s" % (tag, out))
+    add_crc.add_crc(hex_path)
     return hex_path
 
 

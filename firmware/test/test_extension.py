@@ -22,6 +22,7 @@ sym = load_symbols(os.path.splitext(hex_path)[0] + ".lst")
 # ReturnCodes
 SUCCESS, ASSERT_FAILED, BAD_OPCODE, BAD_PARAMETER, BAD_PACKING = 0, 1, 2, 3, 4
 BUSY_TIMEOUT, BAD_MODE, NO_DRIVER_BOARD, LT48_UNPOWERED = 5, 6, 7, 8
+EXTENSION_CORRUPT = 9
 
 # Configuration opcodes; add A_BIT for a = 1
 HOWFN, CHANGE_MODE, BUSY, IGNORE, PERIOD, COUNTER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
@@ -29,7 +30,7 @@ LOOPBACK_BUSY = 0x36
 A_BIT = 0x08
 
 # ChangeOperatingMode flags
-LEAVE, ENTER, POWER, LOOPBACK, RESYNC = 0x00, 0x01, 0x02, 0x04, 0x08
+LEAVE, ENTER, POWER, LOOPBACK, RESYNC, CHECK = 0x00, 0x01, 0x02, 0x04, 0x08, 0x10
 ENTER_LOOPBACK = ENTER | LOOPBACK
 
 failures = 0
@@ -149,7 +150,7 @@ t("ChangeMode leave while out of the mode", config(CHANGE_MODE, 3, LEAVE), [SUCC
 t("LOOPBACK + DRIVER_POWER -> BAD_PARAMETER", config(CHANGE_MODE, 6, ENTER | POWER | LOOPBACK), [BAD_PARAMETER, 6])
 t("DRIVER_POWER without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 7, POWER), [BAD_PARAMETER, 7])
 t("LOOPBACK without bit 0 -> BAD_PARAMETER", config(CHANGE_MODE, 8, LOOPBACK), [BAD_PARAMETER, 8])
-t("reserved bit 4 -> BAD_PARAMETER", config(CHANGE_MODE, 9, ENTER_LOOPBACK | 0x10), [BAD_PARAMETER, 9])
+t("reserved bit 5 -> BAD_PARAMETER", config(CHANGE_MODE, 9, ENTER_LOOPBACK | 0x20), [BAD_PARAMETER, 9])
 t("reserved bit 15 -> BAD_PARAMETER", config(CHANGE_MODE, 10, ENTER_LOOPBACK | 0x8000), [BAD_PARAMETER, 10])
 t("HOWFN then ChangeMode: bits 31..16 not zero -> BAD_PARAMETER",
   config(HOWFN, 11, 1) + config(CHANGE_MODE, 12, ENTER_LOOPBACK), [SUCCESS, 11, BAD_PARAMETER, 12])
@@ -749,6 +750,55 @@ check("switched off", hw.out["power"], 0)
 hw.board = "present"
 hw.busy_us = 3.0
 t("leave", config(CHANGE_MODE, 9, LEAVE), [SUCCESS, 9])
+check_stock_pins("after leaving")
+
+# -----------------------------------------------------------------------------
+# CHECK_EXTENSION: the CRC over the version block, the hook jumps and the
+# code, which ends with the CRC stored by tools/add_crc.py.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import add_crc                                                   # noqa: E402
+
+crc_end = sym["EXTENSION_CRC"] + 2
+checked = (bytes(code[0x0008:0x000B]) + bytes(code[0x002F:0x0031]) + bytes(code[0x0036:0x0038])
+           + bytes(code[0x0039:crc_end]))
+
+group("CHECK_EXTENSION outside the mode")
+check("the hex file carries the CRC (CRC over everything = 0)", add_crc.crc16(checked), 0)
+timed("pure check: CRC matches", config(CHANGE_MODE, 1, LEAVE | CHECK), [SUCCESS, 1], 10000, 30000)
+t("check, then loopback", config(CHANGE_MODE, 2, ENTER_LOOPBACK | CHECK), [SUCCESS, 2])
+check("in loopback", var("mode_flags"), ENTER_LOOPBACK)
+t("leave with the check", config(CHANGE_MODE, 3, LEAVE | CHECK), [SUCCESS, 3])
+check("out of the mode", var("mode_flags"), 0)
+
+group("CHECK_EXTENSION with a damaged extension", touches_pins=True)
+t("enter with DRIVER_POWER and the check", config(CHANGE_MODE, 1, ENTER | POWER | CHECK), [SUCCESS, 1])
+# Only bytes the ChangeOperatingMode request does not run itself: a damaged
+# opcode hook, or damaged code on the request's own path, cannot be tried.
+places = [("version block", 0x0008), ("main-loop hook", 0x0037),
+          ("data transfer code", sym["STROBES_ON_PINS"]), ("monitoring code", sym["MONITOR_CHECK"]),
+          ("stored CRC", crc_end - 1)]
+seq = 2
+for i, (where, address) in enumerate(places):
+    for bit in (0x01, 0x80):
+        code[address] ^= bit
+        flags = ENTER | POWER | CHECK | RESYNC
+        t("bit %02Xh flipped in the %s -> EXTENSION_CORRUPT, rest discarded" % (bit, where),
+          config(CHANGE_MODE, seq, flags) + config(HOWFN, seq + 1, 0), [EXTENSION_CORRUPT, seq])
+        code[address] ^= bit
+        if i == 0 and bit == 0x01:
+            check("Driver Board switched off", (hw.out["power"], hw.power_offs), (0, 1))
+            check("DRIVER_POWER cleared, still in the mode on the pins", var("mode_flags"), ENTER)
+            check_idle_signals("after EXTENSION_CORRUPT")
+        seq += 2
+code[sym["STROBES_ON_PINS"]] ^= 0x01
+code[sym["STROBES_ON_PINS"] + 1] ^= 0x01
+t("two bits flipped -> EXTENSION_CORRUPT", config(CHANGE_MODE, seq, ENTER | CHECK | RESYNC), [EXTENSION_CORRUPT, seq])
+code[sym["STROBES_ON_PINS"]] ^= 0x01
+code[sym["STROBES_ON_PINS"] + 1] ^= 0x01
+check("never powered again while damaged", hw.power_ons, 1)
+t("repaired: power up with the check", config(CHANGE_MODE, 40, ENTER | POWER | CHECK | RESYNC), [SUCCESS, 40])
+check("powered", hw.out["power"], 1)
+t("leave", config(CHANGE_MODE, 41, LEAVE), [SUCCESS, 41])
 check_stock_pins("after leaving")
 check_hardware()
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)

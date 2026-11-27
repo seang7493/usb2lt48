@@ -48,12 +48,14 @@ BusyDurationTimeout runs out; in loopback Busy is simulated
 From the repository root:
 
 ```
-tools\build_firmware.cmd                      (assemble: build\usb2lt48.hex, .lst)
-python firmware\test\test_extension.py        (optional: run the tests on the PC) firmware\test\test_lt48_timing.py      (optional: the LT48 test handlers)
+tools\build_firmware.cmd                      (assemble, add the CRC: build\usb2lt48.hex, .lst)
+python firmware\test\test_extension.py        (optional: run the tests on the PC)
+python firmware\test\test_lt48_timing.py      (optional: the LT48 test handlers)
 build\usb2lt48_load.exe                       (load into the adapter and self-test)
 ```
 
 The loader is in `tools/usb2lt48_load/`. It writes the code first, then the
 version block, patches the hook last, reads everything back, and sends a few
-test packets. `--unload` puts the stock hook back; unplugging the adapter
+test packets, including a code check (CHECK_EXTENSION) with one bit of the
+stored CRC flipped and put back. `--unload` puts the stock hook back; unplugging the adapter
 does the same.

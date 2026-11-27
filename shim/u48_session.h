@@ -47,8 +47,9 @@ typedef struct {
    MODE_DRIVER_POWER (normal) or MODE_LOOPBACK (tests). */
 void u48_session_init(U48Session *s, U48Transport *t, u16 mode, u32 timeout);
 
-/* Enters USB2LT48_MODE with RECOVERY_RESYNC. Returns the ReturnCode
-   (RC_SUCCESS, RC_NO_DRIVER_BOARD, RC_LT48_UNPOWERED, ...), or -1 if the
+/* Enters USB2LT48_MODE with RECOVERY_RESYNC and CHECK_EXTENSION. Returns
+   the ReturnCode (RC_SUCCESS, RC_NO_DRIVER_BOARD, RC_LT48_UNPOWERED,
+   RC_EXTENSION_CORRUPT, ...), or -1 if the
    FX2 did not answer. */
 int u48_session_enter(U48Session *s);
 

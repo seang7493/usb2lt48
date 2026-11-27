@@ -174,8 +174,8 @@ U48Usb *u48_usb_open(char *why, int why_size)
         return NULL;
     }
     version = extension_version(u->h);
-    if (version < 0x0006) {
-        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension (version 0.6 or later) is not "
+    if (version < 0x0008) {
+        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension (version 0.8 or later) is not "
                   "loaded into the adapter. Run usb2lt48_load.exe first%s.",
                   version ? " (an older version is loaded)" : "");
         CloseHandle(u->h);

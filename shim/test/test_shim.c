@@ -730,8 +730,8 @@ static void golden_tests(void)
     ux.param[0] = 0x5A;
     ux.param[1] = 0xD0;
     u48_session_transfer(&session, 0x23, &ux);
-    {   /* enter with RESYNC, then One_Command_Byte FinalRead 3 strobes */
-        static const u8 e[] = { 0x31, 0x00, 0x0D, 0x00, 0xB3, 0x01, 0x04, 0x03, 0x4C, 0x5A, 0xD0 };
+    {   /* enter with RESYNC and CHECK_EXTENSION, then One_Command_Byte FinalRead 3 strobes */
+        static const u8 e[] = { 0x31, 0x00, 0x1D, 0x00, 0xB3, 0x01, 0x04, 0x03, 0x4C, 0x5A, 0xD0 };
         expect_packets("TT 23 (opcode, 2 parameters, byte returned): enter, then one operation", e, sizeof e);
     }
     transport.log_len = 0;
