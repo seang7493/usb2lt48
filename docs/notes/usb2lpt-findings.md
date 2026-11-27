@@ -824,3 +824,23 @@ to the LT48.
   switching; far above any threshold.
 - So at 1.8 m the cable costs nothing measurable: the shortest delays
   pass, as at 0 m.
+
+### Extension v0.11: T_back and BackMux trimmed (2026-11-27)
+
+`BACK_DATA_CYCLES` 11 -> 6, `BACK_MUX_CYCLES` 8 -> 3: about 1.5..2 times
+the spec (T_back 500 ns; T_fall_0 + T_mux 500 ns), against measured
+needs of 0 (data out before Busy falls, B1) and about 50 ns (B2).
+
+| At the FX2 pins (emulator) | v0.10 | v0.11 |
+|---|---|---|
+| Busy seen low to the first nibble, read loop | 17 cycles, 1.42 us | 12 cycles, 1.0 us |
+| the same, due ArrayTest | 15 cycles, 1.25 us | 10 cycles, 0.83 us |
+| BackMux low to the second nibble | 14 cycles, 1.17 us | 9 cycles, 0.75 us |
+| ArrayRead period (LT48 busy 1.9 us) | 9.14 us | 8.31 us |
+| ArrayTest period 1 | 11.83 us | 11.00 us |
+
+On the LT48 over the 1.8 m cable: `test_shim_hw` all pass (Echo Many
+500 strobes 4.8 ms, was 5.0); stress test 120 s, 9.9 million strobes,
+no failures (through the DLL echo38 10.80 us per strobe, was 11.84;
+vectors 11.18, was 11.77); `test_timing check` 6 of 6 patterns pass.
+Both delays passed at 0 at 0 m (v0.7) and at 1.8 m (v0.10).

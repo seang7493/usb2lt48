@@ -294,8 +294,10 @@ differs between the passes. Hence the separate `SET_...` names.)
 At the FX2's pins (emulator, `firmware/test/measure_delays.py`) each
 delay adds a fixed number of cycles of surrounding code: strobe low =
 STROBE_LOW_CYCLES + 2; the Busy sample that saw Busy low to the first
-nibble read = BACK_DATA_CYCLES + 6; BackMux low to the second nibble read
-= BACK_MUX_CYCLES + 6. Shipped: 10, 17 and 14 cycles.
+nibble read = BACK_DATA_CYCLES + 6 in the read loop (at least 12 since
+v0.9) and BACK_DATA_CYCLES + 4 for a due ArrayTest; BackMux low to the
+second nibble read = BACK_MUX_CYCLES + 6. Shipped since v0.11: 10, 12
+(10 for ArrayTest) and 9 cycles; before, 10, 17 (15) and 14.
 
 A run-time setting would need a variable-length delay on the critical
 path (a jump into a NOP ladder costs ~6 cycles even at zero), so a

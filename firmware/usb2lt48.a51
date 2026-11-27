@@ -52,7 +52,7 @@
 ;             action from Busy low to the next strobe (version 0.7);
 ;             each byte goes out while nStrobe is held low (version 0.9),
 ;             the bits going high already after the previous strobe
-;             (version 0.10).
+;             (version 0.10). T_back and BackMux delays trimmed (0.11).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -82,7 +82,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Ah   ; version 0.10 (high byte major, low byte minor)
+EXT_VERSION     EQU     000Bh   ; version 0.11 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -204,8 +204,11 @@ IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
 ; section 5.2, and the LT48 timings T_... of the parallel interface spec,
 ; section 5.1). Each can be set from the command line for the timing sweep
 ; (tools/timing_sweep.py): ASEMW ... /DEFINE:SET_STROBE_LOW:4
-; FIXME measure on a scope and with cables (test plan, section 7.2).
-; About twice the LT48's minimum each, until measured.
+; Strobe low and the first Busy sample: about twice the LT48's minimum,
+; not yet trimmed. T_back and BackMux: trimmed (version 0.11) to 1.5..2
+; times the spec, after the scope and the timing sweep showed far more
+; margin at 0 m and 1.8 m (docs/notes/usb2lpt-findings.md; the cable is
+; at most 2 m, hardware description 5.2).
         IFDEF SET_STROBE_LOW
 STROBE_LOW_CYCLES   EQU SET_STROBE_LOW
         ELSE
@@ -228,16 +231,19 @@ FAST_POLL_ROUNDS    EQU 8       ; Busy polled in a tight loop for 8 rounds of
         IFDEF SET_BACK_DATA
 BACK_DATA_CYCLES    EQU SET_BACK_DATA
         ELSE
-BACK_DATA_CYCLES    EQU 11      ; Busy seen low to the first BackData
-        ENDIF                   ; sample: 13 cycles, 1.08 us
-                                ; (T_back 500 ns). BackMux rose again at the
-                                ; end of the previous read, a whole strobe
-                                ; cycle before (T_rise_0 + T_mux)
+BACK_DATA_CYCLES    EQU 6       ; Busy seen low to the first BackData
+        ENDIF                   ; sample (T_back 500 ns): 12 cycles, 1.0 us
+                                ; in the read loop, 10 cycles, 0.83 us for a
+                                ; due ArrayTest (measure_delays.py). The LT48
+                                ; had the data out before Busy fell. BackMux
+                                ; rose again at the end of the previous read,
+                                ; a whole strobe cycle before
         IFDEF SET_BACK_MUX
 BACK_MUX_CYCLES     EQU SET_BACK_MUX
         ELSE
-BACK_MUX_CYCLES     EQU 8       ; BackMux low to the second sample: 13
-        ENDIF                   ; cycles, 1.08 us (T_fall_0 400 ns + T_mux)
+BACK_MUX_CYCLES     EQU 3       ; BackMux low to the second sample: 9
+        ENDIF                   ; cycles, 0.75 us (T_fall_0 400 ns + T_mux
+                                ; 100 ns; measured about 50 ns)
 
 ; The next byte and its nCommand level go out while nStrobe is held low
 ; (version 0.9), not after the release: a data line falling next to the

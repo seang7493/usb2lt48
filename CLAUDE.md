@@ -244,7 +244,9 @@ can hang until the adapter is unplugged.
   FX2 USB connector's shell, never the cable backshell. Cable length:
   `docs/notes/cable-length.md`: decided, at most 2 m of parallel cable
   (hardware description 5.2); 1.8 m passes with every delay at its
-  shortest. Distance through USB.
+  shortest. Distance through USB. **v0.11** trims T_back and BackMux
+  to 1.5..2x the spec (read loops about 9% faster); strobe low and the
+  first Busy sample still at the old values.
 
 ## Next steps
 
