@@ -788,3 +788,12 @@ v0.9 puts each byte out while nStrobe is held low
   dropped by more than 0.32 V (v0.8: up to 2.4 V).
 - Stress test 60 s through the DLL: 4.5 million strobes, every byte
   checked, no failures.
+- At 0 m with the shipped delays (bundled v0.9, no SEND_EXTRA):
+  `test_shim_hw` all pass (Echo Many 500 strobes in 5.0 ms, as with
+  v0.8); stress test 60 s, 4.4 million strobes, no failures.
+
+### Extension v0.10 (head start for rising data bits), 0 m (2026-11-27)
+
+Bundled v0.10, shipped delays, board plugged into the LT48:
+`test_shim_hw` all pass; stress test 60 s, 4.6 million strobes, no
+failures. Not yet measured on a cable.

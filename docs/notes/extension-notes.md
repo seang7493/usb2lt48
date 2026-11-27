@@ -221,11 +221,10 @@ crosstalk cannot move it.
   100 ns). Hold: it changes a whole Busy cycle after the previous rising
   edge. nCommand changes after Busy fell (T_chold), and the Driver
   Board's latch passes it on.
-- The cost is on long cables: a data line going high now starts rising
-  only at the strobe and has the strobe-low time plus nStrobe's rise to
+- The cost was on long cables: a data line going high started rising
+  only at the strobe and had the strobe-low time plus nStrobe's rise to
   the LT48's threshold to reach a valid high (about 2.5 µs at 10 m, where
-  D0 needed 2.5 µs). The strobe-low time would have to grow for such
-  cables.
+  D0 needed 2.5 µs). v0.10 gives those lines a head start (below).
 - The timing sweep's `SET_STROBE_LOW` and `SET_BACK_DATA` keep their
   meaning (the cycles from the strobe's start to the release or to the
   first nibble); values below 6 now all give the shortest pulse.
@@ -235,6 +234,28 @@ crosstalk cannot move it.
   one per byte).
 - Still after a release: the first OutByte not sent pre-conditions the
   data lines after the last strobe of an operation (protocol spec 4.5).
+
+### Head start for the data lines going high (v0.10)
+
+Only falling data edges (driven by the 74LVC07A) couple strongly into
+the pulled-up neighbours; rising edges are slow and barely do. So after
+each release, once the next byte is fetched, the loops write
+`old byte OR new byte` to port B (`mov A,R3 / orl A,IOB / mov IOB,A`,
+`HEAD_START_CYCLES` 5): the bits that go high are released at once and
+rise during the LT48's busy time; the bits that go low still wait for
+the strobe. The first strobe of an operation does the same just before
+nStrobe goes low.
+
+- Hold: the write comes 25 cycles after the release less the poll set-up,
+  about 2 µs; Busy (which latches the data in the LT48) rose 0.25 µs after
+  the release at 0 m, 2.0 µs at 10 m. A rising line still near 0 V when
+  Busy rises reads as the old 0.
+- Free: `SEND_WAIT` is 5 cycles shorter, so the first Busy sample stays at
+  25 cycles; the loops' turnaround and periods are as in v0.9; an
+  operation starts 5 cycles (0.4 µs) later.
+- The emulator records the bits released while nStrobe is high
+  (`sim_hw.early_rises`); `test_extension.py` checks the head start and
+  that no data bit falls while nStrobe is released.
 
 ### Adjustable delays at no cost
 

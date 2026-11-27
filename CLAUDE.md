@@ -238,8 +238,12 @@ can hang until the adapter is unplugged.
   LT48's needs at 0 m. On 10 m a falling data line pulled the slowly
   rising nStrobe down by up to 2.4 V. **Extension v0.9** puts each byte
   out while nStrobe is held low (same delays, same turnaround): no dips
-  left, 60 s stress clean at 10 m. Probe ground: the FX2 USB connector's
-  shell, never the cable backshell.
+  left, 60 s stress clean at 10 m. **v0.10** gives data bits going high
+  a head start (released right after the previous strobe, old OR new);
+  only falling bits wait for the strobe. Clean at 0 m. Probe ground: the
+  FX2 USB connector's shell, never the cable backshell. Cable length:
+  `docs/notes/cable-length.md` (proposal: board on the LT48, distance
+  through USB, at most about 2 m of parallel cable once 1.8 m is tested).
 
 ## Next steps
 
