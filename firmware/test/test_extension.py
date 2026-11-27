@@ -660,6 +660,14 @@ hw.received.clear()
 t("more strobes than OutBytes: the last one is sent again",
   data(opcode(ARRAY_READ), 12, 3, [0x30]), reply(SUCCESS, 12, 3, [0x31] * 3))
 check("sent three times", hw.received, [(0x30, 1)] * 3)
+# Version 0.9: each byte and its nCommand level go out while nStrobe is
+# held low, never while it rises after a release (crosstalk in long cables).
+hw.released_changes.clear()
+t("bytes change only while nStrobe is low: FinalWait, nCommand changing",
+  data(opcode(FINAL_WAIT, command=ONE_COMMAND), 40, 4, [0x00, 0xFF, 0x0F, 0xF0]), reply(SUCCESS, 40, 4))
+t("and ArrayRead", data(opcode(ARRAY_READ, command=ONE_COMMAND), 41, 3, [0x00, 0xFF, 0x0F]),
+  reply(SUCCESS, 41, 3, [0xFF, 0x00, 0x10]))
+check("no data or nCommand change while nStrobe was released", hw.released_changes, [])
 hw.received.clear()
 t("fewer strobes: the next OutByte pre-conditions the data lines",
   data(opcode(FINAL_WAIT), 13, 1, [0x40, 0x41, 0x42]), reply(SUCCESS, 13, 1))
@@ -675,6 +683,7 @@ t("FinalRead without strobes: the byte the LT48 presents, nothing sent",
 check("no strobe", hw.received, [])
 
 hw.response = lambda byte, command: byte    # echo: bit 0 is the pass/fail bit
+hw.released_changes.clear()
 t("FinalTest passes", data(opcode(FINAL_TEST), 16, 2, [0x00, 0x01]), reply(SUCCESS, 16, 2))
 t("FinalTest fails: the errant byte", data(opcode(FINAL_TEST), 17, 1, [0xF6]), reply(ASSERT_FAILED, 17, 1, [0xF6]))
 t("ArrayTest, vectors of 3 bytes: only the third byte of each is tested",
@@ -686,6 +695,7 @@ t("a vector split across operations is tested at its end",
   config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
   [SUCCESS, 21] + reply(SUCCESS, 22, 1) + reply(SUCCESS, 23, 2))
 check("counter: one byte into the next vector", var("check_counter", 2), 1)
+check("ArrayTest and FinalTest: no change while nStrobe was released", hw.released_changes, [])
 t("FinalTest without strobes tests the byte the LT48 presents",
   data(opcode(FINAL_SKIP), 0x36, 1, [0x01]) + data(opcode(FINAL_TEST), 0x37, 0, []),
   reply(SUCCESS, 0x36, 1) + reply(SUCCESS, 0x37, 0))

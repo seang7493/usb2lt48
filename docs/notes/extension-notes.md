@@ -200,6 +200,42 @@ The period includes T_rise_0 + T_send/2 + 4.5 µs at the LT48. On the real
 LT48 Echo Many Bytes through the DLL (500 strobes, USB round trips
 included) went from 9.5 ms to 5.1 ms.
 
+### The byte goes out while nStrobe is low (v0.9)
+
+On a 10 m cable a data line falling next to nStrobe pulled it down by up
+to 2.4 V while it rose slowly through the LT48's pull-up after a release
+(`docs/notes/usb2lpt-findings.md`, "Crosstalk in the 10 m cable"); v0.7
+put the next byte out in exactly that window, 2.7..2.95 µs after the
+release. Since v0.9 the work after the release only fetches the next
+byte into R3; the byte and its nCommand level go out right after
+`clr PIN_NSTROBE`, while the 74LVC07A holds nStrobe at ground and
+crosstalk cannot move it.
+
+- Free on the critical path: nStrobe still falls first, and the 6 cycles
+  (`DATA_OUT_CYCLES`) come out of the strobe-low wait (`STROBE_LOW_WAIT`)
+  and, in the read loop, out of T_back (`BACK_DATA_WAIT`). The same 6
+  cycles are spent after the release (`SEND_WAIT`), so the first Busy
+  sample stays 25 cycles after the release. `measure_delays.py` and
+  `measure_turnaround.py` give exactly the v0.8 figures.
+- Setup: the byte is out about 0.5 µs before the release (T_setup
+  100 ns). Hold: it changes a whole Busy cycle after the previous rising
+  edge. nCommand changes after Busy fell (T_chold), and the Driver
+  Board's latch passes it on.
+- The cost is on long cables: a data line going high now starts rising
+  only at the strobe and has the strobe-low time plus nStrobe's rise to
+  the LT48's threshold to reach a valid high (about 2.5 µs at 10 m, where
+  D0 needed 2.5 µs). The strobe-low time would have to grow for such
+  cables.
+- The timing sweep's `SET_STROBE_LOW` and `SET_BACK_DATA` keep their
+  meaning (the cycles from the strobe's start to the release or to the
+  first nibble); values below 6 now all give the shortest pulse.
+- The emulator records data and nCommand changes while nStrobe is
+  released and powered (`sim_hw.released_changes`); `test_extension.py`
+  checks that the wait, read and ArrayTest loops make none (v0.8 made
+  one per byte).
+- Still after a release: the first OutByte not sent pre-conditions the
+  data lines after the last strobe of an operation (protocol spec 4.5).
+
 ### Adjustable delays at no cost
 
 Longer cables may need longer delays (test plan §7.2), but the path from

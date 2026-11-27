@@ -776,3 +776,15 @@ clean, without dips), one on D0 rising.
   3.5 V after 2.5 us, 4.0 V after 3.2 us. The LT48 clocks the data
   with Busy, about 1.7 us after the next release at 10 m, so the data
   have well over 3.5 us to rise: about 1 us of margin to 3.5 V.
+
+### Extension v0.9 on the 10 m cable: no more dips (2026-11-27)
+
+v0.9 puts each byte out while nStrobe is held low
+(`docs/notes/extension-notes.md`). Same setup as the crosstalk captures
+(10 m, board end, USB-shell ground, SEND_EXTRA_CYCLES 4):
+
+- Triggered on D0 falling: D0 fell with nStrobe at 0.0..0.1 V.
+- Eight releases over two captures: after reaching 3.0 V nStrobe never
+  dropped by more than 0.32 V (v0.8: up to 2.4 V).
+- Stress test 60 s through the DLL: 4.5 million strobes, every byte
+  checked, no failures.

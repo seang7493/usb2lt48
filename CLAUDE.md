@@ -232,6 +232,15 @@ can hang until the adapter is unplugged.
   `shim/README.md`). Loading code shared with the loader:
   `tools/common/u48_ext.c`.
 
+- **Scope captures** (test plan 7.3, OWON VDS6104A by script): power,
+  detection, A1/A2/B1/B2 at 0 m and the 10 m cable
+  (`docs/notes/usb2lpt-findings.md`). All pin delays are well above the
+  LT48's needs at 0 m. On 10 m a falling data line pulled the slowly
+  rising nStrobe down by up to 2.4 V. **Extension v0.9** puts each byte
+  out while nStrobe is held low (same delays, same turnaround): no dips
+  left, 60 s stress clean at 10 m. Probe ground: the FX2 USB connector's
+  shell, never the cable backshell.
+
 ## Next steps
 
 1. Measure the pin timing on a scope (test plan 7.3; OWON VDS6104A over

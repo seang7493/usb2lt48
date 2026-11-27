@@ -47,6 +47,7 @@ class Hardware:
         self.hazards = []
         self.violations = []
         self.received = []              # (byte, nCommand level) per strobe at the LT48
+        self.released_changes = []      # data/nCommand changes while nStrobe was released
         self.at = []                    # (time, function): things that happen later
         self.power_ons = 0              # times PD1 started powering the board
         self.power_offs = 0
@@ -138,11 +139,15 @@ class Hardware:
                 self.release_time = t
         if new["data"] != old["data"]:
             self.data_changed = t
+            if new["nstrobe"] and self.board_powered():
+                self.released_changes.append((t, "data"))
             if self.board_powered() and t + T_FALL < self.release_time + T_RISE + T_HOLD:
                 self.violation("data changed %.2f us after nStrobe was released"
                                % (t - self.release_time))
         if new["ncommand"] != old["ncommand"]:
             self.command_changed = t
+            if new["nstrobe"] and self.board_powered():
+                self.released_changes.append((t, "nCommand"))
         if new["backmux"] != old["backmux"]:
             self.backmux_changed = t
         if not new["nreset"] and self.board_powered():
