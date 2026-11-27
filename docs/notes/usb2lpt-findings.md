@@ -615,3 +615,56 @@ capture (stress test again without failures).
   STROBE_LOW_CYCLES (captures B1/B2).
 - The 2.7 us hold is the firmware's `next_out_byte` after the release:
   the next byte goes out only then (`wait_next`, `read_next`).
+
+### Busy and BackData 2 at the LT48 connector (2026-11-27, test plan 7.3 B1)
+
+As A1, CH1 on pin 11 (Busy), CH2 on pin 13 (BackData 2: bit 1 with
+BackMux high, bit 5 with BackMux low). A first capture triggered on Busy
+falling caught 9 strobes with BackData 2 high throughout; the second
+was triggered on BackData 2 falling (2.5 V) and caught three read
+strobes. Shipped delays: BACK_DATA_CYCLES 11 (Busy seen low to the first
+sample, 1.08 us), BACK_MUX_CYCLES 8 (BackMux low to the second sample,
+1.08 us).
+
+- **New data appeared before Busy fell:** once, BackData 2 rose 0.1 us
+  (at 1.5 V) before Busy fell. The LT48 loads its back register and then
+  clears Busy (parallel spec 5.1: "coincident"). T_back (500 ns maximum
+  after Busy low) holds with room to spare here; the firmware waits more
+  than 1.08 us.
+- **BackData 2 also changes while Busy is low**, in pairs 1.55..1.6 us
+  apart, the second change 0.3 us before Busy rises: BackMux going low
+  and high again around the reads (bit 5, then bit 1). The mux is
+  independent of everything else in the LT48: any BackMux change can
+  change BackData, at any time (owner).
+  The firmware's BackMux-low time is about 1.1 us; the extra 0.45 us
+  would be BackMux's slow open-collector rise plus the LT48's mux delay.
+  B2 (BackMux and BackData 1) will show it directly.
+- Busy low to the first of these changes: 3.3, 5.5 and 5.6 us (the
+  per-strobe work, the poll, then T_back).
+- **BackData is driven both ways** (the LT48's outputs): rise to 3.5 V in
+  about 30 ns, 4.5 V after about 100 ns, then slowly to 5.6 V; fall in
+  about 50 ns. No ringing to speak of.
+
+### BackMux and BackData 1 at the LT48 connector (2026-11-27, test plan 7.3 B2)
+
+Solder side of the LT48 connector: CH1 pin 17 (BackMux), CH2 pin 15
+(BackData 1: bit 0 with BackMux high, bit 4 with BackMux low). Trigger
+BackMux falling at 1.5 V; one read strobe in the capture, bits 0 and 4
+different, so BackData 1 moved with both BackMux edges.
+
+- **T_mux at 0 m: about 25 ns** (BackMux at 1.5 V to BackData 1 at
+  1.5 V), on both edges. The spec's maximum is 100 ns.
+- **BackMux falls in one sample**, with an undershoot to about -0.6 V.
+  It **rises like nStrobe** (open collector): 1.5 V after 90 ns, 2.0 V
+  after 120 ns, 3.0 V after 200 ns, 5.0 V after about 690 ns.
+- BackMux was driven low for 1.49 us (18 cycles: 14 from BackMux low to
+  the second sample, `measure_delays.py`, then the read and the release).
+  At the pin it is low for 1.59 us at 1.5 V, which matches the B1 pairs.
+- The second sample is taken 14 cycles (1.17 us) after BackMux goes low;
+  BackData 1 was valid about 25 ns after BackMux crossed 1.5 V, i.e.
+  about 50 ns after the FX2 drove it. BACK_MUX_CYCLES assumes T_fall_0
+  400 ns + T_mux 100 ns: at 0 m both are much shorter.
+- BackData 1 rises to about 4.1 V in 40 ns, dips to 3.6 V and is at
+  4.4 V after about 150 ns (rising with BackMux low), and undershoots to about -0.5 V on falling.
+  While low it reads about -0.3 V, BackMux about -0.4 V: the probe
+  ground leads, as on the component side.
