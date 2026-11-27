@@ -608,11 +608,10 @@ capture (stress test again without failures).
 - D0 settles at about 5.7 V high, nStrobe at about 5.15 V (Busy 5.6 V):
   readings of one probe each, not compared on the same channel.
   Possibly the load of the 100K to PD0 on nStrobe; not investigated.
-- One strobe in this capture was low for 1.93 us instead of 0.93 us: a
-  read strobe (`read_busy_low`), which stays low while the firmware waits
-  T_back, reads bits 3..0, switches BackMux, waits T_mux and reads bits
-  7..4. Its length is set by BACK_DATA_CYCLES and BACK_MUX_CYCLES, not
-  STROBE_LOW_CYCLES (captures B1/B2).
+- One strobe in this capture was low for 1.93 us instead of 0.93 us.
+  Not a read strobe: those are low for about 2.9 us (35 cycles: 17 to
+  the first sample, 14 to the second, the read and the release; seen at
+  10 m, below). Which path made it is not known.
 - The 2.7 us hold is the firmware's `next_out_byte` after the release:
   the next byte goes out only then (`wait_next`, `read_next`).
 
@@ -668,3 +667,112 @@ different, so BackData 1 moved with both BackMux edges.
   4.4 V after about 150 ns (rising with BackMux low), and undershoots to about -0.5 V on falling.
   While low it reads about -0.3 V, BackMux about -0.4 V: the probe
   ground leads, as on the component side.
+
+### nStrobe at both ends of a 10 m cable (2026-11-27, test plan 7.3 D)
+
+USB2LPT adapter straight into the Driver Board; 10 m cable from the
+board's LT48 connector to the LT48. CH1 pin 1 of the board's LT48
+connector (the cable's driven end), CH2 pin 1 at the LT48 (a probe hat
+on the pin). Extension built with SEND_EXTRA_CYCLES 4 (the sweep's
+shipped 0 fails at 10 m); stress test without failures. The capture
+caught four read strobes, 9.5 us apart, nStrobe driven low for 2.95 us
+each.
+
+**Probe ground (both 10 m captures):** the probes' ground clips were on
+the cable's backshell, which reaches the board's ground only through the
+LT48 and back along the cable's signal grounds. The slow edges and the
+timings (rise times, Busy 2.0 us after the release) are unaffected; the
+dips, ringing, overshoot and undershoot may be partly ground bounce on
+that long return. To be repeated with a ground at the probe point.
+
+- **Falling edge:** fast at both ends; the LT48 end follows 70 ns later
+  (at 1.5 V), with ringing at about 100 ns per period (the cable's round
+  trip) and an undershoot to about -2 V at the LT48 end.
+- **Rising edge: slow, the cable charged through the pull-up only.**
+  Both ends rise together (the LT48 end slightly ahead: the pull-up is
+  there). From the release, at the LT48 end: 1.5 V after 0.6 us,
+  2.0 V after 0.85 us, 2.5 V after 1.2 us, 3.0 V after 1.55..1.65 us,
+  3.5 V after 2.1 us, 4.0 V after 2.6..2.8 us; time constant about
+  1.7 us. At 0 m (A1): 3.0 V after 205 ns. Roughly 8 times slower.
+- With the LT48's Schmitt input switching somewhere between 2.5 and 3 V
+  (T.B.C.), the LT48 takes the byte 1.2..1.6 us after the FX2 releases
+  nStrobe, and Busy follows (160 ns at 0 m). The firmware's first Busy
+  sample comes 25 cycles (2.08 us) after the release at
+  SEND_EXTRA_CYCLES 0: the sweep's failures at 0..2 and pass at 3
+  (2.33 us) fit a Busy that reaches the FX2 a little over 2.2 us after
+  the release. Busy at both ends is the next capture.
+- **Dips on the high nStrobe** at both ends, about 3.6 us after the
+  release (0.7 V deep) and about 5.5 us after it (to 3.3 V at the
+  board end, 3.8 V at the LT48): crosstalk in the cable from other lines
+  switching, most likely Busy falling and the next byte going out. Still
+  well above the Schmitt input's low threshold, but only one capture.
+
+### nStrobe and Busy at the board end of the 10 m cable (2026-11-27, test plan 7.3 D)
+
+As above, both probes on the board's LT48 connector (component side):
+CH1 pin 1 nStrobe, CH2 pin 11 Busy. Three strobes (one low for 1.96 us,
+two for 0.97 us), stress test without failures.
+
+**Probe ground (both 10 m captures):** the probes' ground clips were on
+the cable's backshell, which reaches the board's ground only through the
+LT48 and back along the cable's signal grounds. The slow edges and the
+timings (rise times, Busy 2.0 us after the release) are unaffected; the
+dips, ringing, overshoot and undershoot may be partly ground bounce on
+that long return. To be repeated with a ground at the probe point.
+
+- **Busy reaches the board 1.93..2.03 us after the FX2 releases
+  nStrobe** (Busy at 1.5 V). nStrobe at the board end is then at about
+  3.2 V (3.0 V after 1.65..1.76 us). At 0 m the same is about 250 ns.
+- The firmware's first Busy sample: 2.08 us after the release with the
+  shipped SEND_EXTRA_CYCLES 0, then +83 ns per cycle. Busy reaches the
+  FX2 later still (the board's input path, not measured), which fits
+  the sweep: fails at 0..2 (up to 2.25 us), passes from 3 (2.33 us).
+  The margin at 3 is a few hundred ns at most, with this cable and this
+  LT48. SEND_EXTRA_CYCLES 4 (2.42 us) was used here.
+- Busy is fast at the board end (0.4 V to 4.1 V in about 25 ns) and
+  rings up to about 6 V, settling at 5.6..6.0 V.
+- **nStrobe dips when the next byte goes out**, 2.95 us after the
+  release (D0 changed 2.7..2.8 us after it at 0 m, A2): from about
+  3.45 V down to **2.0 V** and 2.4 V (two strobes; the third, with
+  fewer lines switching, 3.4 V), back within about 200 ns. nStrobe is
+  still on its slow rise then, so the crosstalk from the data lines
+  lands on a weakly held line. The LT48's 74HC14 input switches low
+  again somewhere below its upper threshold by its hysteresis (about
+  1 V, parallel spec 5.1): a dip to 2.0 V is close to that. Not seen at
+  the LT48 end yet (that capture caught read strobes, whose dips were
+  smaller). A false second strobe would put the LT48 out of step. Not
+  seen in any run so far (sweep, this stress test). T.B.C.: the dip at
+  the LT48 end with D0 switching, and the 74HC14's lower threshold.
+
+### Crosstalk in the 10 m cable, ground at the probe point (2026-11-27, test plan 7.3 D)
+
+Repeat of the board-end captures with both ground clips on the FX2
+USB connector's shell (soldered to the adapter's ground; the adapter
+plugs straight into the board): CH1 pin 1 nStrobe, CH2 pin 2 D0 on the
+board's LT48 connector. Low levels now read about -0.1..-0.2 V (-0.4 V
+with the backshell). SEND_EXTRA_CYCLES 4, stress tests without
+failures. Two captures: one triggered on nStrobe (four read strobes;
+D0 stayed low, the D0h padding has bit 0 clear, and nStrobe's rise was
+clean, without dips), one on D0 rising.
+
+- **A driven falling edge on one line pulls its undriven, pulled-up
+  neighbour down.** When D0 fell (driven by the 74LVC07A, fast), nStrobe,
+  already settled high at 4.9 V, dropped to **2.5 V**, stayed about
+  3.2 V for about 130 ns (the cable's round trip) and recovered within
+  about 200 ns. When nStrobe fell, D0 (then rising through its pull-up,
+  at 2.7 V) dropped to 0.8 V and stayed about 1.4 V for the same
+  130 ns. Rising edges (pull-up only, slow) couple only a few tenths of
+  a volt.
+- So the dips on nStrobe in the backshell captures were real, not
+  ground bounce: about 1.5..2.4 V each time data lines fall, deeper
+  with more lines falling together.
+- **The danger:** the next byte goes out 2.7..2.95 us after the release,
+  while nStrobe is still on its slow rise (about 3.4 V). A 2.4 V dip
+  from there would take it to about 1 V, below the 74HC14's lower
+  threshold, and the LT48 would see a second strobe. Seen at the board
+  end only (the LT48 end has no ground point to clip to); far-end
+  crosstalk at the LT48 may differ. No run has failed so far.
+- D0 rising through the cable: 1.5 V after 0.6 us, 3.0 V after 1.9 us,
+  3.5 V after 2.5 us, 4.0 V after 3.2 us. The LT48 clocks the data
+  with Busy, about 1.7 us after the next release at 10 m, so the data
+  have well over 3.5 us to rise: about 1 us of margin to 3.5 V.
