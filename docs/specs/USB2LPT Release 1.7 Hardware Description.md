@@ -103,7 +103,7 @@ The Driver Board has two LVC07A Hex Open Collector driver ICs and one LVC02A Qua
 
 **CAUTION** DB25 pins 21, 22 and 23 are normally ground connections for regular parallel devices (including the LT48). As such, if any regular parallel device is connected to the DB25 connector without the Driver Board present, these pins will be short-circuited to ground. Setting pin PD1 to logic high while it is short circuited to ground will cause excessing currents to flow and could damage the MCU. In light of this some checks are required before setting PD1 logic high to power the driver board.
 
-Pin 21 of the Driver Board connects to Pin 1 of the Driver Board through a 100K resistor. (Both pins are on the FX2 side connector.) The resistor limits the current if both FX2 pins are driven as outputs at the same time. This happens with the stock USB2LPT firmware, which drives PD0 low as a simulated ground pin from power-up while nStrobe idles high: the current is then about 33 uA, which is harmless. If the Driver Board is connected, toggling the nStrobe pin will produce a toggling signal on PD0. If this signal is observed, It can be assumed that the Driver Board is present. The nStrobe pin will usually idle high, so PD0 should also be high almost all of the time.
+Pin 21 of the Driver Board connects to Pin 1 of the Driver Board through a 100K resistor. (Both pins are on the FX2 side connector.) The effective parasitic capacitance on PD0 is about 22pF, measured with the Driver Board powered, nStrobe high and a 10x scope probe on PD0: after being pulled low and released, PD0 reached 2.0V (the FX2's input high level) 2.0us later. With an RC rise towards 3.3V, 2.0us = 100K x C x ln(3.3V / (3.3V - 2.0V)), so C = 2.0us / (100K x 0.93) = 22pF. A fit to the whole curve gives the same (time constant 2.2us). The 10x probe adds only a few pF, which is negligible here. The resistor limits the current if both FX2 pins are driven as outputs at the same time. This happens with the stock USB2LPT firmware, which drives PD0 low as a simulated ground pin from power-up while nStrobe idles high: the current is then about 33 uA, which is harmless. If the Driver Board is connected, toggling the nStrobe pin will produce a toggling signal on PD0. If this signal is observed, It can be assumed that the Driver Board is present. The nStrobe pin will usually idle high, so PD0 should also be high almost all of the time.
 
 Pin 23 of the Driver Board connects to Pin 1 of the LT48's DB25 connector via a resistive divider: 100K from Pin 1 of the LT48 connector to Pin 23, and 200K from Pin 23 to ground (the various ground pins). Pin 1 of the LT48 connector is the nStrobe input to the LT48 and it will be pulled to 5V when the LT48 is connected and powered. The divider reduces this to about 3.3V (5V x 200K / 300K), a safe level for the FX2. If the PD2 register bit is logic high when the Driver Board is connected, It can be assumed that a powered device is connected to the "other" DB25 connector on the Driver Board.
 
@@ -125,6 +125,8 @@ Power-up sequence:
 
 Power-down: set all signals to the Driver Board high, then drive PD1 low. The capacitors discharge through the FX2 pin. Allow the same 2ms before running the detection checks again. While unpowered, the LVC07A outputs are high-impedance, so the LT48 sees all its inputs pulled high by its own pull-up resistors, which is its idle state.
 
+**CAUTION** Do not switch the Driver Board supply on and off in quick succession. There is no current-limiting resistor between PD1 and the board's capacitors: on a CRO, GluePwr rose at about 25mV/us at switch-on, which means roughly 30mA from PD1 into the 1.3uF for the first tens of microseconds, well above the FX2's specified 4mA output current. Discharging at power-down also goes through the FX2 pin. Each switching is brief, but the heat it puts into the FX2's die needs time to dissipate, so software must leave time between switchings and must not retry powering the board in a tight loop. The minimum interval is T.B.D.
+
 **Monitoring while powered.** The Driver Board could be unplugged after power is applied, and another parallel device plugged in its place would short PD1 to ground. To catch this, the board is checked regularly while powered, using the 100K resistor between nStrobe and PD0, without strobing the LT48:
 
 1. With nStrobe resting high, drive PD0 low for a moment, then make it an input again.
@@ -134,8 +136,6 @@ Power-down: set all signals to the Driver Board high, then drive PD1 low. The ca
 If another parallel device has been plugged in, pins 21-23 are grounded and PD0 stays low, so the dangerous case is always caught. If nothing at all is connected, PD0 floats and normally stays low for much longer than the delay, as the FX2 port pins have no pull-ups. Should leakage ever pull it high in time, the test passes wrongly, but then PD1 is not connected to anything and no harm is done.
 
 The same check reads PD2: if it is low, the LT48 has been switched off. This endangers nothing, so the board stays powered, but it lets the firmware report the condition at once instead of waiting for the LT48 to respond.
-
-**FIXME** measure how quickly PD0 returns high with the board present, and choose the delay with a margin.
 
 ### 5.2. Timing through the Driver Board and cable
 

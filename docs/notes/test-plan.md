@@ -397,28 +397,19 @@ ground connections (spring tips) where the falling edge or its ringing
 matters; the rising edges are slow (around 1 µs) and are not affected.
 The LT48 is powered, ZIF socket empty.
 
-**Probe points** (owner, soldered onto one Driver Board). LT48 side of
-the board, DB25 pin numbers:
+**Probe points.** No test points could be soldered on yet, so the probes
+are held on the Driver Board's connector pins: two at a time, both on the
+same side of the board. Pins 1..13 of both DB25 connectors are on the
+component side (with the driver chips and the large parts), pins 14..25
+on the solder side. "FX2 connector" is the one to the USB2LPT adapter,
+"LT48 connector" the one the LT48 plugs into. DB25 pin numbers:
 
-| Pin | Signal | Used in |
+| Side | LT48 connector | FX2 connector |
 |---|---|---|
-| 1 | nStrobe | A, B, D |
-| 2 | Data 1 (D0) | A |
-| 11 | Busy | A, B, D |
-| 15 | BackData 1 (bit 0/4) | B |
-| 16 | nCommand (after the board's latch) | A |
-| 17 | BackMux | B |
-| 18..25 | Ground, one point near each group | all |
+| Component side (1..13) | 1 nStrobe, 2 Data 1 (D0), 10 BackData 4, 11 Busy, 12 BackData 3, 13 BackData 2 | 1 nStrobe (FX2 output), 11 Busy (as the FX2 sees it) |
+| Solder side (14..25) | 15 BackData 1, 16 nCommand (after the board's latch), 17 BackMux, 18..25 ground | 21 PD0, 22 GluePwr (PD1, the board's supply), 23 PD2 |
 
-FX2 side of the board:
-
-| Pin | Signal | Used in |
-|---|---|---|
-| 1 | nStrobe (FX2 output) | D |
-| 11 | Busy (as the FX2 sees it) | D |
-| 21 | PD0 (detection, monitoring) | C |
-| 22 | GluePwr (PD1, the board's supply) | C |
-| ground | | all |
+Ground: a short ground at the same side as the probe tips.
 
 With the board plugged straight into the LT48, the LT48 side of the board
 is the LT48 connector. With a cable in between, the LT48 end of the cable
@@ -444,12 +435,22 @@ for a trigger. `test_timing burst` (the LT48's own soft opcodes 71/72,
 prepare` loads the handlers first. Echo Many and the fixed TTs (opcode
 with nCommand low, parameters high) give nCommand edges.
 
-| Capture | Ch 1 | Ch 2 | Ch 3 | Ch 4 | Trigger | Traffic |
-|---|---|---|---|---|---|---|
-| A send | nStrobe | Busy | nCommand | D0 | nStrobe falling | receive check 55h/AAh (D0 changes every strobe); Echo Many and Set LEDs repeated (nCommand edges) |
-| B read | nStrobe | Busy | BackMux | BackData 1 | nStrobe falling | send check 5Ah/A5h and 0Fh/F0h (both nibbles change every byte) |
-| C power | GluePwr | PD0 | nStrobe | (spare) | GluePwr rising | entering and leaving the mode (`usb2lt48_send "31 01 03 00"` with DRIVER_POWER, `"31 02 00 00"` to leave) |
-| D cable | nStrobe at FX2 | nStrobe at LT48 | Busy at LT48 | Busy at FX2 | nStrobe at FX2 falling | as A |
+Each capture uses two channels on one side of the board. Captures that
+share a reference edge are combined statistically (minimum, mean and
+maximum of each interval), not sample by sample.
+
+| Capture | Side | Ch 1 | Ch 2 | Trigger | Traffic |
+|---|---|---|---|---|---|
+| A1 strobe | component | nStrobe | Busy | nStrobe falling | receive check (data mode), Echo Many |
+| A2 data | component | nStrobe | D0 | nStrobe falling | receive check 55h/AAh (D0 changes every strobe) |
+| A3 nCommand | both sides | nStrobe | nCommand | nStrobe falling | Echo Many and Set LEDs repeated (opcode with nCommand low, parameters high) |
+| B1 T_back | component | Busy | BackData 2 | Busy falling | send check 5Ah/A5h and 0Fh/F0h (both nibbles change every byte) |
+| B2 T_mux | solder | BackMux | BackData 1 | BackMux falling | as B1 |
+| C power | solder, FX2 connector | GluePwr | PD0 | GluePwr rising, then falling | entering and leaving the mode (`usb2lt48_send "31 01 03 00"` with DRIVER_POWER, `"31 02 00 00"` to leave; after an error the abort bit flips: 39h) |
+| D cable | component | nStrobe at one end | nStrobe at the other end (then Busy at both ends) | nStrobe falling | as A1 |
+
+A3 needs nStrobe (component side) and nCommand (solder side) together: one probe has to
+be clipped on, or a DB25 breakout used. T.B.D. (owner).
 
 **Measurements** (each over many strobes in one capture: minimum, mean,
 maximum):
@@ -471,8 +472,9 @@ maximum):
     compared with nStrobe rising -> Busy rising: the send window's margin,
     the one that failed on 10 m (7.2).
 - **B, read side:**
-  - Busy falling -> BackData 1 settled (T_back 500 ns), and BackMux
-    falling -> BackData 1 settled (T_mux 100 ns), at the LT48 connector.
+  - Busy falling -> BackData 2 settled (T_back 500 ns, B1), and BackMux
+    falling -> BackData 1 settled (T_mux 100 ns, B2), at the LT48
+    connector.
   - Each compared with the FX2's sample moments (cycle counts from the
     BackMux and nStrobe edges): the margin of the nibble reads.
 - **C, Driver Board power** (hardware description 5.1):
@@ -481,12 +483,13 @@ maximum):
   - The same for switching off (the 2 ms before detection runs again).
   - Monitoring: PD0 pulled low and released, time back to a high level
     with the board present (FIXME there: the delay of the check).
-  - No glitch on nStrobe at the LT48 while the supply ramps (idle levels
-    set first).
+  - No glitch on the LT48 inputs while the supply ramps (idle levels set
+    first): GluePwr with nCommand or BackMux, all on the solder side.
+    nStrobe is on the component side, so checking it waits for a clip or breakout.
 - **D, the cable:** delay and rise time added by each cable, both
   directions, and ringing on Busy at the FX2 end.
 
-**Cables.** A, B and D with each cable of 7.2 (none, 0.3 m, 1.2 m,
+**Cables.** A1, A2, B1 and D with each cable of 7.2 (none, 0.3 m, 1.2 m,
 1.8 m, 10 m), with the shipped firmware and with the sweep's lowest
 passing variant, so each margin of 7.2 can be seen on the pins.
 

@@ -471,8 +471,18 @@ SCPI lists); everything here was found by trying.
   0.000000e+00, `:TRIGger:SINGle:SWEep?` AUTO.
 - No answer: `:WAVeform:FORMat?`, `:ACQuire:SRATe?`, `:MEASure...`,
   `:DATa:WAVe:SCReen...`.
-- Setting values was not tried yet (the same names without `?`, most
-  likely).
+- Setting works with the same names without `?`; read every value back.
+  Values must be written in the scope's own table form: `1.0ms` took,
+  `2ms` and a `1ms` sent right after other settings did not.
+- **The volts per division (`:CHn:SCALe`) count at the scope's input,
+  before the probe**: with a 10x probe (`:CHn:PROBe?` 10.0), `100mV` is
+  1 V per division at the tip. Offsets (`:CHn:OFFSet`) are in divisions.
+  The trigger level (`:TRIGger:SINGle:EDGe:LEVel`) seems to be in volts at
+  the tip (1.5 triggered on a 0..3.5 V edge around 1.4 V).
+- Only one program at a time: with OWON's PC program open as well, reads
+  failed (VI_ERROR_INP_PROT_VIOL) and the scope then answered nothing,
+  not even `*IDN?`, until its USB cable was unplugged. The scope has no
+  screen of its own.
 - **Waveform readout:**
   1. `:WAVeform:BEGin CH1` (needed first; without it the preamble query
      gets no answer);
@@ -482,8 +492,58 @@ SCPI lists); everything here was found by trying.
   4. `:WAVeform:FETCh?`: `#9` + nine digits of length, then 2 bytes per
      sample (100 samples gave 200 bytes);
   5. `:WAVeform:END`.
-- Scaling, not confirmed: with no signal every sample read `00 32`. A
-  guess is a signed 8-bit ADC value in the high-order position, 25 counts
-  per division, 32h = 50 = the 2-division offset. Time per sample from
-  timebase and memory depth. Both to be checked against a known signal
-  before measuring.
+- Scaling: each sample is a little-endian 16-bit value whose high byte
+  is a signed 8-bit ADC reading, 25 counts per division, 0 at the centre
+  of the screen (so with offset -3 divisions, 0 V reads -75). Checked
+  against a 0 V and a powered 3.3 V line: they read about -72 and +15,
+  so 3.5 V; good to a few percent, not more (no reference source).
+- With 10K memory and 1 ms per division one sample is 2 us (20 ms in
+  all, twice the screen width): found from the extension's Driver Board
+  check, which pulls PD0 low every 1,024 us, 512 samples apart. The
+  trigger point is sample 5000.
+- The 1,024-byte preamble is binary; the memory depth (10000) is at
+  offset 34. The rest is not decoded.
+
+### Driver Board power-up and power-down (2026-11-27, test plan 7.3 C)
+
+Probes on the Driver Board's FX2 connector pins (solder side): CH1
+pin 22 GluePwr (PD1), CH2 pin 21 PD0. LT48 connected and powered, no
+cable, extension v0.8. Mode entered with DRIVER_POWER (`31 03 03 00`)
+and left (`31 02 00 00`), each a single-shot capture at 2 us per sample.
+
+- **Power-up:** GluePwr leaves 0 V about 50 us before the trigger, is at
+  1.3 V at the trigger, 2.9 V after 100 us, 3.3 V after 140 us, and
+  settled (about 3.45 V, the FX2's high level) from about 300 us. The
+  starting slope (about 25 mV/us into 1.3 uF) means about 30 mA from
+  PD1, far more than the 4 mA the hardware description's estimate
+  assumes (1.1 ms). The 2 ms wait has a margin of about 7 times.
+- Before power-up PD0 rises and pulses for about 200 us: the detection
+  checks (PD0 follows nStrobe through the 100K resistor).
+- **Power-down:** GluePwr falls from 3.5 V to 0.8 V in about 60 us and
+  to 0 V within about 120 us. The 2 ms before detection may run again has
+  a large margin as well.
+- PD0's own edges are fast (a few us): that was the "90 % in 5 us" seen
+  in OWON's program, not GluePwr.
+- Not yet measured: glitches on the LT48 inputs while GluePwr ramps.
+
+**Driver Board check (monitoring), PD0's return.** One probe, CH1 on
+pin 21 of the FX2 connector (PD0), board powered, trigger PD0 falling,
+2 us per division (4 ns per sample: 10K samples over twice the screen
+width, as at 1 ms).
+
+- PD0 is driven low for about 280 ns (70 samples; the firmware's 3
+  cycles, 250 ns, plus the edges), then released.
+- It comes back through the 100K resistor from nStrobe as an RC curve,
+  measured from the release: 1.5 V after 1.5 us, 2.0 V (the FX2's input
+  high level) after 2.0 us, 2.5 V after 2.6 us, 3.0 V after 4.1 us;
+  about 3.6 V settled (the scope reads a few percent high). A fit gives a
+  time constant of 2.2 us (2.0..2.5 along the curve), so about 22 pF on
+  PD0 (the 10x probe adds only a few pF: negligible here). In the hardware
+  description, section 5.
+- The firmware reads PD0 10 us after the release
+  (`MONITOR_SETTLE_LOOPS`): 5 times the time to the input high level.
+- While driven low PD0 read about -0.3 V (and -1.1 V for one sample at
+  the edge): most likely the probe's ground lead, not the pin.
+- The scope stops after a single-shot capture; `:RUN` starts it again
+  (`:TRIGger:STATus?` then TRIG or AUTO instead of STOP). Until then a
+  readout gives the old capture.
