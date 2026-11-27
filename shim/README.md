@@ -67,13 +67,17 @@ probes the adapter with an XRAM read; if it has gone:
    boxes come; the adapter is looked for quietly at most once a second and
    picked up when it is plugged in again.
 
-The transfer that hit the fault always fails (as a first-wait timeout):
-how much of it reached the LT48 is not known. The shim does not try to
-bring the LT48 back in step: if the fault cut a command (for example the
-data of an Echo Many), the LT48 takes the next bytes as the rest of it.
-A fault during programming most likely leaves the device in the socket
-wrong anyway; noticing that (verify) and telling the user is the
-application's job. Without an adapter at KP_OPEN the same box asks; Ignore
+To the application a USB fault looks like a pulled parallel cable: the
+transfer that hit it ends with the timeout code of the first wait whose
+strobe is not confirmed (RequestSize, BufferPtr and ResumeData as for a
+Busy that never cleared there), and while the adapter is away every
+transfer times out at its first wait. Strobes in packets still in flight
+may or may not have reached the LT48, as with a cable pulled mid-strobe.
+The shim does not try to bring the LT48 back in step: the soft opcodes
+the application loads make the length of a cut command unknowable. The
+application has its own mitigations for a pulled cable; a fault during
+programming most likely spoils the device anyway, and noticing that
+(verify) is the application's job. Without an adapter at KP_OPEN the same box asks; Ignore
 then fails the open as before. While the box is open, transfers called
 from the application's window messages fail at once instead of running
 inside the one that is waiting.

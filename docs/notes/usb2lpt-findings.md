@@ -435,9 +435,13 @@ The LT48 stress test through the shim with reconnection
   that command: the version-string length came back 55h instead of 21h
   and an echo of FEh came back 4Ch. The stress test's own resynchronising
   put it right within a round; an application would not. Decided
-  (owner): the shim fails the TT and leaves recovery to the application;
-  a fault during programming most likely spoils the device anyway, which
-  the application's verify has to catch.
+  (owner): a USB fault is made to look like a pulled parallel cable (a
+  timeout at the first unconfirmed wait) and recovery is left to the
+  application, which has its own mitigations for that. Resynchronising in
+  the shim was considered and dropped: the application's soft opcodes make
+  the length of a cut command unknowable. A fault during programming most
+  likely spoils the device anyway, which the application's verify has to
+  catch.
 - With the OK box for a quiet recovery: unplugged and straight back in,
   the adapter was back after 1,703 ms (extension lost and loaded again,
   so the FX2 had lost power), the box with the data warning appeared, one

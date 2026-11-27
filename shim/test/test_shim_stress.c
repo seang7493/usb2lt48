@@ -150,13 +150,17 @@ static int fail(int type, const char *format, ...)
 }
 
 /* After a failure the LT48 may be in the middle of a command: feed it
-   bytes until any Echo Many is surely over, then check it echoes again. */
+   padding until any Echo Many is surely over, then check it echoes again.
+   TT 2C sends with nCommand high, so once the command is over the rest
+   goes to the FPGA: D0h names socket pin 52, which does not exist (00h
+   would drive socket pin 0 low). */
 static void resynchronise(void)
 {
-    static BYTE zeros[2 * MAX_PAIRS + 8];
+    static BYTE padding[2 * MAX_PAIRS + 8];
     LtTransfer_t t;
     BYTE b = 0;
-    buffer_tt(0x2C, zeros, sizeof zeros, &t);
+    memset(padding, PADDING, sizeof padding);
+    buffer_tt(0x2C, padding, sizeof padding, &t);
     fixed(0x23, 0x4C, 0x5A, PADDING, 0, &b);
     printf("     resynchronised: echo %s\n", b == 0x5A ? "OK" : "still wrong");
 }
