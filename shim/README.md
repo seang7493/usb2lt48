@@ -10,7 +10,8 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_protocol.h` | Protocol constants |
 | `u48_core.c/.h` | One transfer type (TT) as USB2LT48 operations, and the results back into `LtTransfer_t`. Plain C |
 | `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the a bit, settings already sent. Plain C, behind a transport |
-| `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2) |
+| `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: loads it, finds the adapter again after a disconnect |
+| `u48_notice.c/.h` | The Retry / Ignore box shown while the adapter is disconnected |
 | `u48_windriver.c/.h` | `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
 | `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
 | `usb2lt48.def` | Exports |
@@ -29,9 +30,44 @@ build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF sock
 build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim
 ```
 
-The extension must be loaded first (`build\usb2lt48_load.exe`). Set
-`USB2LT48_LOG` to a file name to log every IOCTL and transfer type with its
-results.
+Set `USB2LT48_LOG` to a file name to log every IOCTL and transfer type
+with its results, and what the shim does with the adapter and the extension.
+
+## The firmware extension
+
+The shim manages the extension itself; the loader is only needed for
+firmware work. The DLL carries a copy: `build_shim.cmd` turns
+`build\usb2lt48.hex` into `build\shim\u48_bundled.h` (`tools\embed_hex.py`).
+To use another build, set `USB2LT48_EXTENSION` to its HEX file, or start
+the application with `usb2lt48_run --extension FILE`.
+
+On opening, the extension is loaded (`tools/common/u48_ext.c`, shared with
+the loader) unless the same one, same version block and stored CRC, is
+already hooked in. Whether it is intact is checked every time the session
+enters the mode (CHECK_EXTENSION); a damaged one is loaded again and the
+mode entered again. It must be version 0.8 or later.
+
+## When the adapter disappears
+
+USB2LPT.SYS fails every call on the old handle at once once the adapter
+has gone (ERROR_DEVICE_REMOVED). After a failed or timed-out call the shim
+probes the adapter with an XRAM read; if it has gone:
+
+1. The handle is closed and the adapter looked for quietly for 2 s: a
+   bumped cable is usually back within that time, and nothing is shown.
+2. Then a box asks: Retry or Ignore. It presses Retry by itself when the
+   adapter is plugged in again. Retry reconnects: drains stale replies,
+   loads the extension if it was lost, and the next transfer enters the
+   mode again (CHECK_EXTENSION, Driver Board detection and power).
+3. Ignore: transfers fail at once (as a first-wait timeout) and no more
+   boxes come; the adapter is looked for quietly at most once a second and
+   picked up when it is plugged in again.
+
+The transfer that hit the fault always fails: how much of it reached the
+LT48 is not known. Without an adapter at KP_OPEN the same box asks; Ignore
+then fails the open as before. While the box is open, transfers called
+from the application's window messages fail at once instead of running
+inside the one that is waiting.
 
 ## How the transfer types map
 
@@ -59,12 +95,12 @@ BufferPtr and ResumeData follow from the number of strobes produced.
 
 - Export prefix `U48_`; hook installer `U48_InstallHooks` (also usable as a
   thread start routine for the launcher).
-- KP_OPEN finds the adapter, checks that the extension (0.8 or later) is
-  loaded and enters USB2LT48_MODE with DRIVER_POWER. Every entry (on
-  opening, and again after a fault) also sets CHECK_EXTENSION; if the
-  extension's code is damaged, a message box asks for the loader to be run
-  again. Without an adapter or
-  extension the plug-in handle is 0 and a message box says why. Without the
+- KP_OPEN finds the adapter, loads the extension if needed (see "The
+  firmware extension") and enters USB2LT48_MODE with DRIVER_POWER. Every
+  entry (on opening, and again after a fault) also sets CHECK_EXTENSION.
+  Without an adapter a Retry / Ignore box asks; after Ignore, or if the
+  extension cannot be loaded, the plug-in handle is 0 (with a message box
+  saying why, except after Ignore). Without the
   Driver Board or a powered LT48 the handle is still given; a message box
   says so and every transfer tries to enter the mode again until it works.
 - The last KP_CLOSE (or CloseHandle of the last handle) leaves the mode:

@@ -3,7 +3,10 @@
  * shim mode).
  *
  * Usage:
- *   usb2lt48_run [PROGRAM [ARGUMENTS...]]
+ *   usb2lt48_run [--extension HEXFILE] [PROGRAM [ARGUMENTS...]]
+ *     --extension HEXFILE  load this firmware extension into the adapter
+ *              instead of the one built into usb2lt48.dll (sets the
+ *              environment variable USB2LT48_EXTENSION for the program)
  *     PROGRAM  default: LT48WDR.exe in the current directory
  *
  * Steps: start the program suspended; load usb2lt48.dll (from this
@@ -41,14 +44,27 @@ static DWORD remote_call(HANDLE process, LPTHREAD_START_ROUTINE fn, LPVOID arg)
 int main(int argc, char **argv)
 {
     char dll_path[MAX_PATH], command[4096], *slash;
-    const char *program = argc > 1 ? argv[1] : "LT48WDR.exe";
+    const char *program;
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
     HMODULE local_dll;
     FARPROC local_install;
     LPVOID remote_path;
     DWORD remote_base, hooks;
-    int i;
+    int i, first = 1;
+
+    if (argc > 2 && strcmp(argv[1], "--extension") == 0) {
+        char full[MAX_PATH];
+        if (!GetFullPathNameA(argv[2], sizeof full, full, NULL)
+            || GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES) {
+            fail("The extension file given with --extension was not found");
+            return 1;
+        }
+        SetEnvironmentVariableA("USB2LT48_EXTENSION", full);
+        printf("usb2lt48_run: extension %s\n", full);
+        first = 3;
+    }
+    program = argc > first ? argv[first] : "LT48WDR.exe";
 
     /* usb2lt48.dll next to this launcher */
     GetModuleFileNameA(NULL, dll_path, sizeof dll_path);
@@ -60,7 +76,7 @@ int main(int argc, char **argv)
 
     /* command line: the program, then the arguments as given */
     _snprintf(command, sizeof command, "\"%s\"", program);
-    for (i = 2; i < argc; i++) {
+    for (i = first + 1; i < argc; i++) {
         strncat(command, " ", sizeof command - strlen(command) - 1);
         strncat(command, argv[i], sizeof command - strlen(command) - 1);
     }

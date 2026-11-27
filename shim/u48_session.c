@@ -221,11 +221,16 @@ static int enter_once(U48Session *s)
 }
 
 /* A lost or stale reply has made lost_sync() reset and drain the
-   transport, so one more try starts clean. */
+   transport, so one more try starts clean. A damaged extension is loaded
+   again (the FX2 has switched the Driver Board off), then entered again. */
 int u48_session_enter(U48Session *s)
 {
     int rc = enter_once(s);
     if (rc < 0) rc = enter_once(s);
+    if (rc == RC_EXTENSION_CORRUPT && s->t->reload) {
+        LOG(("u48: the extension is damaged; loading it again\n"));
+        if (s->t->reload(s->t->ctx)) rc = enter_once(s);
+    }
     return rc;
 }
 

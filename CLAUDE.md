@@ -85,8 +85,9 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
 tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.lst (ASEMW), add the CRC
 python firmware\test\test_extension.py        8051 emulator tests on the PC
 python firmware\test\measure_turnaround.py [HEX] [BUSY_US]   Busy low -> next strobe, per schedule
-tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
-build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test)
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c
+build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test);
+                                              the shim loads its own copy, so only for firmware work
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
 build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
                                               --inject-faults N, --inject-timeouts N; Ctrl+C stops)
@@ -100,7 +101,8 @@ build\test_shim.exe [N] [SEED]                shim vs. reference model of the ol
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
                                               byte checked (ZIF socket empty; Ctrl+C stops)
-build\usb2lt48_run.exe [LT48WDR.exe]          the application with the shim (USB2LT48_LOG=file logs)
+build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with the shim
+                                              (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
@@ -223,17 +225,22 @@ can hang until the adapter is unplugged.
   by `tools/add_crc.py` in the build; 21 ms. The loader tests it with a
   flipped bit, the shim sets it on every mode entry and needs v0.8.
   `docs/notes/extension-notes.md`.
+- **The shim manages the extension** (bundled in the DLL from
+  build\usb2lt48.hex, or USB2LT48_EXTENSION / `usb2lt48_run --extension`;
+  loaded unless the same one is there, reloaded after EXTENSION_CORRUPT)
+  and **reconnects after a disconnect** (Retry / Ignore box,
+  `shim/README.md`). Loading code shared with the loader:
+  `tools/common/u48_ext.c`.
 
 ## Next steps
 
 1. Measure the pin timing on a scope (owner) and shorten the delays; then
    the margin test with cables (test plan 7.2). More of the application
    through the shim (owner runs it): programming a device. The XP build.
-2. USB faults (cable bumps): a bump test in `test_shim_stress` (error
-   codes, time to re-appear, extension and Driver Board survival, LT48 in
-   step), then reconnecting in the shim (USB2LPT.SYS fails the old handle
-   with ERROR_DEVICE_REMOVED; reopen, drain, CHECK_EXTENSION, re-enter),
-   maybe a watcher thread with device notifications and a "reconnect the
-   adapter" notice.
+2. USB faults: the shim now reconnects (quietly for 2 s, then a Retry /
+   Ignore box; `shim/README.md`). Still to do: try it with real unplugs
+   and bumps (owner), log what happens (error codes, extension and Driver
+   Board survival, LT48 in step), then decide on LT48 resync after a cut
+   command and on an idle watcher thread.
 3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
    own copy of discovery).

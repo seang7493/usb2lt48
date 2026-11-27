@@ -394,3 +394,47 @@ entering `wait_on_pins`.
 
 So on 10 m only the send window needs time, about 3 cycles more than the
 code gives; how much margin to add over that is open (CRO, other cables).
+
+## Unplugging and bumping the cable (2026-11-27, extension v0.8)
+
+The LT48 stress test through the shim with reconnection
+(`shim/README.md`, "When the adapter disappears"), three faults by hand:
+
+| Fault | Seen as | Recovery | Extension |
+|---|---|---|---|
+| Bump (out and straight back in) | a read failed with Win32 error 31 | found quietly after 391 ms, no box | still loaded (no power loss) |
+| Unplug, a few seconds | read failed, error 31 | box; Retry pressed by itself on plugging in | lost: loaded again |
+| Unplug, a few seconds | write failed, error 31 | box; Retry pressed by itself on plugging in | lost: loaded again |
+
+- The failing call reports ERROR_GEN_FAILURE (31), not
+  ERROR_DEVICE_REMOVED (1617) as the driver source suggests for later
+  calls: the request was already in flight when the adapter went. The XRAM
+  probe after the failure is what tells a gone adapter from other errors.
+- Exactly one transfer failed per fault (result 2); the 137,849 transfers
+  of the run otherwise all succeeded, and the version string and echoes
+  were right again straight after each fault.
+- No button was pressed: the box closed itself when the adapter was
+  plugged in again (the watcher thread).
+- Started without the adapter: the box asked at KP_OPEN and closed itself
+  when the adapter was plugged in; the extension was loaded and the run
+  went on normally.
+- Unplugged, then Ignore: every later transfer failed at once (result 2),
+  no more boxes, until the program closed. Each failed transfer still
+  went through the session (two tries at entering the mode, five log
+  lines, errors counted several times; 900,000 log lines). Since then a
+  transfer fails before the session while the adapter is absent.
+- Unplugged, Ignore, plugged back in (after that change): the plug
+  contacts bounced (gone with error 31, back after 312 ms, gone again
+  with error 433, ERROR_NO_SUCH_DEVICE), then the box, Ignore. 851,620
+  transfers failed at once, one log line each (the stress test does not
+  pause when transfers fail). Plugged back in: found quietly, extension
+  loaded, mode entered, the run went on to Ctrl+C.
+- **The LT48 can be left out of step.** The transfer cut by the unplug was
+  the data of an Echo Many (TT 38 after TT 20 "4D"), so the LT48 was still
+  waiting for Echo Many bytes. After reconnecting, the next bytes went to
+  that command: the version-string length came back 55h instead of 21h
+  and an echo of FEh came back 4Ch. The stress test's own resynchronising
+  put it right within a round; an application would not. The shim does
+  not resynchronise the LT48 after a reconnection yet.
+- A bump can keep the FX2 powered (extension in RAM, stale replies
+  drained); a real unplug loses the extension.

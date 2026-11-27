@@ -16,6 +16,7 @@
  */
 #include "u48_windriver.h"
 #include "u48_usb.h"
+#include "u48_notice.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -148,6 +149,7 @@ static int lock_ready;
 static U48Usb *usb;
 static U48Session session;
 static int plugins_open;
+static int in_transfer;             /* a transfer is running on this session */
 static DWORD default_timeout = 20000;
 
 static FILE *log_file;
@@ -288,6 +290,16 @@ static void show_problem(const char *text)
     MessageBoxA(NULL, text, "USB2LT48", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
 }
 
+/* While no adapter is connected: Retry or Ignore (u48_usb.c asks). */
+static int ask_retry(const char *text)
+{
+    int retry;
+    log_printf("Asking: %s\n", text);
+    retry = u48_ask_retry_ignore(text, u48_usb_adapter_present);
+    log_printf("Answer: %s\n", retry ? "Retry" : "Ignore");
+    return retry;
+}
+
 static void kp_open(WD_KERNEL_PLUGIN *kp)
 {
     char why[300];
@@ -296,9 +308,9 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
     log_printf("KP_OPEN %s, timeout %lu\n", kp->pcDriverName ? kp->pcDriverName : "(null)",
                (unsigned long)timeout);
     if (!usb) {
-        usb = u48_usb_open(why, sizeof why);
+        usb = u48_usb_open(ask_retry, why, sizeof why);
         if (!usb) {
-            show_problem(why);
+            if (why[0]) show_problem(why);
             kp->hKernelPlugIn = 0;
             return;
         }
@@ -315,8 +327,8 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             break;
         case RC_EXTENSION_CORRUPT:
             show_problem("The USB2LT48 firmware extension in the USB2LPT adapter is damaged "
-                         "(its checksum does not match). The Driver Board was switched off. "
-                         "Run usb2lt48_load.exe again.");
+                         "(its checksum does not match), and loading it again did not help. "
+                         "The Driver Board was switched off. Unplug the adapter and plug it in again.");
             break;
         default:
             show_problem("The USB2LPT adapter did not accept USB2LT48_MODE.");
@@ -358,8 +370,12 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
     default:
         if (!u48_is_hardware_tt(tt)) {
             call->dwResult = TT_UNDEFINED_RESULT;
-        } else if (!usb) {
-            call->dwResult = tt < TT_GEN2_FIRST ? 0 : 2;    /* as a first-wait timeout */
+        } else if (!usb || in_transfer || !u48_usb_ready(usb)) {
+            /* No adapter (none at KP_OPEN, or gone and Ignore chosen), or
+               called again from inside a transfer (the application's
+               window messages run while the Retry / Ignore box is open):
+               as a first-wait timeout, without touching the session. */
+            call->dwResult = tt < TT_GEN2_FIRST ? 0 : 2;
         } else {
             U48Transfer x;
             memset(&x, 0, sizeof x);
@@ -375,7 +391,9 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
             x.check_failed = t->CheckFailed;
             x.check_bits_actual = t->CheckBitsActual;
             x.check_bits_ignore = t->CheckBitsIgnore;
+            in_transfer = 1;
             call->dwResult = u48_session_transfer(&session, tt, &x);
+            in_transfer = 0;
             t->ReturnData_ResumeData = x.return_data;
             t->BufferPtr += x.buffer_advance;
             t->RequestSize = x.request_size;

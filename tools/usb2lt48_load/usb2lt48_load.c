@@ -27,192 +27,16 @@
  * Nothing is flashed. Unplugging the adapter restores the stock firmware.
  *
  * Build (32- or 64-bit; Windows XP and later):
- *   cl /W4 /O2 /I tools\common tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c
+ *   cl /W4 /O2 /I tools\common tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c
  */
 #include "usb2lpt_dev.h"
+#include "u48_ext.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ---- Memory layout (must match firmware/usb2lpt_stock.inc) ---------------- */
-#define RAM_SIZE            0x1000      /* the extension lives below 1000h */
-#define VERSION_ADDR        0x0008      /* WORD version (little-endian), check byte */
-#define VERSION_LEN         3
-#define HOOK_ADDR           0x002F      /* opcode hook: 2-byte stub */
-#define HOOK_LEN            2
-#define MAIN_HOOK_ADDR      0x0036      /* main-loop hook: RET, 0037h unused */
-#define MAIN_HOOK_LEN       2
-#define CODE_START          0x0039      /* free code area 0039h..0FFFh */
-#define CODE_END            0x0FFF
-
-static const BYTE stock_hook[HOOK_LEN] = { 0xD3, 0x22 };   /* SETB C / RET */
-static const BYTE stock_main_hook[1] = { 0x22 };            /* RET */
-
-#define XRAM_CHUNK          1024        /* bytes per XRAM write request */
-
-/* ---- The image to load ----------------------------------------------------- */
-static BYTE image[RAM_SIZE];
-static BYTE present[RAM_SIZE];          /* 1 where the HEX file gives a byte */
-
-static int allowed_address(unsigned a)
-{
-    return (a >= VERSION_ADDR && a < VERSION_ADDR + VERSION_LEN)
-        || (a >= HOOK_ADDR && a < HOOK_ADDR + HOOK_LEN)
-        || (a >= MAIN_HOOK_ADDR && a < MAIN_HOOK_ADDR + MAIN_HOOK_LEN)
-        || (a >= CODE_START && a <= CODE_END);
-}
-
-static int hex_value(const char *s, int digits, unsigned *v)
-{
-    char buf[9];
-    char *end;
-    if (digits > 8 || (int)strlen(s) < digits) return 0;
-    memcpy(buf, s, (size_t)digits);
-    buf[digits] = 0;
-    *v = (unsigned)strtoul(buf, &end, 16);
-    return *end == 0;
-}
-
-/* Reads an Intel HEX file into image[]/present[]. Only data records (00) and
-   the end record (01) are expected; every byte must fall in an area the
-   extension may use. Returns 1 on success, 0 after printing the problem. */
-static int read_hex_file(const char *path)
-{
-    char line[600];
-    int line_no = 0;
-    FILE *f = fopen(path, "r");
-
-    if (!f) {
-        fprintf(stderr, "Cannot open %s\n", path);
-        return 0;
-    }
-    while (fgets(line, sizeof line, f)) {
-        unsigned count, addr, type, value, sum, i;
-        char *p = line;
-        line_no++;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p == '\r' || *p == '\n' || *p == 0) continue;
-        if (*p != ':'
-            || !hex_value(p + 1, 2, &count) || !hex_value(p + 3, 4, &addr)
-            || !hex_value(p + 7, 2, &type)) {
-            fprintf(stderr, "%s line %d: not an Intel HEX record\n", path, line_no);
-            fclose(f);
-            return 0;
-        }
-        sum = count + (addr >> 8) + (addr & 0xFF) + type;
-        for (i = 0; i <= count; i++) {          /* data bytes, then the checksum */
-            if (!hex_value(p + 9 + 2 * i, 2, &value)) {
-                fprintf(stderr, "%s line %d: record too short\n", path, line_no);
-                fclose(f);
-                return 0;
-            }
-            sum += value;
-            if (i < count && type == 0) {
-                unsigned a = addr + i;
-                if (a >= RAM_SIZE || !allowed_address(a)) {
-                    fprintf(stderr, "%s line %d: byte at %04Xh is outside the areas the extension may use\n"
-                                    "  (%04Xh-%04Xh version, %04Xh-%04Xh and %04Xh-%04Xh hooks, %04Xh-%04Xh code)\n",
-                            path, line_no, a, VERSION_ADDR, VERSION_ADDR + VERSION_LEN - 1,
-                            HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1,
-                            MAIN_HOOK_ADDR, MAIN_HOOK_ADDR + MAIN_HOOK_LEN - 1, CODE_START, CODE_END);
-                    fclose(f);
-                    return 0;
-                }
-                image[a] = (BYTE)value;
-                present[a] = 1;
-            }
-        }
-        if ((sum & 0xFF) != 0) {
-            fprintf(stderr, "%s line %d: checksum error\n", path, line_no);
-            fclose(f);
-            return 0;
-        }
-        if (type == 1) break;                   /* end of file */
-        if (type != 0) {
-            fprintf(stderr, "%s line %d: unexpected record type %02X\n", path, line_no, type);
-            fclose(f);
-            return 0;
-        }
-    }
-    fclose(f);
-
-    /* The version block and the hook must both be there. */
-    {
-        unsigned a;
-        for (a = VERSION_ADDR; a < VERSION_ADDR + VERSION_LEN; a++)
-            if (!present[a]) {
-                fprintf(stderr, "%s: the version block (%04Xh-%04Xh) is missing\n",
-                        path, VERSION_ADDR, VERSION_ADDR + VERSION_LEN - 1);
-                return 0;
-            }
-        for (a = HOOK_ADDR; a < HOOK_ADDR + HOOK_LEN; a++)
-            if (!present[a]) {
-                fprintf(stderr, "%s: the opcode hook (%04Xh-%04Xh) is missing\n",
-                        path, HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1);
-                return 0;
-            }
-        if ((BYTE)(image[VERSION_ADDR] ^ 0xA5) != image[VERSION_ADDR + 2]) {
-            fprintf(stderr, "%s: the version check byte is wrong\n", path);
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/* Writes every present byte in [from, to] in runs of consecutive bytes. */
-static int write_area(HANDLE h, unsigned from, unsigned to)
-{
-    unsigned a = from;
-    while (a <= to) {
-        unsigned start, len;
-        while (a <= to && !present[a]) a++;
-        if (a > to) break;
-        start = a;
-        while (a <= to && present[a] && a - start < XRAM_CHUNK) a++;
-        len = a - start;
-        if (!usb2lpt_xram_write(h, (WORD)start, image + start, len)) {
-            usb2lpt_report_error(h, "Writing the adapter's RAM (IOCTL_VLPT_XramWrite)");
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/* Reads back every present byte and compares. */
-static int verify_image(HANDLE h)
-{
-    static BYTE readback[RAM_SIZE];
-    unsigned a, errors = 0;
-
-    for (a = 0; a < RAM_SIZE; a += XRAM_CHUNK)
-        if (!usb2lpt_xram_read(h, (WORD)a, readback + a, XRAM_CHUNK)) {
-            usb2lpt_report_error(h, "Reading the adapter's RAM back (IOCTL_VLPT_XramRead)");
-            return 0;
-        }
-    for (a = 0; a < RAM_SIZE; a++)
-        if (present[a] && readback[a] != image[a]) {
-            if (errors < 10)
-                fprintf(stderr, "  %04Xh: wrote %02X, read back %02X\n", a, image[a], readback[a]);
-            errors++;
-        }
-    if (errors) {
-        fprintf(stderr, "Verify failed: %u byte(s) differ\n", errors);
-        return 0;
-    }
-    return 1;
-}
-
-/* Reads the version block and the hook. Returns 1 if the extension is
-   loaded (check byte matches and the hook is patched), with *version set. */
-static int extension_loaded(HANDLE h, unsigned *version)
-{
-    BYTE v[VERSION_LEN], hook[HOOK_LEN];
-    if (!usb2lpt_xram_read(h, VERSION_ADDR, v, sizeof v)
-        || !usb2lpt_xram_read(h, HOOK_ADDR, hook, sizeof hook))
-        return 0;
-    *version = v[0] | (v[1] << 8);
-    return (BYTE)(v[0] ^ 0xA5) == v[2] && memcmp(hook, stock_hook, HOOK_LEN) != 0;
-}
+/* The image to load (read with tools/common/u48_ext.c) */
+static U48Extension ext;
 
 /* ---- Self-test --------------------------------------------------------------- */
 typedef struct {
@@ -384,10 +208,9 @@ static int mode_request(HANDLE h, BYTE seq, BYTE flags, BYTE expected_rc, const 
    RAM, then put back. Outside USB2LT48_MODE, so nothing is driven. */
 static int damage_test(HANDLE h)
 {
-    WORD crc_addr = CODE_END;
+    WORD crc_addr = (WORD)(ext.crc_addr + 1);
     BYTE good, bad, back = 0;
     int ok;
-    while (crc_addr > CODE_START && !present[crc_addr]) crc_addr--;
     if (!usb2lpt_xram_read(h, crc_addr, &good, 1)) return 0;
     bad = (BYTE)(good ^ 0x01);
     if (!usb2lpt_xram_write(h, crc_addr, &bad, 1)) return 0;
@@ -402,34 +225,14 @@ static int damage_test(HANDLE h)
     return ok;
 }
 
-/* Sends ChangeOperatingMode "leave" with RECOVERY_RESYNC. Returns 1 on SUCCESS.
-   A program that ended with packets in flight can leave replies queued in
-   the FX2, and a reply that comes too late joins them: so the queue is
-   drained before each try. (Retrying without draining only moves the
-   stale replies on to whatever is sent next.) */
+/* Makes a loaded extension leave USB2LT48_MODE (u48_ext_leave_mode),
+   saying what happened. Returns 1 on SUCCESS. */
 static int leave_mode(HANDLE h)
 {
-    static const BYTE leave[] = { 0x31, 0xF0, 0x08, 0x00 };
-    int attempt;
-    for (attempt = 0; attempt < 3; attempt++) {
-        BYTE reply[USB2LPT_MAX_PACKET];
-        DWORD got = 0, i;
-        int r, thrown = usb2lpt_drain(h);
-        if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
-        r = usb2lpt_transact(h, leave, sizeof leave, reply, &got, 1000);
-        if (r == 1 && got == 2 && reply[0] == 0x00 && reply[1] == 0xF0) {
-            printf("The loaded extension left USB2LT48_MODE.\n");
-            return 1;
-        }
-        if (r != 1) {
-            printf("Leaving USB2LT48_MODE: no reply\n");
-            continue;
-        }
-        printf("Leaving USB2LT48_MODE: unexpected reply (stale?):");
-        for (i = 0; i < got && i < 16; i++) printf(" %02X", reply[i]);
-        printf(got > 16 ? " ...\n" : "\n");
-    }
-    return 0;
+    int thrown = 0, ok = u48_ext_leave_mode(h, &thrown);
+    if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
+    printf(ok ? "The loaded extension left USB2LT48_MODE.\n" : "Leaving USB2LT48_MODE failed: no reply.\n");
+    return ok;
 }
 
 /* ---- main -------------------------------------------------------------------- */
@@ -439,6 +242,7 @@ int main(int argc, char **argv)
     const char *hex_path = "build\\usb2lt48.hex";
     int index = -1, do_load = 1, do_test = 1, do_unload = 0, found, chosen, i;
     unsigned version = 0;
+    char why[512];
     HANDLE h;
 
     usb2lpt_accept_hwids_from_environment();
@@ -462,7 +266,10 @@ int main(int argc, char **argv)
         }
     }
 
-    if (do_load && !read_hex_file(hex_path)) return 1;
+    if (do_load && !u48_ext_read_file(&ext, hex_path, why, sizeof why)) {
+        fprintf(stderr, "%s\n", why);
+        return 1;
+    }
 
     found = usb2lpt_find_adapters(adapters, 8);
     chosen = usb2lpt_choose_adapter(adapters, found, index);
@@ -474,56 +281,44 @@ int main(int argc, char **argv)
     }
     if (!usb2lpt_check_firmware(h)) { CloseHandle(h); return 1; }
 
-    if (extension_loaded(h, &version))
+    if (u48_ext_loaded(h, &version))
         printf("An extension (version %u.%u) is hooked in.\n", version >> 8, version & 0xFF);
     else
         printf("No extension is hooked in.\n");
 
-    if (do_unload || do_load) {
-        /* A loaded extension may be powering the Driver Board: make it leave
-           USB2LT48_MODE first (from version 0.3 on, ChangeOperatingMode
-           "leave" with RECOVERY_RESYNC is accepted whatever the a bit). */
-        if (extension_loaded(h, &version) && version >= 0x0003 && !leave_mode(h)) {
-            fprintf(stderr, "The loaded extension did not leave USB2LT48_MODE. Unplug the adapter\n"
-                            "(this also switches the Driver Board off) and try again.\n");
-            CloseHandle(h);
-            return 1;
-        }
-        /* Unhook, so the firmware never runs code being overwritten. */
-        if (!usb2lpt_xram_write(h, HOOK_ADDR, stock_hook, HOOK_LEN)
-            || !usb2lpt_xram_write(h, MAIN_HOOK_ADDR, stock_main_hook, sizeof stock_main_hook)) {
+    /* A loaded extension may be powering the Driver Board: make it leave
+       USB2LT48_MODE first (from version 0.3 on, ChangeOperatingMode
+       "leave" with RECOVERY_RESYNC is accepted whatever the a bit). */
+    if ((do_unload || do_load) && u48_ext_loaded(h, &version) && version >= 0x0003 && !leave_mode(h)) {
+        fprintf(stderr, "The loaded extension did not leave USB2LT48_MODE. Unplug the adapter\n"
+                        "(this also switches the Driver Board off) and try again.\n");
+        CloseHandle(h);
+        return 1;
+    }
+    if (do_unload) {
+        if (!u48_ext_unhook(h)) {
             usb2lpt_report_error(h, "Restoring the stock hooks");
             CloseHandle(h);
             return 1;
         }
-        if (do_unload) {
-            printf("Stock hooks restored.\n");
-            CloseHandle(h);
-            return 0;
-        }
+        printf("Stock hooks restored.\n");
+        CloseHandle(h);
+        return 0;
     }
 
     if (do_load) {
         printf("Loading %s\n", hex_path);
-        if (!write_area(h, CODE_START, CODE_END)
-            || !write_area(h, VERSION_ADDR, VERSION_ADDR + VERSION_LEN - 1)
-            || !write_area(h, MAIN_HOOK_ADDR, MAIN_HOOK_ADDR + MAIN_HOOK_LEN - 1)
-            || !write_area(h, HOOK_ADDR, HOOK_ADDR + HOOK_LEN - 1)      /* last */
-            || !verify_image(h)) {
-            fprintf(stderr, "Loading failed. Unplug and replug the adapter to restore the stock firmware.\n");
+        if (!u48_ext_load(h, &ext, why, sizeof why)) {
+            fprintf(stderr, "%s\nLoading failed. Unplug and replug the adapter to restore the stock firmware.\n", why);
             CloseHandle(h);
             return 1;
         }
-        if (!extension_loaded(h, &version)) {
-            fprintf(stderr, "The extension does not show as loaded after writing it\n");
-            CloseHandle(h);
-            return 1;
-        }
+        u48_ext_loaded(h, &version);
         printf("Loaded and verified: extension version %u.%u\n", version >> 8, version & 0xFF);
     }
 
     if (do_test) {
-        if (!do_load && !extension_loaded(h, &version)) {
+        if (!do_load && !u48_ext_loaded(h, &version)) {
             fprintf(stderr, "No extension is loaded, so there is nothing to test.\n");
             CloseHandle(h);
             return 1;

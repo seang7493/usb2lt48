@@ -1,5 +1,10 @@
 /*
  * u48_usb.h - the real transport to the FX2 through USB2LPT.SYS.
+ *
+ * Owns the connection to the adapter and the firmware extension in it:
+ * finds the adapter, loads the extension the shim carries (or the one named
+ * by USB2LT48_EXTENSION) unless the same one is already there, and, when
+ * the adapter disappears (a bumped or pulled cable), finds it again.
  */
 #ifndef U48_USB_H
 #define U48_USB_H
@@ -11,12 +16,25 @@
 
 typedef struct U48Usb U48Usb;
 
-/* Finds the adapter, checks the firmware and that the extension (0.6 or
-   later) is loaded, and posts the reads. NULL on failure, with the reason
-   in why. */
-U48Usb *u48_usb_open(char *why, int why_size);
+/* Asks the user what to do while no adapter is connected. Returns 1 to look
+   for it again (Retry), 0 to carry on without it (Ignore). */
+typedef int (*U48AskRetry)(const char *text);
+
+/* Connects: finds the adapter, checks the stock firmware, loads the
+   extension if needed and posts the reads. If no adapter is plugged in,
+   ask() decides between looking again and giving up (ask may be NULL:
+   give up). NULL on failure, with the reason in why (empty if the user
+   chose Ignore). */
+U48Usb *u48_usb_open(U48AskRetry ask, char *why, int why_size);
 
 U48Transport *u48_usb_transport(U48Usb *u);
+
+/* 1 if the adapter is connected. While it is not (after Ignore), looks for
+   it quietly at most once a second and connects if it is back. */
+int u48_usb_ready(U48Usb *u);
+
+/* 1 if a supported adapter is plugged in (whether or not it is open). */
+int u48_usb_adapter_present(void);
 
 /* Finishes the posted reads and closes the adapter. */
 void u48_usb_close(U48Usb *u);

@@ -25,6 +25,9 @@ typedef struct {
     /* After a lost reply: finish everything still pending and start again
        (AbortPipe on the real transport). Returns 1 if that worked. */
     int (*reset)(void *ctx);
+    /* After EXTENSION_CORRUPT: load the extension into the FX2 again.
+       Returns 1 if that worked. NULL if the transport cannot. */
+    int (*reload)(void *ctx);
 } U48Transport;
 
 typedef struct {

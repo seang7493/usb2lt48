@@ -7,15 +7,41 @@
  * advance; they complete in the order the FX2 sends its replies. A read
  * whose reply never comes is finished with IOCTL_VLPT_AbortPipe on the IN
  * pipe (pipe 1, with a 4-byte output buffer: two driver bugs).
+ *
+ * The extension: the shim carries its own copy (build\usb2lt48.hex, built
+ * into the DLL by tools\embed_hex.py), or loads the HEX file named by the
+ * environment variable USB2LT48_EXTENSION. On connecting it is loaded
+ * unless the same one (version block and stored CRC) is already hooked in;
+ * whether it is intact is checked by CHECK_EXTENSION when the session
+ * enters the mode, and a damaged one is loaded again (reload).
+ *
+ * Disconnects: when the adapter disappears, USB2LT48.SYS fails every call
+ * on the old handle at once (ERROR_DEVICE_REMOVED; it never works again).
+ * After a failed call the adapter is probed with an XRAM read; if it is
+ * gone, the handle is closed and the adapter looked for: first quietly for
+ * a short while (a bumped cable is usually back within a second), then
+ * through ask() (Retry / Ignore). After Ignore, every call fails at once,
+ * and the adapter is looked for again quietly at most once a second, so it
+ * is picked up when it is plugged back in. The transfer that hit the fault
+ * always fails: how much of it reached the LT48 is not known.
  */
 #include "u48_usb.h"
 #include "usb2lpt_dev.h"
+#include "u48_ext.h"
+#include "u48_bundled.h"            /* generated: build\shim\u48_bundled.h */
 
 #include <string.h>
 
 #define READS 4
 #define WRITE_TIMEOUT_MS 120000     /* the FX2 takes a packet once it has room */
 #define ABORT_WAIT_MS 2000
+#define CANCEL_WAIT_MS 500
+#define QUIET_SEARCH_MS 2000        /* look for a bumped adapter before asking */
+#define SEARCH_STEP_MS 250
+#define IGNORED_RETRY_MS 1000       /* after Ignore: look again at most this often */
+#define MAX_ADAPTERS 8
+
+#define LOG(args) do { if (u48_log) u48_log args; } while (0)
 
 typedef struct {
     OVERLAPPED ov;
@@ -24,13 +50,43 @@ typedef struct {
 } Read;
 
 struct U48Usb {
-    HANDLE h;
+    HANDLE h;                       /* INVALID_HANDLE_VALUE while disconnected */
     Read reads[READS];
     int next;                       /* the read the next reply lands in */
     OVERLAPPED write_ov;
     U48Transport transport;
+    U48AskRetry ask;
+    int ignored;                    /* the user chose Ignore: no more questions */
+    DWORD last_search;              /* GetTickCount of the last quiet search */
 };
 
+/* The extension the shim manages (read once) */
+static U48Extension extension;
+static int extension_ready;
+
+/* ---- The extension ------------------------------------------------------------ */
+static int get_extension(char *why, int why_size)
+{
+    char path[MAX_PATH];
+    if (extension_ready) return 1;
+    if (GetEnvironmentVariableA("USB2LT48_EXTENSION", path, sizeof path) && path[0]) {
+        if (!u48_ext_read_file(&extension, path, why, why_size)) return 0;
+        LOG(("u48: extension %u.%u from %s (USB2LT48_EXTENSION)\n",
+             extension.version >> 8, extension.version & 0xFF, path));
+    } else {
+        if (!u48_ext_parse(&extension, U48_BUNDLED_HEX, U48_BUNDLED_NAME, why, why_size)) return 0;
+        LOG(("u48: extension %u.%u, %s\n", extension.version >> 8, extension.version & 0xFF, U48_BUNDLED_NAME));
+    }
+    if (extension.version < 0x0008) {
+        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension must be version 0.8 or later "
+                  "(this one is %u.%u).", extension.version >> 8, extension.version & 0xFF);
+        return 0;
+    }
+    extension_ready = 1;
+    return 1;
+}
+
+/* ---- Reads and writes ------------------------------------------------------------ */
 static int post_read(U48Usb *u, Read *r)
 {
     DWORD dummy = 0;
@@ -72,34 +128,18 @@ static int finish_reads(U48Usb *u)
     return ok;
 }
 
-static int usb_send(void *ctx, const u8 *packet, int len)
+/* Waits for the next reply on a connected adapter: 1, 0 on a timeout, -1. */
+static int receive_one(U48Usb *u, u8 *reply, int *len, u32 timeout_ms)
 {
-    U48Usb *u = ctx;
-    DWORD n = 0;
-    ResetEvent(u->write_ov.hEvent);
-    u->write_ov.Internal = u->write_ov.InternalHigh = 0;
-    if (!DeviceIoControl(u->h, IOCTL_VLPT_OutIn, (void *)packet, (DWORD)len, NULL, 0, &n, &u->write_ov)) {
-        if (GetLastError() != ERROR_IO_PENDING) return 0;
-        if (WaitForSingleObject(u->write_ov.hEvent, WRITE_TIMEOUT_MS) != WAIT_OBJECT_0) {
-            abort_pipe(u, 0);
-            WaitForSingleObject(u->write_ov.hEvent, ABORT_WAIT_MS);
-            return 0;
-        }
-        if (!GetOverlappedResult(u->h, &u->write_ov, &n, FALSE)) return 0;
-    }
-    return 1;
-}
-
-static int usb_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
-{
-    U48Usb *u = ctx;
     Read *r = &u->reads[u->next];
     DWORD n = 0;
     if (!r->posted && !post_read(u, r)) return -1;
     if (WaitForSingleObject(r->ov.hEvent, timeout_ms) != WAIT_OBJECT_0) return 0;
     r->posted = 0;
     if (!GetOverlappedResult(u->h, &r->ov, &n, FALSE)) {
+        DWORD err = GetLastError();
         post_read(u, r);
+        SetLastError(err);
         return -1;
     }
     memcpy(reply, r->buf, n);
@@ -109,94 +149,285 @@ static int usb_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
     return 1;
 }
 
-/* Throws away replies still on their way: from before a reset, or left in
-   the FX2 by a process that ended with packets in flight. */
+/* Throws away replies still on their way: from before a reset or a
+   reconnection, or left in the FX2 by a process that ended with packets in
+   flight. */
 static void drain_replies(U48Usb *u)
 {
     int i;
     for (i = 0; i < 4 * READS; i++) {
         u8 b[USB2LPT_MAX_PACKET];
         int n;
-        if (usb_receive(u, b, &n, 100) != 1) break;
+        if (receive_one(u, b, &n, 100) != 1) break;
     }
+}
+
+/* ---- Connecting and disconnecting ------------------------------------------------- */
+static int find_adapter(Usb2lptAdapter *found)
+{
+    Usb2lptAdapter list[MAX_ADAPTERS];
+    int n = usb2lpt_find_adapters(list, MAX_ADAPTERS), i;
+    if (n > MAX_ADAPTERS) n = MAX_ADAPTERS;
+    for (i = 0; i < n; i++)
+        if (list[i].supported) {
+            if (found) *found = list[i];
+            return 1;
+        }
+    return 0;
+}
+
+int u48_usb_adapter_present(void)
+{
+    return find_adapter(NULL);
+}
+
+/* Opens the first supported adapter, loads the extension if it is not
+   there, posts the reads. Returns 1, -1 if no adapter is plugged in, 0 on
+   another failure (reason in why). */
+static int connect(U48Usb *u, char *why, int why_size)
+{
+    static Usb2lptAdapter adapter;
+    HANDLE h;
+    BYTE usbcs = 0;
+    int i;
+
+    if (!find_adapter(&adapter)) {
+        _snprintf(why, (size_t)why_size, "No supported USB2LPT 1.7 (FX2) adapter is plugged in.");
+        return -1;
+    }
+    h = usb2lpt_open(&adapter);
+    if (h == INVALID_HANDLE_VALUE) {
+        _snprintf(why, (size_t)why_size, "The USB2LPT adapter could not be opened (Win32 error %lu).",
+                  (unsigned long)GetLastError());
+        return 0;
+    }
+    if (!usb2lpt_check_firmware(h)) {
+        _snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
+                  "(USB2LPT2 of 2011-09-22).");
+        CloseHandle(h);
+        return 0;
+    }
+    if (u48_ext_matches(h, &extension)) {
+        LOG(("u48: the extension is already loaded\n"));
+    } else {
+        char load_why[300];
+        if (!u48_ext_load(h, &extension, load_why, sizeof load_why)) {
+            _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension could not be loaded "
+                      "into the adapter: %s", load_why);
+            CloseHandle(h);
+            return 0;
+        }
+        LOG(("u48: extension %u.%u loaded\n", extension.version >> 8, extension.version & 0xFF));
+    }
+
+    u->h = h;
+    u->next = 0;
+    for (i = 0; i < READS; i++) post_read(u, &u->reads[i]);
+    /* USBCS bit 7: high speed (512-byte packets), else full speed (64) */
+    usb2lpt_xram_read(h, 0xE680, &usbcs, 1);
+    u->transport.max_packet = (usbcs & 0x80) ? 512 : 64;
+    drain_replies(u);
+    u->ignored = 0;
+    return 1;
+}
+
+/* Closes the handle of an adapter that has gone. Its posted reads have
+   failed or are cancelled; closing a handle with reads still pending would
+   hang until the adapter is unplugged, so they are waited for first. */
+static void disconnect(U48Usb *u)
+{
+    int i;
+    if (u->h == INVALID_HANDLE_VALUE) return;
+    CancelIo(u->h);                 /* the reads were posted by this thread */
+    for (i = 0; i < READS; i++) {
+        if (u->reads[i].posted)
+            WaitForSingleObject(u->reads[i].ov.hEvent, CANCEL_WAIT_MS);
+        u->reads[i].posted = 0;
+    }
+    CloseHandle(u->h);
+    u->h = INVALID_HANDLE_VALUE;
+}
+
+/* After a failed or timed-out call: has the adapter gone? err is the
+   call's Win32 error (0 for a timeout). */
+static int adapter_gone(U48Usb *u, DWORD err)
+{
+    BYTE b;
+    if (err == ERROR_DEVICE_REMOVED || err == ERROR_DEVICE_NOT_CONNECTED) return 1;
+    return !usb2lpt_xram_read(u->h, 0x0006, &b, 1);
+}
+
+/* The adapter has gone: close it, look for it quietly for a moment, then
+   ask (Retry / Ignore) until it is back or the user chooses Ignore. */
+static void lost_adapter(U48Usb *u, DWORD err)
+{
+    char why[400], text[600];
+    DWORD start = GetTickCount();
+    int r;
+
+    LOG(("u48: the adapter has gone (Win32 error %lu)\n", (unsigned long)err));
+    disconnect(u);
+    if (u->ignored) return;
+    do {
+        Sleep(SEARCH_STEP_MS);
+        if (u48_usb_adapter_present()) {
+            r = connect(u, why, sizeof why);
+            if (r == 1) {
+                LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
+                return;
+            }
+            if (r == 0) break;
+        }
+    } while (GetTickCount() - start < QUIET_SEARCH_MS);
+
+    _snprintf(text, sizeof text, "The USB2LPT adapter was disconnected.\n\n"
+              "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
+              "Ignore: carry on without it. Transfers fail until it is plugged in again.");
+    for (;;) {
+        if (!u->ask || !u->ask(text)) {
+            LOG(("u48: Ignore: carrying on without the adapter\n"));
+            u->ignored = 1;
+            u->last_search = GetTickCount();
+            return;
+        }
+        r = connect(u, why, sizeof why);
+        if (r == 1) {
+            LOG(("u48: Retry: the adapter is back\n"));
+            return;
+        }
+        LOG(("u48: Retry: %s\n", why));
+        _snprintf(text, sizeof text, "%s\n\nRetry: look again. Ignore: carry on without the adapter.", why);
+    }
+}
+
+/* Before any call: 1 if the adapter is connected. While disconnected after
+   Ignore, looks for it quietly at most once a second. */
+static int ready(U48Usb *u)
+{
+    char why[400];
+    if (u->h != INVALID_HANDLE_VALUE) return 1;
+    if (GetTickCount() - u->last_search < IGNORED_RETRY_MS) return 0;
+    u->last_search = GetTickCount();
+    if (!u48_usb_adapter_present()) return 0;
+    if (connect(u, why, sizeof why) == 1) {
+        LOG(("u48: the adapter is back (found quietly after Ignore)\n"));
+        return 1;
+    }
+    LOG(("u48: the adapter is back, but: %s\n", why));
+    return 0;
+}
+
+int u48_usb_ready(U48Usb *u)
+{
+    return ready(u);
+}
+
+/* ---- The transport ------------------------------------------------------------------ */
+static int usb_send(void *ctx, const u8 *packet, int len)
+{
+    U48Usb *u = ctx;
+    DWORD n = 0, err;
+    if (!ready(u)) return 0;
+    ResetEvent(u->write_ov.hEvent);
+    u->write_ov.Internal = u->write_ov.InternalHigh = 0;
+    if (DeviceIoControl(u->h, IOCTL_VLPT_OutIn, (void *)packet, (DWORD)len, NULL, 0, &n, &u->write_ov))
+        return 1;
+    err = GetLastError();
+    if (err == ERROR_IO_PENDING) {
+        if (WaitForSingleObject(u->write_ov.hEvent, WRITE_TIMEOUT_MS) != WAIT_OBJECT_0) {
+            abort_pipe(u, 0);
+            WaitForSingleObject(u->write_ov.hEvent, ABORT_WAIT_MS);
+            if (adapter_gone(u, 0)) lost_adapter(u, 0);
+            return 0;
+        }
+        if (GetOverlappedResult(u->h, &u->write_ov, &n, FALSE)) return 1;
+        err = GetLastError();
+    }
+    if (adapter_gone(u, err)) lost_adapter(u, err);
+    return 0;
+}
+
+static int usb_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
+{
+    U48Usb *u = ctx;
+    int r;
+    if (!ready(u)) return -1;
+    r = receive_one(u, reply, len, timeout_ms);
+    if (r != 1) {
+        DWORD err = r < 0 ? GetLastError() : 0;
+        if (adapter_gone(u, err)) {
+            lost_adapter(u, err);
+            return -1;
+        }
+    }
+    return r;
 }
 
 static int usb_reset(void *ctx)
 {
     U48Usb *u = ctx;
-    int i, ok = finish_reads(u);
+    int i, ok;
+    if (!ready(u)) return 0;
+    ok = finish_reads(u);
     u->next = 0;
     for (i = 0; i < READS; i++) post_read(u, &u->reads[i]);
     drain_replies(u);
     return ok;
 }
 
-/* Reads the extension's version block and checks that the hook at 002Fh is
-   patched (shim spec section 2, "Extension version"). */
-static unsigned extension_version(HANDLE h)
+/* After EXTENSION_CORRUPT. The damaged extension is unhooked without being
+   asked to leave the mode (its own code is not trusted; it has switched
+   the Driver Board off), so the pins stay as they are and the new one
+   takes them over by re-entering. */
+static int usb_reload(void *ctx)
 {
-    BYTE v[3], hook[2];
-    if (!usb2lpt_xram_read(h, 0x0008, v, sizeof v) || !usb2lpt_xram_read(h, 0x002F, hook, sizeof hook))
+    U48Usb *u = ctx;
+    char why[300];
+    if (!ready(u)) return 0;
+    if (!u48_ext_unhook(u->h) || !u48_ext_load(u->h, &extension, why, sizeof why)) {
+        LOG(("u48: loading the extension again failed: %s\n", why));
         return 0;
-    if ((BYTE)(v[0] ^ 0xA5) != v[2] || (hook[0] == 0xD3 && hook[1] == 0x22)) return 0;
-    return v[0] | (v[1] << 8);
+    }
+    LOG(("u48: extension loaded again\n"));
+    drain_replies(u);
+    return 1;
 }
 
-U48Usb *u48_usb_open(char *why, int why_size)
+/* ---- Opening and closing ------------------------------------------------------------- */
+U48Usb *u48_usb_open(U48AskRetry ask, char *why, int why_size)
 {
-    Usb2lptAdapter adapters[8];
     U48Usb *u;
-    int found, chosen, i;
-    unsigned version;
-    BYTE usbcs = 0;
+    int i, r;
 
     usb2lpt_accept_hwids_from_environment();
-    found = usb2lpt_find_adapters(adapters, 8);
-    chosen = usb2lpt_choose_adapter(adapters, found, -1);
-    if (chosen < 0) {
-        _snprintf(why, (size_t)why_size, "No supported USB2LPT 1.7 (FX2) adapter was found.");
-        return NULL;
-    }
+    if (!get_extension(why, why_size)) return NULL;
     u = calloc(1, sizeof *u);
     if (!u) return NULL;
-    u->h = usb2lpt_open(&adapters[chosen]);
-    if (u->h == INVALID_HANDLE_VALUE) {
-        _snprintf(why, (size_t)why_size, "The USB2LPT adapter could not be opened (Win32 error %lu).",
-                  (unsigned long)GetLastError());
-        free(u);
-        return NULL;
-    }
-    if (!usb2lpt_check_firmware(u->h)) {
-        _snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
-                  "(USB2LPT2 of 2011-09-22).");
-        CloseHandle(u->h);
-        free(u);
-        return NULL;
-    }
-    version = extension_version(u->h);
-    if (version < 0x0008) {
-        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension (version 0.8 or later) is not "
-                  "loaded into the adapter. Run usb2lt48_load.exe first%s.",
-                  version ? " (an older version is loaded)" : "");
-        CloseHandle(u->h);
-        free(u);
-        return NULL;
-    }
-
+    u->h = INVALID_HANDLE_VALUE;
+    u->ask = ask;
     u->write_ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    for (i = 0; i < READS; i++) {
-        u->reads[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-        post_read(u, &u->reads[i]);
-    }
-    /* USBCS bit 7: high speed (512-byte packets), else full speed (64) */
-    usb2lpt_xram_read(u->h, 0xE680, &usbcs, 1);
+    for (i = 0; i < READS; i++) u->reads[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     u->transport.ctx = u;
-    u->transport.max_packet = (usbcs & 0x80) ? 512 : 64;
+    u->transport.max_packet = 512;
     u->transport.depth = 3;
     u->transport.send = usb_send;
     u->transport.receive = usb_receive;
     u->transport.reset = usb_reset;
-    drain_replies(u);
+    u->transport.reload = usb_reload;
+
+    while ((r = connect(u, why, why_size)) == -1 && ask) {
+        char text[600];
+        _snprintf(text, sizeof text, "%s\n\nPlug it in: the USB2LT48 shim finds it by itself (Retry).\n"
+                  "Ignore: carry on without it.", why);
+        if (!ask(text)) {
+            why[0] = 0;
+            break;
+        }
+    }
+    if (r != 1) {
+        u48_usb_close(u);
+        return NULL;
+    }
     return u;
 }
 
@@ -209,9 +440,11 @@ void u48_usb_close(U48Usb *u)
 {
     int i;
     if (!u) return;
-    finish_reads(u);
+    if (u->h != INVALID_HANDLE_VALUE) {
+        finish_reads(u);
+        CloseHandle(u->h);
+    }
     for (i = 0; i < READS; i++) CloseHandle(u->reads[i].ov.hEvent);
     CloseHandle(u->write_ov.hEvent);
-    CloseHandle(u->h);
     free(u);
 }
