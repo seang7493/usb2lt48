@@ -258,9 +258,11 @@ can hang until the adapter is unplugged.
   of the 1.8 m cable, T_strobe 500 ns). All pin delays are now trimmed;
   the first Busy sample has no padding left. **v0.14**: the loops' error
   exits are ajmp, so the sweep's long delays assemble. Cables with v0.13:
-  0.3 m, 1.2 m, 2.1 m pass with every delay at its shortest (10 min
-  stress each, clean); **10 m does not work**, not even with every delay
-  15x longer (findings, "10 m cable: does not work").
+  0.3 m, 1.2 m, 2.1 m, 3 m pass with every delay at its shortest (10 min
+  stress each, clean); **10 m does not work** (release-candidate build:
+  fails in the first round; not even with every delay 15x longer;
+  findings, "10 m cable: does not work"). The limit lies between 3 m
+  and 10 m.
 
 ## Next steps
 

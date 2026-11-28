@@ -983,6 +983,12 @@ delay passes at 0 in the sweep (`sweep_2.1m.txt`); stress 600 s, 47.2
 million strobes, no failures, 42,564 of 42,564 planted failing vectors
 reported (echo38 / vectors 11.49 / 11.88 us).
 
+**3 m** (the 1.8 m and 1.2 m cables joined), extension v0.14: the same,
+all pass: `test_shim_hw`, `test_timing check` 6 of 6, every delay at 0 in
+the sweep (`sweep_3m.txt`), stress 600 s, 48.2 million strobes, no
+failures, 43,508 of 43,508 planted failing vectors reported (echo38 /
+vectors 11.31 / 11.66 us).
+
 ### 10 m cable: does not work (2026-11-28, extensions v0.13 / v0.14)
 
 The 10 m cable alone between the Driver Board and the LT48 (adapter
@@ -1015,9 +1021,10 @@ straight into the board), ZIF socket empty.
   vectors reported 4,363 of 4,394. The version rounds' first byte comes
   back as 21h instead of 4Ch in every failure line that shows the
   string; echoes return wrong bytes (result 1). So at 10 m the release-candidate
-  timing fails within the first transfers, against 2.1 m where nothing
-  failed in 47 million strobes: the length where it stops working lies
-  between 2.1 m and 10 m.
+  timing fails within the first transfers, against 3 m where nothing
+  failed in 48 million strobes, with every delay still passing at its
+  shortest: the length where it stops working lies between 3 m and
+  10 m.
 - **Generous delays are not enough either.** On the safe firmware (every
   delay 120 cycles, 10 us, about 15x the shipped values): 2 of 40
   sessions failed their first version read (`test_timing prepare`); the
@@ -1028,8 +1035,8 @@ straight into the board), ZIF socket empty.
   the extension (10 reloads) caused it alone. Cause not pinned down
   (candidates: crosstalk in the long cable, as found before v0.9).
 - So **10 m does not work**, not even slowed down: the cable is limited to
-  2 m (hardware description 5.2), and 2.1 m still has every delay's full
-  margin.
+  2 m (hardware description 5.2), and 2.1 m and 3 m still have every
+  delay's full margin.
 
 The sweep's 120-cycle base no longer assembled on v0.13 (the read loop's
 `sjmp pins_failed` out of range with long delays): **v0.14** makes the
