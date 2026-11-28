@@ -998,6 +998,26 @@ straight into the board), ZIF socket empty.
   0 extra cycles: the send check got 2,610 of 20,000 replies wrong (first
   at byte 17,390), then the LT48 was out of step. v0.7 needed 3 extra
   cycles here (above).
+- **Stress test on the release-candidate build** (shipped v0.14, 60 s,
+  `test_shim_stress`, the LT48 in step at the start): the very first
+  round failed (a version string read as "!abTool-48 ..."), and the run
+  went on failing, resynchronising itself by echo after each failure:
+
+  | Round | Rounds | Failures | Share |
+  |---|---|---|---|
+  | echo38 | 8,937 | 79 | 0.9 % |
+  | vectors | 8,914 | 61 | 0.7 % |
+  | ver2E | 3,013 | 786 | 26 % |
+  | ver35 | 3,037 | 687 | 23 % |
+  | echo23 | 5,949 | 61 | 1.0 % |
+
+  1,674 failures in 29,850 rounds (4.8 million strobes); planted failing
+  vectors reported 4,363 of 4,394. The version rounds' first byte comes
+  back as 21h instead of 4Ch in every failure line that shows the
+  string; echoes return wrong bytes (result 1). So at 10 m the release-candidate
+  timing fails within the first transfers, against 2.1 m where nothing
+  failed in 47 million strobes: the length where it stops working lies
+  between 2.1 m and 10 m.
 - **Generous delays are not enough either.** On the safe firmware (every
   delay 120 cycles, 10 us, about 15x the shipped values): 2 of 40
   sessions failed their first version read (`test_timing prepare`); the
