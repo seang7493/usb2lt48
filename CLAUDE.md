@@ -247,6 +247,13 @@ can hang until the adapter is unplugged.
   shortest. Distance through USB. **v0.11** trims T_back and BackMux
   to 1.5..2x the spec (read loops about 9% faster); strobe low and the
   first Busy sample still at the old values.
+- **A3 (nCommand vs nStrobe, probes held by hand)**: on v0.11 the
+  setup for nCommand going high was only 148..172 ns (T_setup 100 ns).
+  **v0.12** gives nCommand going high a head start after the previous
+  strobe (it only ever rises within an operation; the latch holds it
+  until Busy falls): setup 1.11..1.40 us, strobe-low path 4 cycles
+  shorter, first Busy sample 3 cycles later (~3% per strobe until strobe
+  low is trimmed). Findings, "Extension v0.12".
 
 ## Next steps
 

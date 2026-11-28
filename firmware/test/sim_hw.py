@@ -47,8 +47,9 @@ class Hardware:
         self.hazards = []
         self.violations = []
         self.received = []              # (byte, nCommand level) per strobe at the LT48
-        self.released_changes = []      # data falling or nCommand changing while nStrobe was released
+        self.released_changes = []      # data or nCommand falling while nStrobe was released
         self.early_rises = []           # data bits released (going high) while nStrobe was released
+        self.early_command_rises = []   # nCommand released (going high) while nStrobe was released
         self.at = []                    # (time, function): things that happen later
         self.power_ons = 0              # times PD1 started powering the board
         self.power_offs = 0
@@ -148,9 +149,17 @@ class Hardware:
                 self.violation("data changed %.2f us after nStrobe was released"
                                % (t - self.release_time))
         if new["ncommand"] != old["ncommand"]:
+            # The Driver Board's latch passes nCommand on only while Busy is
+            # low, so with it T_hold applies to nCommand (parallel spec 5.2).
             self.command_changed = t
             if new["nstrobe"] and self.board_powered():
-                self.released_changes.append((t, "nCommand"))
+                if new["ncommand"]:
+                    self.early_command_rises.append(t)
+                else:
+                    self.released_changes.append((t, "nCommand falling"))
+            if self.board_powered() and t + T_FALL < self.release_time + T_RISE + T_HOLD:
+                self.violation("nCommand changed %.2f us after nStrobe was released"
+                               % (t - self.release_time))
         if new["backmux"] != old["backmux"]:
             self.backmux_changed = t
         if not new["nreset"] and self.board_powered():

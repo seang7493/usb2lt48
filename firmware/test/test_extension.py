@@ -664,15 +664,20 @@ check("sent three times", hw.received, [(0x30, 1)] * 3)
 # held low, never while it rises after a release (crosstalk in long cables).
 # Version 0.10: data bits going high are released early (head start); only
 # falling data bits and nCommand are checked.
+# Version 0.12: nCommand going high (One_Command_Byte: the first byte low,
+# the rest high) gets the same head start, once, after the first strobe.
 hw.released_changes.clear()
 hw.early_rises.clear()
+hw.early_command_rises.clear()
 t("bytes change only while nStrobe is low: FinalWait, nCommand changing",
   data(opcode(FINAL_WAIT, command=ONE_COMMAND), 40, 4, [0x00, 0xFF, 0x0F, 0xF0]), reply(SUCCESS, 40, 4))
 t("and ArrayRead", data(opcode(ARRAY_READ, command=ONE_COMMAND), 41, 3, [0x00, 0xFF, 0x0F]),
   reply(SUCCESS, 41, 3, [0xFF, 0x00, 0x10]))
-check("no data falling or nCommand change while nStrobe was released", hw.released_changes, [])
+check("no data or nCommand falling while nStrobe was released", hw.released_changes, [])
 check("head start: the bits going high released right after the previous strobe",
       [bits for _, bits in hw.early_rises], [0xFF, 0xF0, 0xFF])
+check("head start: nCommand released after the first strobe, once per operation",
+      len(hw.early_command_rises), 2)
 hw.received.clear()
 t("fewer strobes: the next OutByte pre-conditions the data lines",
   data(opcode(FINAL_WAIT), 13, 1, [0x40, 0x41, 0x42]), reply(SUCCESS, 13, 1))
@@ -700,7 +705,7 @@ t("a vector split across operations is tested at its end",
   config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
   [SUCCESS, 21] + reply(SUCCESS, 22, 1) + reply(SUCCESS, 23, 2))
 check("counter: one byte into the next vector", var("check_counter", 2), 1)
-check("ArrayTest and FinalTest: no data falling or nCommand change while released", hw.released_changes, [])
+check("ArrayTest and FinalTest: no data or nCommand falling while released", hw.released_changes, [])
 t("FinalTest without strobes tests the byte the LT48 presents",
   data(opcode(FINAL_SKIP), 0x36, 1, [0x01]) + data(opcode(FINAL_TEST), 0x37, 0, []),
   reply(SUCCESS, 0x36, 1) + reply(SUCCESS, 0x37, 0))

@@ -449,8 +449,8 @@ maximum of each interval), not sample by sample.
 | C power | solder, FX2 connector | GluePwr | PD0 | GluePwr rising, then falling | entering and leaving the mode (`usb2lt48_send "31 01 03 00"` with DRIVER_POWER, `"31 02 00 00"` to leave; after an error the abort bit flips: 39h) |
 | D cable | component | nStrobe at one end | nStrobe at the other end (then Busy at both ends) | nStrobe falling | as A1 |
 
-A3 needs nStrobe (component side) and nCommand (solder side) together: one probe has to
-be clipped on, or a DB25 breakout used. T.B.D. (owner).
+A3 needs nStrobe (component side) and nCommand (solder side) together: done with a
+clip from the solder side to pin 16 (`usb2lpt-findings.md`, 2026-11-28).
 
 **Measurements** (each over many strobes in one capture: minimum, mean,
 maximum):

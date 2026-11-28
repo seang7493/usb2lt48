@@ -865,6 +865,72 @@ came up): a vectors round returned 2 (timeout at the first wait) with 0
 bytes sent, as a USB fault is meant to look (shim README, "When the
 adapter disappears"). The shim reconnected and the rest of the run was
 clean, at the same rate. No failure from the firmware or the pins.
+
+### nStrobe and nCommand at the board end (2026-11-28, test plan 7.3 A3, extension v0.11)
+
+Driver Board's LT48 connector, 1.8 m cable to the LT48, ZIF socket
+empty: CH1 pin 1 nStrobe (component side), CH2 pin 16 nCommand (a clip
+from the solder side), grounds at the FX2 USB connector shell. Traffic:
+Set LEDs and Echo repeated through `test_shim_fpga --steps` (opcode with
+nCommand low, parameter with nCommand high; 70,842 commands, no errors).
+Six single captures, triggered on nCommand at 1.5 V, rising and falling
+alternately; 4 ns per sample. Edges at the LT48's thresholds, with
+hysteresis: nStrobe 3.0 V rising / 2.0 V falling, nCommand valid high
+from 3.5 V, low below 1.0 V. Both channels read about -0.4 V while low
+(the probe ground, as before), so the numbers are given as read and with
+0.4 V added.
+
+| | measured | limit |
+|---|---|---|
+| nCommand rising (3.5 V) to nStrobe rising (3.0 V): setup | 148..172 ns (184..200 ns with +0.4 V) | T_setup 100 ns |
+| nCommand falling (1.0 V) to nStrobe rising: setup | 1.83..1.84 us | T_setup 100 ns |
+| nStrobe rising to the next nCommand change: hold | 5.2 us or more | T_hold 300 ns (with the latch) |
+| nStrobe low, 2.0 V falling to 3.0 V rising | 1.33..2.34 us | T_strobe 500 ns |
+| nCommand rise 0.5 -> 4.6 V | 1.31..1.36 us | |
+| nStrobe rise 0.5 -> 4.6 V | 1.29..1.37 us | |
+
+- **nCommand changes while nStrobe is held low** (v0.9), about 590 ns
+  after nStrobe falls. It falls in one sample, and rises through the
+  pull-up exactly like nStrobe. It is released only 3..4 FX2 cycles
+  before nStrobe (STROBE_LOW_WAIT 2 cycles plus the jumps), and from the
+  same release a line is at 3.5 V about 130 ns after nStrobe is at
+  3.0 V (1.8 m entry above). That leaves 50..100 ns over T_setup on the
+  strobe where nCommand goes high: the opcode -> parameter strobe.
+- So **strobe low cannot be trimmed as it is**: STROBE_LOW_CYCLES 6 or
+  less (STROBE_LOW_WAIT 0) would take about 170 ns off this setup and
+  put it below T_setup. A head start for nCommand going high, like the
+  data bits' (v0.10), would remove the limit: released right after the
+  previous strobe, it is held at the LT48 by the Driver Board's latch
+  until Busy falls, which is still T_chold (0 ns) after Busy falling,
+  and starts rising about 1 us before the release.
+- Falling nCommand is fast and set up long before the release; hold is
+  set by the next command, far above T_hold.
+
+### Extension v0.12: head start for nCommand going high (2026-11-28)
+
+Within an operation nCommand only goes from low (the first strobe, a
+command byte) to high (the rest), so the later strobes' level now goes
+out after each release, with the data bits' head start, and no longer
+while nStrobe is low. The Driver Board's latch keeps it from the LT48
+until Busy falls. The strobe-low path is 4 cycles shorter (DATA_OUT 2
+cycles; STROBE_LOW_WAIT takes the rest, so the pulse is unchanged); the
+first Busy sample comes 3 cycles later (43 instead of 40 cycles after the
+release in the FinalWait loop, emulator), about 0.25 us per strobe until
+strobe low is trimmed. The emulator now treats nCommand as the latch
+needs: no change within T_hold of a release, no falling edge while
+nStrobe is released, the early rise once per operation.
+
+- Emulator tests all pass. On the LT48 over the 1.8 m cable:
+  `test_shim_hw` all pass (Echo Many 500 strobes 4.6 ms); stress test
+  120 s, 9.7 million strobes, no failures, all 8,936 planted failing
+  vectors reported (through the DLL echo38 11.13 us per strobe, vectors
+  11.53; v0.11's 120 s run 10.80 and 11.18).
+- **A3 again** (as above, 4 captures, probes held by hand): nCommand
+  rising (3.5 V) to nStrobe rising (3.0 V) **1.11..1.40 us** (was
+  148..172 ns; T_setup 100 ns); nCommand is already rising when nStrobe
+  falls. nCommand falling to nStrobe rising 2.18 us; hold 3.9 us or
+  more. The limit on trimming strobe low is gone.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

@@ -53,6 +53,8 @@
 ;             each byte goes out while nStrobe is held low (version 0.9),
 ;             the bits going high already after the previous strobe
 ;             (version 0.10). T_back and BackMux delays trimmed (0.11).
+;             nCommand going high also released after the previous
+;             strobe, out of the strobe-low path (version 0.12).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -82,7 +84,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Bh   ; version 0.11 (high byte major, low byte minor)
+EXT_VERSION     EQU     000Ch   ; version 0.12 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -245,8 +247,8 @@ BACK_MUX_CYCLES     EQU 3       ; BackMux low to the second sample: 9
         ENDIF                   ; cycles, 0.75 us (T_fall_0 400 ns + T_mux
                                 ; 100 ns; measured about 50 ns)
 
-; The next byte and its nCommand level go out while nStrobe is held low
-; (version 0.9), not after the release: a data line falling next to the
+; The next byte goes out while nStrobe is held low (version 0.9), not after
+; the release: a data line falling next to the
 ; released nStrobe, still on its slow rise through the pull-up, pulls it
 ; down by up to 2.4 V on a 10 m cable, close to a second strobe at the
 ; LT48 (docs/notes/usb2lpt-findings.md, "Crosstalk in the 10 m cable").
@@ -256,8 +258,10 @@ BACK_MUX_CYCLES     EQU 3       ; BackMux low to the second sample: 9
 ; they were. The same cycles are spent after the release instead, so the
 ; first Busy sample also stays where it was. Values of the SET_ delays
 ; below DATA_OUT_CYCLES give the shortest pulse.
-DATA_OUT_CYCLES     EQU 6       ; mov IOB,R3 / mov A,R6 / rrc A /
-                                ; mov PIN_NCOMMAND,C
+; The first strobe of an operation also puts its nCommand level out while
+; nStrobe is low (strobes_on_pins); the later strobes' level goes out with
+; the head start below (version 0.12).
+DATA_OUT_CYCLES     EQU 2       ; mov IOB,R3
         IF STROBE_LOW_CYCLES > DATA_OUT_CYCLES
 STROBE_LOW_WAIT     EQU STROBE_LOW_CYCLES - DATA_OUT_CYCLES
         ELSE
@@ -268,13 +272,24 @@ STROBE_LOW_WAIT     EQU 0
 ; are released at once (HEAD_START: old byte OR new byte), so their slow
 ; rise through the pull-ups runs during the LT48's busy time. Only the
 ; bits that go low wait for the strobe; rising edges barely couple into
-; the neighbouring lines (docs/notes/cable-length.md). The first Busy
-; sample stays 25 cycles after the release (SEND_WAIT takes the rest).
-HEAD_START_CYCLES   EQU 5       ; mov A,R3 / orl A,IOB / mov IOB,A
-SEND_WAIT           EQU SEND_EXTRA_CYCLES + DATA_OUT_CYCLES - HEAD_START_CYCLES
-        IF DATA_OUT_CYCLES < HEAD_START_CYCLES
-        $ERROR (SEND_WAIT must not be negative)
-        ENDIF
+; the neighbouring lines (docs/notes/cable-length.md).
+; nCommand gets the same head start (version 0.12): within an operation it
+; only ever goes from low (the first strobe, a command byte) to high (the
+; rest), never back ("cc": 00/01 high-high, 10 low-high, 11 low-low), so
+; putting the later strobes' level (R6 = command_rest) out after each
+; release is old OR new: never a falling edge while nStrobe rises. The
+; Driver Board's latch keeps it from the LT48 while Busy is high; it
+; reaches the LT48 when Busy falls, well before the next release. Measured
+; before (version 0.11): released only 3..4 cycles before nStrobe, 50..100
+; ns over T_setup at the LT48 (docs/notes/usb2lpt-findings.md, test plan
+; 7.3 A3).
+; The first Busy sample comes 3 cycles later than in version 0.11 (the four
+; nCommand cycles moved here, SEND_WAIT's one cycle gone): 43 cycles after
+; the release in the FinalWait loop with an OutByte to fetch, was 40
+; (emulator).
+HEAD_START_CYCLES   EQU 9       ; mov A,R3 / orl A,IOB / mov IOB,A /
+                                ; mov A,R6 / rrc A / mov PIN_NCOMMAND,C
+SEND_WAIT           EQU SEND_EXTRA_CYCLES
         IF BACK_DATA_CYCLES > DATA_OUT_CYCLES
 BACK_DATA_WAIT      EQU BACK_DATA_CYCLES - DATA_OUT_CYCLES
         ELSE
@@ -1427,7 +1442,8 @@ next_out_same:
 ;  2. After the release, before Busy may be sampled (T_rise_0 + T_send,
 ;     13 cycles): store the byte read before the release, count the strobe,
 ;     fetch the next byte into R3, then release the data bits that go high
-;     in it (HEAD_START_CYCLES): they rise slowly and barely couple. No
+;     in it, and nCommand if the later strobes have it high
+;     (HEAD_START_CYCLES): they rise slowly and barely couple. No
 ;     line is pulled low here: nStrobe is still rising slowly and only
 ;     pulled up, and a falling data line next to it in the cable would
 ;     pull it down (DATA_OUT_CYCLES).
@@ -1436,10 +1452,10 @@ next_out_same:
 ;     BusyDurationTimeout and the Driver Board checks. The timeout so
 ;     starts up to ~10 us late.
 ;  4. Busy low: pull nStrobe low at once, then put the byte (the bits
-;     going low) and its nCommand level on the pins while nStrobe is held
-;     low: T_setup before
-;     the release, long after T_hold, and nCommand changes after Busy has
-;     fallen (T_chold; the Driver Board's latch passes it on). For a read,
+;     going low) on the pins while nStrobe is held low: T_setup before the
+;     release, long after T_hold. The first strobe of an operation also
+;     puts its nCommand level out here. nCommand reaches the LT48 after
+;     Busy has fallen (T_chold; the Driver Board's latch). For a read,
 ;     read the nibbles while nStrobe is low. A test is decided before
 ;     nStrobe goes low: a failed test ends the operation without another
 ;     strobe.
@@ -1483,9 +1499,7 @@ pins_failed:                            ; A = ReturnCode
 wait_busy_low:
         clr     PIN_NSTROBE
         mov     IOB, R3                 ; data, while nStrobe is held low
-        mov     A, R6
-        rrc     A
-        mov     PIN_NCOMMAND, C
+                                        ; (nCommand: the head start)
         DELAY_CYCLES STROBE_LOW_WAIT, R1
 wait_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
@@ -1497,6 +1511,9 @@ wait_next:
         mov     A, R3                   ; head start: release the bits that
         orl     A, IOB                  ; go high; the others go low at the
         mov     IOB, A                  ; strobe
+        mov     A, R6                   ; and nCommand for the next strobe
+        rrc     A                       ; (it only rises: HEAD_START_CYCLES)
+        mov     PIN_NCOMMAND, C
         mov     R1, #FAST_POLL_ROUNDS
 wait_poll:
         jnb     PIN_BUSY, wait_busy_low
@@ -1514,9 +1531,7 @@ wait_poll:
 read_busy_low:
         clr     PIN_NSTROBE             ; the strobe starts; read meanwhile
         mov     IOB, R3                 ; data, while nStrobe is held low
-        mov     A, R6
-        rrc     A
-        mov     PIN_NCOMMAND, C
+                                        ; (nCommand: the head start)
         DELAY_CYCLES BACK_DATA_WAIT, R1 ; the rest of T_back after Busy low
         mov     A, IOD                  ; BackData 4..1 on PD6..PD3
         clr     PIN_BACKMUX
@@ -1545,6 +1560,9 @@ read_next:
         mov     A, R3                   ; head start: release the bits that
         orl     A, IOB                  ; go high; the others go low at the
         mov     IOB, A                  ; strobe
+        mov     A, R6                   ; and nCommand for the next strobe
+        rrc     A                       ; (it only rises: HEAD_START_CYCLES)
+        mov     PIN_NCOMMAND, C
         mov     R1, #FAST_POLL_ROUNDS
 read_poll:
         jnb     PIN_BUSY, read_busy_low
@@ -1582,9 +1600,7 @@ test_due_busy_low:
 test_busy_low:
         clr     PIN_NSTROBE
         mov     IOB, R3                 ; data, while nStrobe is held low
-        mov     A, R6
-        rrc     A
-        mov     PIN_NCOMMAND, C
+                                        ; (nCommand: the head start)
         DELAY_CYCLES STROBE_LOW_WAIT, R1
 test_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
@@ -1597,6 +1613,9 @@ test_next:
         mov     A, R3                   ; head start: release the bits that
         orl     A, IOB                  ; go high; the others go low at the
         mov     IOB, A                  ; strobe
+        mov     A, R6                   ; and nCommand for the next strobe
+        rrc     A                       ; (it only rises: HEAD_START_CYCLES)
+        mov     PIN_NCOMMAND, C
         mov     R1, #FAST_POLL_ROUNDS
         ; Due at this opportunity? Then the counter starts again.
         mov     A, check_counter
