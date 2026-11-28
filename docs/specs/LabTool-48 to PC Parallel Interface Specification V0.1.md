@@ -181,6 +181,10 @@ When **nCommand** is logic '1', data written to and read from the LT48 internall
 
 The default FPGA configuration logic-map implements a flip-flop and tri-state driver on each socket pin. The data written to the FPGA by the PC is encoded, the upper 6 bits is the socket pin number (0..47). The LSB (bit 0) is a logic level for that socket pin, and bit 1 is the driver DISABLE for that pin. The data read from the FPGA and returned to the PC is encoded. bit 0 is zero if the written logic level (in the flip-flop) matches the observed logic level (on the socket pin). Data read on bits 1..7 is invalid and undefined.
 
+TENTATIVE: the default logic-map is probably used only for sensing the socket pins (e.g. detecting that a device has been inserted), not for work on a device. The vendor's application loads its own logic-map (**LABTOOL_OP_38**) as soon as a device type is selected, before a device is inserted, and reads devices through that.
+
+FIXME: the description of the default logic-map above does not match measurements of the LT48 (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0").
+
 ## 7. Command Transfers
 
 When **nCommand** is logic '0', data written to the LT48 is interpreted by a command interpreter running on the LT48 microcontroller. The first byte written is a seven bit opcode. The MSB (Most Significant Bit) of the byte written is ignored, it is usually written as zero by the manufacturer's application code and opcodes are specified as 8 bits with the upper bit zero. The specific opcode dictates the number of command / padding bytes following and their interpretation. See the command reference section for details of specific commands. Once an opcode is sent, no further commands or FPGA transfers can occur until the command is complete. It is therefore essential that the PC send and receive the correct number of bytes for a given command to maintain synchronization with the LT48. 
