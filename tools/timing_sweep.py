@@ -65,7 +65,7 @@ SEND = [("send", "0F", "FF", "00"), ("send", "5A", "FF", "00"), ("send", "3C", "
 
 # name: (assembler symbol, shipped value, the patterns that test it)
 DELAYS = {
-    "strobe_low": ("SET_STROBE_LOW", 8, RECEIVE),
+    "strobe_low": ("SET_STROBE_LOW", 6, RECEIVE),
     "back_data": ("SET_BACK_DATA", 6, SEND),
     "back_mux": ("SET_BACK_MUX", 3, SEND),
     "send": ("SET_SEND_EXTRA", 0, RECEIVE + SEND),

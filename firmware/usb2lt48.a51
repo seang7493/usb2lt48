@@ -55,6 +55,7 @@
 ;             (version 0.10). T_back and BackMux delays trimmed (0.11).
 ;             nCommand going high also released after the previous
 ;             strobe, out of the strobe-low path (version 0.12).
+;             Strobe low trimmed to 8 cycles (version 0.13).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -84,7 +85,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Ch   ; version 0.12 (high byte major, low byte minor)
+EXT_VERSION     EQU     000Dh   ; version 0.13 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -206,17 +207,19 @@ IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
 ; section 5.2, and the LT48 timings T_... of the parallel interface spec,
 ; section 5.1). Each can be set from the command line for the timing sweep
 ; (tools/timing_sweep.py): ASEMW ... /DEFINE:SET_STROBE_LOW:4
-; Strobe low and the first Busy sample: about twice the LT48's minimum,
-; not yet trimmed. T_back and BackMux: trimmed (version 0.11) to 1.5..2
-; times the spec, after the scope and the timing sweep showed far more
-; margin at 0 m and 1.8 m (docs/notes/usb2lpt-findings.md; the cable is
-; at most 2 m, hardware description 5.2).
+; T_back and BackMux: trimmed (version 0.11), strobe low (version 0.13),
+; to 1.5..2 times the spec, after the scope and the timing sweep showed far
+; more margin at 0 m and 1.8 m (docs/notes/usb2lpt-findings.md; the cable
+; is at most 2 m, hardware description 5.2). The first Busy sample has no
+; padding left (SEND_EXTRA_CYCLES 0): it is set by the work after the
+; release.
         IFDEF SET_STROBE_LOW
 STROBE_LOW_CYCLES   EQU SET_STROBE_LOW
         ELSE
-STROBE_LOW_CYCLES   EQU 8       ; nStrobe low: 10 cycles, 0.83 us (T_strobe
+STROBE_LOW_CYCLES   EQU 6       ; nStrobe low: 8 cycles, 0.67 us (T_strobe
         ENDIF                   ; 500 ns; the slow rising edge only
-                                ; lengthens the pulse at the LT48)
+                                ; lengthens the pulse at the LT48: about
+                                ; 0.76 us at 1.5 V at 0 m)
 ; nStrobe released to the first Busy sample: at least 13 cycles, 1.08 us
 ; (T_rise_0 + T_send = 1.03 us), from the work done after each release
 ; (strobes_on_pins); the emulator checks it. SEND_EXTRA_CYCLES adds to it,

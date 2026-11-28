@@ -931,6 +931,31 @@ nStrobe is released, the early rise once per operation.
   falls. nCommand falling to nStrobe rising 2.18 us; hold 3.9 us or
   more. The limit on trimming strobe low is gone.
 
+### Extension v0.13: strobe low trimmed (2026-11-28)
+
+`STROBE_LOW_CYCLES` 8 -> 6: nStrobe low for 8 cycles (0.67 us) at the
+FX2 pins, was 10 (0.83 us); T_strobe is 500 ns. The timing sweep passed
+2 cycles at 0 m (v0.7) and the shortest at 1.8 m (v0.10). The first Busy
+sample has no padding left to trim (SEND_EXTRA_CYCLES 0; the work after
+the release sets it).
+
+| | v0.11 | v0.12 | v0.13 |
+|---|---|---|---|
+| FinalWait period, emulator (LT48 busy 3 us) | 5.33 us | 5.58 us | 5.42 us |
+| echo38 per strobe through the DLL, 120 s stress | 10.80 us | 11.13 us | 11.06 us |
+| vectors per strobe, the same | 11.18 us | 11.53 us | 11.33 us |
+
+- Emulator tests all pass. On the LT48 over the 1.8 m cable:
+  `test_shim_hw` all pass; `test_timing check` 6 of 6 patterns
+  (20,000 strobes each); stress test 120 s, 9.9 million strobes, no
+  failures, all 8,964 planted failing vectors reported.
+- **A1 again** (board end, 1.8 m cable, CH1 pin 1 nStrobe, CH2 pin 11
+  Busy, probes held by hand; TT 2C traffic, the wait loop; 4 captures,
+  20 strobes): nStrobe low **0.87..0.88 us at 1.5 V** (1.76 x T_strobe),
+  1.14..1.16 us from 2.0 V falling to 3.0 V rising. Busy rises
+  340..352 ns after nStrobe crosses 1.5 V rising (0 m, v0.8: 160 ns;
+  the cable's slower rise).
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

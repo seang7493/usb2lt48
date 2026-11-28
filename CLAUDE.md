@@ -253,14 +253,16 @@ can hang until the adapter is unplugged.
   strobe (it only ever rises within an operation; the latch holds it
   until Busy falls): setup 1.11..1.40 us, strobe-low path 4 cycles
   shorter, first Busy sample 3 cycles later (~3% per strobe until strobe
-  low is trimmed). Findings, "Extension v0.12".
+  low is trimmed). Findings, "Extension v0.12". **v0.13** trims strobe
+  low to 8 cycles (0.67 us at the FX2; 0.88 us at 1.5 V at the board end
+  of the 1.8 m cable, T_strobe 500 ns). All pin delays are now trimmed;
+  the first Busy sample has no padding left.
 
 ## Next steps
 
-1. Measure the pin timing on a scope (test plan 7.3; OWON VDS6104A over
-   USB, findings; waiting for probe points on a Driver Board) and shorten
-   the delays; then
-   the margin test with cables (test plan 7.2). More of the application
+1. Pin timing on the scope and the delay trims: done (v0.13). Left of
+   test plan 7.2/7.3: the 0.3 m and 1.2 m cables, a hub, other USB
+   traffic and CPU load; a long stress run on v0.13. More of the application
    through the shim (owner runs it): programming a device. The XP build.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: a USB fault looks to the application like a
