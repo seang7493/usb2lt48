@@ -256,13 +256,18 @@ can hang until the adapter is unplugged.
   low is trimmed). Findings, "Extension v0.12". **v0.13** trims strobe
   low to 8 cycles (0.67 us at the FX2; 0.88 us at 1.5 V at the board end
   of the 1.8 m cable, T_strobe 500 ns). All pin delays are now trimmed;
-  the first Busy sample has no padding left.
+  the first Busy sample has no padding left. **v0.14**: the loops' error
+  exits are ajmp, so the sweep's long delays assemble. Cables with v0.13:
+  0.3 m, 1.2 m, 2.1 m pass with every delay at its shortest (10 min
+  stress each, clean); **10 m does not work**, not even with every delay
+  15x longer (findings, "10 m cable: does not work").
 
 ## Next steps
 
 1. Pin timing on the scope and the delay trims: done (v0.13). Left of
-   test plan 7.2/7.3: the 0.3 m and 1.2 m cables, a hub, other USB
-   traffic and CPU load; a long stress run on v0.13. More of the application
+   test plan 7.2/7.3: a long stress run on v0.14 over 1.8 m (the cable
+   checks are done). Hub, other USB traffic and CPU load: not run
+   (owner: outside our control). More of the application
    through the shim (owner runs it): programming a device. The XP build.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: a USB fault looks to the application like a

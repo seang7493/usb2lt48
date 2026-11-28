@@ -55,7 +55,9 @@
 ;             (version 0.10). T_back and BackMux delays trimmed (0.11).
 ;             nCommand going high also released after the previous
 ;             strobe, out of the strobe-low path (version 0.12).
-;             Strobe low trimmed to 8 cycles (version 0.13).
+;             Strobe low trimmed to 8 cycles (version 0.13). The
+;             loops' error exits are ajmp, so the timing sweep's long
+;             delays assemble (version 0.14).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -85,7 +87,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Dh   ; version 0.13 (high byte major, low byte minor)
+EXT_VERSION     EQU     000Eh   ; version 0.14 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -1525,7 +1527,8 @@ wait_poll:
         djnz    R1, wait_poll
         acall   wait_on_pins            ; still busy: the full wait
         jnc     wait_busy_low
-        sjmp    pins_failed
+        ajmp    pins_failed             ; ajmp: the loop is near
+                                        ; sjmp's reach with long delays
 
         ; ---- mid = read: the Overlapped schedules and ArrayRead ----
         ; Critical path: Busy seen low -> nStrobe low, T_back, bits 3..0,
@@ -1574,7 +1577,8 @@ read_poll:
         djnz    R1, read_poll
         acall   wait_on_pins            ; still busy: the full wait
         jnc     read_busy_low
-        sjmp    pins_failed
+        ajmp    pins_failed             ; ajmp: the loop is near
+                                        ; sjmp's reach with long delays
 
         ; ---- mid = ArrayTest: test when the counter reaches the period ----
         ; Not due: as for "wait". Due: Busy seen low -> T_back, read both
@@ -1634,7 +1638,7 @@ test_due_poll:
         djnz    R1, test_due_poll
         acall   wait_on_pins            ; still busy: the full wait
         jnc     test_due_busy_low
-        sjmp    test_ended
+        ajmp    test_ended
 test_not_due:
         jnb     PIN_BUSY, test_busy_low
         jnb     PIN_BUSY, test_busy_low
@@ -1642,7 +1646,7 @@ test_not_due:
         djnz    R1, test_not_due
         acall   wait_on_pins            ; still busy: the full wait
         jnc     test_busy_low
-        sjmp    test_ended
+        ajmp    test_ended
 test_failed:
         mov     A, B
         acall   append_in_byte

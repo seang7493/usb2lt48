@@ -956,6 +956,66 @@ the release sets it).
   340..352 ns after nStrobe crosses 1.5 V rising (0 m, v0.8: 160 ns;
   the cable's slower rise).
 
+### 0.3 m and 1.2 m cables, extension v0.13 (2026-11-28, test plan 7.2)
+
+Standard printer cables between the Driver Board's LT48 connector and
+the LT48, ZIF socket empty. No scope (the cables lie between 0 m and
+1.8 m, which both passed at the shortest delays, and their edges are far
+too slow for reflections at these lengths).
+
+| | 0.3 m | 1.2 m |
+|---|---|---|
+| `test_shim_hw`, `test_timing check` | all pass, 6 of 6 | all pass, 6 of 6 |
+| timing sweep, every delay from 0 to shipped | all pass at 0 (`build/timing/sweep_0.3m.txt`) | all pass at 0 (`sweep_1.2m.txt`) |
+| stress 600 s: strobes | 47.5 million, no failures | 48.3 million, no failures |
+| planted failing vectors reported | 43,113 of 43,113 | 43,567 of 43,567 |
+| echo38 / vectors per strobe through the DLL | 11.44 / 11.80 us | 11.31 / 11.65 us |
+
+The sweep's shortest variants: strobe low 4 cycles (333 ns at the FX2),
+Busy low to the first nibble 8, BackMux to the second nibble 6, first
+Busy sample at the shipped 25..43 cycles. The per-strobe times differ
+between runs by a few percent independently of cable length (1.8 m
+120 s: 11.06 / 11.33 us): host and USB scheduling, not the pins.
+
+**2.1 m** (the 1.8 m and 0.3 m cables joined, just over the 2 m limit),
+extension v0.13: `test_shim_hw` and `test_timing check` all pass; every
+delay passes at 0 in the sweep (`sweep_2.1m.txt`); stress 600 s, 47.2
+million strobes, no failures, 42,564 of 42,564 planted failing vectors
+reported (echo38 / vectors 11.49 / 11.88 us).
+
+### 10 m cable: does not work (2026-11-28, extensions v0.13 / v0.14)
+
+The 10 m cable alone between the Driver Board and the LT48 (adapter
+straight into the board), ZIF socket empty.
+
+- **Shipped delays fail at once.** `test_shim_hw`: the version string
+  read as "!abTool-48 ..." (21h for 4Ch), and a NOP sent during a 100 ms
+  LT48 delay returned code 1 after 0.2 ms instead of timing out (code 6):
+  the FX2 took a Busy sample as "not busy" before the LT48 had seen the
+  strobe's slow rising edge, so it strobed again into a busy LT48. After
+  that the LT48 was out of step (the version string failed on every build
+  back to v0.9 until it was power-cycled). Timing sweep, send window at
+  0 extra cycles: the send check got 2,610 of 20,000 replies wrong (first
+  at byte 17,390), then the LT48 was out of step. v0.7 needed 3 extra
+  cycles here (above).
+- **Generous delays are not enough either.** On the safe firmware (every
+  delay 120 cycles, 10 us, about 15x the shipped values): 2 of 40
+  sessions failed their first version read (`test_timing prepare`); the
+  ~680-byte handler write and read-back in the same sessions never
+  failed, and the LT48 stayed in step (the next command worked). A run of
+  the sweep also stopped with the LT48 out of step before its first
+  variant. Neither board power-up per session (10 sessions) nor reloading
+  the extension (10 reloads) caused it alone. Cause not pinned down
+  (candidates: crosstalk in the long cable, as found before v0.9).
+- So **10 m does not work**, not even slowed down: the cable is limited to
+  2 m (hardware description 5.2), and 2.1 m still has every delay's full
+  margin.
+
+The sweep's 120-cycle base no longer assembled on v0.13 (the read loop's
+`sjmp pins_failed` out of range with long delays): **v0.14** makes the
+loops' four error exits `ajmp` (same size and cycles, error path only;
+pin timing unchanged, emulator tests pass).
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

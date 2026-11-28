@@ -305,7 +305,9 @@ transport.
   ordinary command would turn the bytes after it into opcodes.
 - Conditions worth varying: a USB hub in between, other USB traffic on
   the same controller (for example copying to a USB disk), and CPU load on
-  the PC.
+  the PC. Decided (2026-11-28, owner): not run. A failure there would be
+  in the USB stack or the host, outside this project's control, and the
+  shim already recovers from USB faults (shim README).
 
 **Cable lengths.** Run the margin test and a long stress run with each
 parallel cable between the driver board and the LT48: none (driver board
