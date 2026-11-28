@@ -303,7 +303,7 @@ static int ask_retry(const char *text)
     int retry;
     log_printf("Asking: %s\n", text);
     retry = u48_ask_retry_ignore(text, u48_usb_adapter_present);
-    log_printf("Answer: %s\n", retry ? "Retry" : "Ignore");
+    log_printf("Answer: %s\n", retry == 2 ? "Retry (pressed by itself)" : retry ? "Retry" : "Ignore");
     return retry;
 }
 

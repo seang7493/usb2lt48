@@ -9,7 +9,8 @@
    the calling thread's active window. While it is open, present() is
    called every 250 ms; when it turns from 0 to 1 (the adapter has been
    plugged in), Retry is pressed by itself. present may be NULL.
-   Returns 1 for Retry, 0 for Ignore (or closing the box). */
+   Returns 1 for Retry clicked by the user, 2 for Retry pressed by itself
+   (the user may never have seen the box), 0 for Ignore (or closing it). */
 int u48_ask_retry_ignore(const char *text, int (*present)(void));
 
 /* Shows text in a message box with an OK button, owned by the calling

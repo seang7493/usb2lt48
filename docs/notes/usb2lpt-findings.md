@@ -844,3 +844,98 @@ On the LT48 over the 1.8 m cable: `test_shim_hw` all pass (Echo Many
 no failures (through the DLL echo38 10.80 us per strobe, was 11.84;
 vectors 11.18, was 11.77); `test_timing check` 6 of 6 patterns pass.
 Both delays passed at 0 at 0 m (v0.7) and at 1.8 m (v0.10).
+
+### 12-hour LT48 stress test, extension v0.11 (2026-11-27/28)
+
+`test_shim_stress --seconds 43200` overnight over the 1.8 m cable, the
+extension bundled in the DLL, the ZIF socket empty. Seed 31853251.
+
+| Round | Rounds | Failures | Strobes | us per strobe |
+|---|---|---|---|---|
+| echo38 | 6,438,382 | 0 | 1,679,359,262 | 11.04 |
+| vectors | 6,442,532 | 1 | 1,681,034,136 | 11.53 |
+| ver2E | 2,144,867 | 0 | 79,360,116 | 24.73 |
+| ver35 | 2,148,472 | 0 | 79,493,464 | 24.71 |
+| echo23 | 4,290,345 | 0 | 12,871,035 | 104.10 |
+
+3.53 billion strobes, every byte checked; all 3,210,694 planted failing
+vectors reported exactly. The one failure was a USB cable bump by the
+owner at about 09:06 (37,120 s into the run; the Retry / Ignore box
+came up): a vectors round returned 2 (timeout at the first wait) with 0
+bytes sent, as a USB fault is meant to look (shim README, "When the
+adapter disappears"). The shim reconnected and the rest of the run was
+clean, at the same rate. No failure from the firmware or the pins.
+## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
+
+Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket
+pin 0, the ZIF socket otherwise empty, the 1.8 m cable. FPGA bytes (nCommand
+high) were sent one at a time with `test_shim_fpga --steps` (TT 2D, one
+vector of one byte, reply byte from CheckBitsActual); the pin was read
+0.5 s after each byte. The bytes are P2 of the parallel interface spec
+(pin << 2 | state; states 0..3 named Output_Low, Output_High,
+Input_Expecting_Low, Input_Expecting_High).
+
+**Pin number.** Bytes for pin 1 (04, 05, 06) never moved pin 0 (except as
+the strobe that carries out pin 0's pending change, below).
+
+**A change to low lags one strobe.** State 1 takes effect at its own
+strobe; a change from high to low (states 0, 2 and 3) takes effect only
+at the next FPGA strobe, whichever pin that strobe is for (01, 00, 05:
+pin 0 stays high after the 00 and drops at the 05). Sending a byte twice
+always leaves the pin in its final state. Rule found over 58 steps, no
+exception.
+
+**Any strobe carries out the pending low, and command bytes are not pin
+data.** With pin 0 high (state 1) and then a pending low (00, 02 or 03),
+a single command-mode strobe drops it: one NOP (opcode 00, no DAC write,
+no delay), an Echo Single Byte (4C 5A, echoed correctly), LABTOOL_OP_40 04
+(LEDs) and LABTOOL_OP_0F F (pull-up DAC unchanged) each took the pin from
+about 5.16 V to 0.15 V. Command bytes are not taken as pin writes:
+LABTOOL_OP_40 with parameter 01 (the pattern of pin 0 state 1) left a low
+pin 0 low, and with 00 (pin 0 state 0) left a high pin 0 high. So what
+holds the pending low is released by something every strobe does, in both
+modes. (Owner: the firmware's data pump does two bus operations per FPGA
+byte, a read of the received byte that also writes it to the FPGA, and a
+write that passes the FPGA's reply to the back-data register; which of them
+clears Busy is not known. Both finish within one strobe, so they alone do
+not explain a state held until the next strobe.)
+
+**States and the pull-up DAC** (LABTOOL_OP_0F, all 16 values; each byte
+sent twice):
+
+| State | Vp=F | Vp=8 |
+|---|---|---|
+| 0 | 0.14 V | 0.13 V |
+| 1 | 5.16 V | 3.59 V |
+| 2 | 0.13 V | 0.14 V |
+| 3 | 0.13 V | 0.14 V |
+
+Only state 1 lets the pin go high, and the pull-up rail sets the level:
+the FPGA does not drive it to 5 V. States 2 and 3 hold the pin low as
+state 0 does, even against the pull-up at full scale, so with the
+default logic-map they do not behave as inputs. Before the first sweep
+state 1 gave 5.18 V, i.e. the rail was at its power-up value (matching
+Vp E or F); the sweep was ended at Vp F again.
+
+Pin 0 in state 1 against Vp:
+
+| Vp | 0..4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| V | 0.14 | 2.60 | 2.95 | 3.27 | 3.60 | 3.92 | 4.26 | 4.57 | 4.85 | 5.12 | 5.16 | 5.16 |
+
+About 0.32 V per step from 5 to D; at 4 and below the pin drops to
+0.14 V instead of following the trend (not explained).
+
+**Reply bit 0.** State 1 always replies 1, state 0 always 0 (also while
+the pin is still high from the lag). States 2 and 3 reply the same for the
+same pin level, whatever the expected level in bit 0: 0 with the pin low;
+right after state 1, while the pin was still high from the lag, 1 at
+5.17 V (Vp F) but 0 at 3.59 V (Vp 8). So in these measurements bit 0
+of the reply did not act as a pass/fail compare with the expected level;
+it looks like a read of the pin with a threshold between 3.6 and 5.2 V
+(two points only).
+
+Consequence: the FPGA stress test (`shim/test/test_shim_fpga.c`) was
+written for the spec's model (reply = level xor bias) and is not run; its
+probe and rounds have to follow the behaviour above. 00h as FPGA data
+does drive pin 0 low, at the next FPGA strobe.

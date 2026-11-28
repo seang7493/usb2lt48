@@ -62,7 +62,10 @@ probes the adapter with an XRAM read; if it has gone:
    data). It presses Retry by itself when the
    adapter is plugged in again. Retry reconnects: drains stale replies,
    loads the extension if it was lost, and the next transfer enters the
-   mode again (CHECK_EXTENSION, Driver Board detection and power).
+   mode again (CHECK_EXTENSION, Driver Board detection and power). If
+   Retry was pressed by itself, the OK box of step 1 follows: the user may
+   never have seen the Retry box. Only clicking past a box counts as
+   having read it.
 3. Ignore: transfers fail at once (as a first-wait timeout) and no more
    boxes come; the adapter is looked for quietly at most once a second and
    picked up when it is plugged in again.

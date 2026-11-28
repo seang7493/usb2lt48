@@ -20,9 +20,10 @@
  * After a failed call the adapter is probed with an XRAM read; if it is
  * gone, the handle is closed and the adapter looked for: first quietly for
  * a short while (a bumped cable is usually back within a second), then
- * through ask() (Retry / Ignore). A disconnect recovered quietly is still
- * reported through tell() (OK): the user should know that the link broke
- * and that data may have been lost. After Ignore, every call fails at once,
+ * through ask() (Retry / Ignore). A disconnect recovered without the user
+ * clicking past a box (quietly, or by a Retry the box pressed by itself
+ * when the adapter came back) is still reported through tell() (OK): the
+ * user should know that the link broke and that data may have been lost. After Ignore, every call fails at once,
  * and the adapter is looked for again quietly at most once a second, so it
  * is picked up when it is plugged back in. The transfer that hit the fault
  * always fails: how much of it reached the LT48 is not known.
@@ -262,11 +263,16 @@ static int adapter_gone(U48Usb *u, DWORD err)
 
 /* The adapter has gone: close it, look for it quietly for a moment, then
    ask (Retry / Ignore) until it is back or the user chooses Ignore. */
+static const char RECOVERED_TEXT[] =
+    "The USB link to the USB2LPT adapter was interrupted (a bumped cable?) and has been recovered.\n\n"
+    "The operation in progress failed, and data may have been corrupted. "
+    "If a device was being programmed, verify it or program it again.";
+
 static void lost_adapter(U48Usb *u, DWORD err)
 {
     char why[400], text[600];
     DWORD start = GetTickCount();
-    int r;
+    int r, answer;
 
     LOG(("u48: the adapter has gone (Win32 error %lu)\n", (unsigned long)err));
     disconnect(u);
@@ -277,11 +283,7 @@ static void lost_adapter(U48Usb *u, DWORD err)
             r = connect(u, why, sizeof why);
             if (r == 1) {
                 LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
-                if (u->tell)
-                    u->tell("The USB link to the USB2LPT adapter was interrupted (a bumped cable?) "
-                            "and has been recovered.\n\n"
-                            "The operation in progress failed, and data may have been corrupted. "
-                            "If a device was being programmed, verify it or program it again.");
+                if (u->tell) u->tell(RECOVERED_TEXT);
                 return;
             }
             if (r == 0) break;
@@ -294,7 +296,8 @@ static void lost_adapter(U48Usb *u, DWORD err)
               "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
               "Ignore: carry on without it. Transfers fail until it is plugged in again.");
     for (;;) {
-        if (!u->ask || !u->ask(text)) {
+        answer = u->ask ? u->ask(text) : 0;
+        if (!answer) {
             LOG(("u48: Ignore: carrying on without the adapter\n"));
             u->ignored = 1;
             u->last_search = GetTickCount();
@@ -302,7 +305,11 @@ static void lost_adapter(U48Usb *u, DWORD err)
         }
         r = connect(u, why, sizeof why);
         if (r == 1) {
-            LOG(("u48: Retry: the adapter is back\n"));
+            LOG(("u48: Retry (%s): the adapter is back\n", answer == 2 ? "pressed by itself" : "clicked"));
+            /* Only a user who clicked past the box is known to have read it:
+               if Retry was pressed by itself, the box may have come and gone
+               unseen, so say what happened with a box that waits for OK. */
+            if (answer == 2 && u->tell) u->tell(RECOVERED_TEXT);
             return;
         }
         LOG(("u48: Retry: %s\n", why));

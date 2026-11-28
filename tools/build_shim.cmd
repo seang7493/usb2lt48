@@ -7,6 +7,7 @@ rem   test_shim.exe      layer 1/2 tests: core and session against a reference
 rem                      model of the old driver (no hardware)
 rem   test_shim_hw.exe   talks to the LT48 through the DLL (normal-DLL mode)
 rem   test_shim_stress.exe  LT48 stress test through the DLL (test plan 7.2)
+rem   test_shim_fpga.exe FPGA loopback stress test through the DLL (no pin driven)
 rem   test_timing.exe    pin timing test with the LT48's own test handlers
 rem                      (tools\timing_sweep.py)
 rem The DLL carries the firmware extension: build\usb2lt48.hex (assembled
@@ -22,6 +23,7 @@ call tools\msvc.cmd x86 cl %CL_FLAGS% /LD /Fe:build\usb2lt48.dll %CORE% shim\u48
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim.exe shim\test\test_shim.c %CORE% || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_hw.exe shim\test\test_shim_hw.c || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_stress.exe shim\test\test_shim_stress.c || exit /b 1
+call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_fpga.exe shim\test\test_shim_fpga.c || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_timing.exe shim\test\test_timing.c || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\usb2lt48_run.exe shim\launcher\usb2lt48_run.c user32.lib || exit /b 1
 exit /b 0

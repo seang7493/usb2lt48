@@ -17,6 +17,7 @@
 
 static HHOOK hook;
 static volatile HWND box;           /* the open message box */
+static volatile LONG pressed_by_watcher;
 
 static LRESULT CALLBACK on_cbt(int code, WPARAM wparam, LPARAM lparam)
 {
@@ -44,6 +45,7 @@ static DWORD WINAPI watch(LPVOID arg)
         if (!w->present()) {
             seen_absent = 1;
         } else if (seen_absent && box) {
+            InterlockedExchange(&pressed_by_watcher, 1);
             PostMessageA(box, WM_COMMAND, MAKEWPARAM(IDRETRY, BN_CLICKED), 0);
             break;
         }
@@ -59,6 +61,7 @@ int u48_ask_retry_ignore(const char *text, int (*present)(void))
     int r;
 
     box = NULL;
+    pressed_by_watcher = 0;
     hook = SetWindowsHookExA(WH_CBT, on_cbt, NULL, GetCurrentThreadId());
     w.present = present;
     w.stop = present ? CreateEventA(NULL, TRUE, FALSE, NULL) : NULL;
@@ -74,7 +77,8 @@ int u48_ask_retry_ignore(const char *text, int (*present)(void))
     if (hook) UnhookWindowsHookEx(hook);
     hook = NULL;
     box = NULL;
-    return r == IDRETRY;
+    if (r != IDRETRY) return 0;
+    return pressed_by_watcher ? 2 : 1;  /* a click just as the watcher pressed counts as its */
 }
 
 void u48_tell(const char *text)
