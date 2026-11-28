@@ -958,6 +958,17 @@ samples 0.83..1.0 us after it sees Busy low, so FPGA replies have that
 whole wait as margin. Busy high 4.67..5.08 us per FPGA byte (spec T_fpga
 4.5 us); in the wait loop the strobes came every 7.0 us.
 
+**All 48 pins, by reply bit only** (no scope, pull-up DAC at F, ZIF socket
+empty). All pins set low (state 3, twice), then for each pin p: state 1
+(release), state 3 to each of the other 47 pins, state 3 to p twice.
+Every pin: the other 47 read 0 (releasing p never raised another pin),
+p read 1 with the low still pending, then 0. 48 of 48 pins, 2,400 FPGA
+strobes, no unexpected reply. So every pin number selects only its own
+pin, and every pin can be released to the pull-up, pulled low and read.
+(The state 1 reply itself is always 1 and proves nothing; the read with
+state 3 shows the pin was high.) Not tested: an input driven from
+outside (needs a jumper or a device in the socket).
+
 Consequence: the FPGA stress test (`shim/test/test_shim_fpga.c`) was
 written for the spec's model (reply = level xor bias) and is not run; its
 probe and rounds have to follow the behaviour above. 00h as FPGA data
