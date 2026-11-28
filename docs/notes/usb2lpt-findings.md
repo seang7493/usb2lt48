@@ -935,6 +935,29 @@ of the reply did not act as a pass/fail compare with the expected level;
 it looks like a read of the pin with a threshold between 3.6 and 5.2 V
 (two points only).
 
+**Busy and the reply on FPGA strobes.** CH1 on the LT48 connector pin 11
+(Busy), CH2 on pin 15 (BackData 1, reply bit 0 with BackMux high; a clip
+from the solder side), grounds at the FX2 USB connector shell. Traffic:
+`--steps` line `W 256`, TT 2C with bytes 01 00 01 00 ... for pin 0, so
+reply bit 0 flips on every strobe and no reads move BackMux. Trigger
+Busy falling at 1.5 V, 4 ns per sample, five strobes:
+
+| Busy high | BackData 1 changed |
+|---|---|
+| 4836 ns | 96 ns before Busy fell |
+| 4668 ns | 96 ns before |
+| 5084 ns | 96 ns before |
+| 4916 ns | 96 ns before |
+| 4752 ns | 100 ns before |
+
+The reply is on the line about 0.1 us before Busy falls, as on command
+strobes (B1): Busy is cleared after the data pump's second operation
+(the reply to the back-data register), as the owner assumed. BackData 1
+changed once per strobe and not again after Busy fell. The firmware
+samples 0.83..1.0 us after it sees Busy low, so FPGA replies have that
+whole wait as margin. Busy high 4.67..5.08 us per FPGA byte (spec T_fpga
+4.5 us); in the wait loop the strobes came every 7.0 us.
+
 Consequence: the FPGA stress test (`shim/test/test_shim_fpga.c`) was
 written for the spec's model (reply = level xor bias) and is not run; its
 probe and rounds have to follow the behaviour above. 00h as FPGA data

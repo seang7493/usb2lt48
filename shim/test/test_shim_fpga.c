@@ -45,7 +45,9 @@
  * --steps sends one FPGA byte per line of stdin (hex) and prints each reply,
  * for a script that watches a socket pin on a scope; a line "C op [p1]"
  * sends a one- or two-byte command instead (C 00 is a NOP, C 0F 8 sets the
- * pull-up DAC), and "E v" an Echo Single Byte of v. It sends
+ * pull-up DAC), "E v" an Echo Single Byte of v, and "W n" n FPGA bytes
+ * 01 00 01 00 ... for pin 0 with TT 2C (no reads, so BackMux stays put and
+ * BackData 1 shows reply bit 0 flipping every strobe). It sends
  * exactly what it is given: bytes without DISABLE drive pins. It leaves the
  * LEDs alone (their register also holds the pull-up DAC).
  *
@@ -522,7 +524,16 @@ int main(int argc, char **argv)
         setvbuf(stdout, NULL, _IONBF, 0);
         printf("READY\n");
         while (fgets(line, sizeof line, stdin)) {
-            if (line[0] == 'E') {           /* "E v": Echo Single Byte (4C v, padding), TT 23 */
+            if (line[0] == 'W') {           /* "W n": TT 2C, n FPGA bytes 01 00 01 00 ... (pin 0) */
+                static BYTE alt[MAX_BYTES];
+                DWORD k, count = strtoul(line + 1, NULL, 10);
+                if (count < 1 || count > MAX_BYTES) count = MAX_BYTES;
+                for (k = 0; k < count; k++) alt[k] = (BYTE)(k & 1 ? 0x00 : 0x01);
+                memset(&t, 0, sizeof t);
+                t.BufferPtr = alt;
+                t.RequestSize = (WORD)count;
+                printf("WAIT LOOP %lu RESULT %lu\n", count, kp_call(0x2C, &t));
+            } else if (line[0] == 'E') {    /* "E v": Echo Single Byte (4C v, padding), TT 23 */
                 BYTE v = (BYTE)strtoul(line + 1, NULL, 16), got = 0;
                 DWORD r = fixed(0x23, 0x4C, v, PADDING, 0, &got);
                 printf("ECHO %02X GOT %02X RESULT %lu\n", v, got, r);
