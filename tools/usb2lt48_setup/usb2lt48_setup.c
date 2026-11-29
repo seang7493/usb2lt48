@@ -1,0 +1,721 @@
+/*
+ * usb2lt48_setup - install the LT48 application (LabTool-48 or
+ * DataMan-48) from its original InstallShield 3 installer, together with
+ * the USB2LT48 shim, so that it starts like any other program.
+ *
+ * Usage:
+ *   usb2lt48_setup [--installer FILE]
+ *       Install: ask for the original installer (a file-open dialog unless
+ *       --installer is given), unpack the application's files (archive
+ *       directory Group1) without running the installer, and put them,
+ *       usb2lt48.dll and a windowed launcher named after the application
+ *       into this user's programs folder:
+ *         %LOCALAPPDATA%\Programs\USB2LT48\<Name>\
+ *       (XP: Local Settings\Application Data\Programs\...). Then a Start
+ *       menu shortcut (USB2LT48\<Name>), optionally one on the desktop,
+ *       and an entry in Add/Remove Programs for this user. No
+ *       administrator rights needed; nothing outside these places is
+ *       changed, and the original drivers are not installed.
+ *   ... --quiet (last argument, with any of these)
+ *       No dialogs: the defaults are taken (install, no desktop shortcut,
+ *       do not start the program); messages go to stderr. For tests and
+ *       scripted installs; needs --installer when installing.
+ *   usb2lt48_setup --uninstall
+ *       Run from the installed copy (Add/Remove Programs does this):
+ *       removes exactly the files, shortcuts and entry it made. Files the
+ *       user saved in the folder are kept.
+ *   usb2lt48_setup --uninstall-from FOLDER PID
+ *       Internal: the uninstall step proper, run from a temporary copy
+ *       once process PID (the installed copy) has ended.
+ *
+ * Embedded resources (tools\build_setup.cmd): usb2lt48.dll and the
+ * windowed build of shim\launcher\usb2lt48_run.c. The launcher, started
+ * without arguments, finds the application beside it.
+ *
+ * Build: tools\build_setup.cmd (32-bit; Windows XP and later).
+ */
+#define WIN32_LEAN_AND_MEAN
+#include "is3_archive.h"
+#include "setup_resources.h"
+#include <shlobj.h>
+#include <commdlg.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TITLE               "USB2LT48 Setup"
+#define VENDOR_FOLDER       "USB2LT48"
+#define SETUP_COPY_NAME     "usb2lt48_setup.exe"
+#define SHIM_DLL_NAME       "usb2lt48.dll"
+#define MANIFEST_NAME       "usb2lt48_installed.txt"
+#define MANIFEST_HEADER     "USB2LT48 install manifest 1"
+#define UNINSTALL_KEY       "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\USB2LT48 "
+#define REPORT_SIZE         4096
+#define MAX_INSTALL_FILES   256
+#define PARENT_WAIT_MS      15000
+
+/* The applications we know: the program in Group1 and the name it gets. */
+typedef struct {
+    const char *program;
+    const char *name;
+} KnownApplication;
+
+static const KnownApplication known_applications[] = {
+    { "LT48WDR.exe",    "LabTool-48" },
+    { "DatamanWDR.exe", "DataMan-48" },
+};
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+static int quiet;   /* --quiet: no dialogs, defaults taken, messages to stderr */
+
+/*
+ * message - a message box with printf-style text. Returns the button.
+ * Quiet: writes the text to stderr and answers OK to OK/Cancel and No
+ * to Yes/No (no desktop shortcut, do not start the program).
+ */
+static int message(UINT flags, const char *format, ...)
+{
+    char text[REPORT_SIZE + 512];
+    va_list args;
+    va_start(args, format);
+    _vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    text[sizeof text - 1] = 0;
+    if (quiet) {
+        fprintf(stderr, "%s\n\n", text);
+        return (flags & MB_TYPEMASK) == MB_YESNO ? IDNO : IDOK;
+    }
+    return MessageBoxA(NULL, text, TITLE, flags);
+}
+
+/*
+ * join_path - out = folder + "\" + name. Returns 0 if it does not fit
+ * in MAX_PATH.
+ */
+static int join_path(char *out, const char *folder, const char *name)
+{
+    size_t n = strlen(folder);
+    int need_slash = n && folder[n - 1] != '\\';
+    if (n + need_slash + strlen(name) >= MAX_PATH) return 0;
+    strcpy(out, folder);
+    if (need_slash) strcat(out, "\\");
+    strcat(out, name);
+    return 1;
+}
+
+/* own_path - this program's full path. */
+static void own_path(char *out)
+{
+    GetModuleFileNameA(NULL, out, MAX_PATH);
+    out[MAX_PATH - 1] = 0;
+}
+
+/*
+ * embedded - find an embedded resource.
+ * Out: *size. Returns its bytes, or NULL if missing (a build problem).
+ */
+static const BYTE *embedded(int id, DWORD *size)
+{
+    HRSRC found = FindResourceA(NULL, MAKEINTRESOURCEA(id), (LPCSTR)RT_RCDATA);
+    HGLOBAL loaded = found ? LoadResource(NULL, found) : NULL;
+    *size = found ? SizeofResource(NULL, found) : 0;
+    return loaded ? (const BYTE *)LockResource(loaded) : NULL;
+}
+
+/*
+ * folder_of_user - a shell folder of this user (CSIDL_...), created if
+ * missing. Returns 0 if Windows does not give it.
+ */
+static int folder_of_user(int csidl, char *out)
+{
+    return SUCCEEDED(SHGetFolderPathA(NULL, csidl | CSIDL_FLAG_CREATE, NULL, 0, out));
+}
+
+/*
+ * shortcut_paths - where the Start menu folder, its shortcut and the
+ * desktop shortcut for application 'name' go. Returns 0 on failure.
+ */
+static int shortcut_paths(const char *name, char *menu_folder, char *menu_link,
+                          char *desktop_link)
+{
+    char base[MAX_PATH], link_name[MAX_PATH];
+    if (strlen(name) + 5 >= MAX_PATH) return 0;
+    sprintf(link_name, "%s.lnk", name);
+    if (!folder_of_user(CSIDL_PROGRAMS, base)) return 0;
+    if (!join_path(menu_folder, base, VENDOR_FOLDER)) return 0;
+    if (!join_path(menu_link, menu_folder, link_name)) return 0;
+    if (!folder_of_user(CSIDL_DESKTOPDIRECTORY, base)) return 0;
+    return join_path(desktop_link, base, link_name);
+}
+
+/*
+ * install_folder - %LOCALAPPDATA%\Programs\USB2LT48\<name>.
+ * Returns 0 on failure.
+ */
+static int install_folder(const char *name, char *out)
+{
+    char base[MAX_PATH], programs[MAX_PATH], vendor[MAX_PATH];
+    return folder_of_user(CSIDL_LOCAL_APPDATA, base)
+        && join_path(programs, base, "Programs")
+        && join_path(vendor, programs, VENDOR_FOLDER)
+        && join_path(out, vendor, name);
+}
+
+/* is_known_name - 1 if name is one of the application names we use. */
+static int is_known_name(const char *name)
+{
+    int i;
+    for (i = 0; i < (int)(sizeof known_applications / sizeof known_applications[0]); i++)
+        if (strcmp(name, known_applications[i].name) == 0) return 1;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shortcuts and the Add/Remove Programs entry                         */
+/* ------------------------------------------------------------------ */
+
+/*
+ * make_shortcut - a .lnk at link_path starting target in folder, with
+ * the icon of icon_file. Returns 0 on failure.
+ */
+static int make_shortcut(const char *link_path, const char *target, const char *folder,
+                         const char *icon_file, const char *description)
+{
+    IShellLinkA *link = NULL;
+    IPersistFile *file = NULL;
+    WCHAR wide[MAX_PATH];
+    int ok = 0;
+
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IShellLinkA, (void **)&link)))
+        return 0;
+    link->lpVtbl->SetPath(link, target);
+    link->lpVtbl->SetWorkingDirectory(link, folder);
+    link->lpVtbl->SetIconLocation(link, icon_file, 0);
+    link->lpVtbl->SetDescription(link, description);
+    if (SUCCEEDED(link->lpVtbl->QueryInterface(link, &IID_IPersistFile, (void **)&file))) {
+        if (MultiByteToWideChar(CP_ACP, 0, link_path, -1, wide, MAX_PATH)
+            && SUCCEEDED(file->lpVtbl->Save(file, wide, TRUE)))
+            ok = 1;
+        file->lpVtbl->Release(file);
+    }
+    link->lpVtbl->Release(link);
+    return ok;
+}
+
+/* set_string / set_dword - one value under an open key. */
+static void set_string(HKEY key, const char *value_name, const char *text)
+{
+    RegSetValueExA(key, value_name, 0, REG_SZ, (const BYTE *)text, (DWORD)strlen(text) + 1);
+}
+
+static void set_dword(HKEY key, const char *value_name, DWORD value)
+{
+    RegSetValueExA(key, value_name, 0, REG_DWORD, (const BYTE *)&value, sizeof value);
+}
+
+/*
+ * register_uninstall - the entry in Add/Remove Programs for this user.
+ * Returns 0 on failure.
+ */
+static int register_uninstall(const char *name, const char *folder, const char *program,
+                              DWORD size_kb)
+{
+    char key_name[MAX_PATH], text[MAX_PATH * 2], setup[MAX_PATH], icon[MAX_PATH];
+    HKEY key;
+
+    sprintf(key_name, "%s%s", UNINSTALL_KEY, name);
+    if (!join_path(setup, folder, SETUP_COPY_NAME) || !join_path(icon, folder, program))
+        return 0;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, key_name, 0, NULL, 0, KEY_SET_VALUE, NULL,
+                        &key, NULL) != ERROR_SUCCESS)
+        return 0;
+    sprintf(text, "%s (USB2LT48)", name);
+    set_string(key, "DisplayName", text);
+    sprintf(text, "\"%s\" --uninstall", setup);
+    set_string(key, "UninstallString", text);
+    set_string(key, "InstallLocation", folder);
+    set_string(key, "DisplayIcon", icon);
+    set_dword(key, "NoModify", 1);
+    set_dword(key, "NoRepair", 1);
+    set_dword(key, "EstimatedSize", size_kb);
+    RegCloseKey(key);
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Install                                                             */
+/* ------------------------------------------------------------------ */
+
+/* One file to install, held in memory until everything has unpacked. */
+typedef struct {
+    char name[IS3_MAX_PATH];     /* relative to the install folder */
+    BYTE *data;                  /* malloc'd, or embedded (owned 0) */
+    DWORD size;
+    WORD dos_date, dos_time;
+    int owned;
+} InstallFile;
+
+typedef struct {
+    InstallFile files[MAX_INSTALL_FILES];
+    int count;
+    const KnownApplication *application;
+} InstallSet;
+
+static void free_install_set(InstallSet *set)
+{
+    int i;
+    for (i = 0; i < set->count; i++)
+        if (set->files[i].owned) free(set->files[i].data);
+    set->count = 0;
+}
+
+/*
+ * add_file - append one file to the set. Returns 0 if the set is full.
+ */
+static int add_file(InstallSet *set, const char *name, BYTE *data, DWORD size,
+                    WORD dos_date, WORD dos_time, int owned)
+{
+    InstallFile *f;
+    if (set->count >= MAX_INSTALL_FILES || strlen(name) >= IS3_MAX_PATH) return 0;
+    f = &set->files[set->count++];
+    strcpy(f->name, name);
+    f->data = data;
+    f->size = size;
+    f->dos_date = dos_date;
+    f->dos_time = dos_time;
+    f->owned = owned;
+    return 1;
+}
+
+/*
+ * choose_installer - the file-open dialog. Returns 0 if cancelled.
+ */
+static int choose_installer(char *path)
+{
+    OPENFILENAMEA dialog;
+    memset(&dialog, 0, sizeof dialog);
+    path[0] = 0;
+    dialog.lStructSize = sizeof dialog;
+    dialog.lpstrFilter = "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.lpstrTitle = "Select the original LabTool-48 or DataMan-48 installer";
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    return GetOpenFileNameA(&dialog);
+}
+
+/*
+ * unpack_application - find the application in the installer's archives
+ * and unpack all of its Group1 files into set (nothing written yet).
+ * Returns 0 after a message box saying what was found.
+ */
+static int unpack_application(const char *installer, InstallSet *set)
+{
+    char report_text[REPORT_SIZE];
+    Is3Report report;
+    Is3Input input;
+    Is3Archive archives[IS3_MAX_ARCHIVES];
+    int count, a, k, good = 1;
+    WORD f;
+
+    memset(&report, 0, sizeof report);
+    report.text = report_text;
+    report.text_size = sizeof report_text;
+    report_text[0] = 0;
+
+    if (!is3_read_file(installer, &input, &report)) {
+        message(MB_ICONERROR, "%s", report_text);
+        return 0;
+    }
+    count = is3_find_archives(&input, archives, &report);
+    if (!count) {
+        message(MB_ICONERROR,
+                "%s\n\nis not an InstallShield 3 installer: no archive was found in it.\n\n%s"
+                "\nRun tools\\lt48_extract --probe on it to see what it is.",
+                installer, report_text);
+        is3_free_file(&input);
+        return 0;
+    }
+
+    /* which application: the known program in Group1 */
+    set->application = NULL;
+    for (a = 0; a < count && !set->application; a++)
+        for (f = 0; f < archives[a].file_count && !set->application; f++) {
+            const Is3File *e = &archives[a].files[f];
+            if (!is3_in_group(e, IS3_DEFAULT_GROUP)) continue;
+            for (k = 0; k < (int)(sizeof known_applications / sizeof known_applications[0]); k++)
+                if (_stricmp(e->path + e->name_at, known_applications[k].program) == 0)
+                    set->application = &known_applications[k];
+        }
+    if (!set->application) {
+        message(MB_ICONERROR,
+                "%s\n\nholds %d InstallShield 3 archive(s), but no LT48WDR.exe or "
+                "DatamanWDR.exe in its directory " IS3_DEFAULT_GROUP ".\n\n"
+                "Run tools\\lt48_extract --list on it to see what it holds.",
+                installer, count);
+        is3_free_archives(archives, count);
+        is3_free_file(&input);
+        return 0;
+    }
+
+    for (a = 0; a < count && good; a++)
+        for (f = 0; f < archives[a].file_count && good; f++) {
+            const Is3File *e = &archives[a].files[f];
+            const char *name = e->path + e->name_at;
+            BYTE *data;
+            if (!is3_in_group(e, IS3_DEFAULT_GROUP)) continue;
+            if (!is3_safe_relative_path(name) || !_stricmp(name, SHIM_DLL_NAME)
+                || !_stricmp(name, SETUP_COPY_NAME) || !_stricmp(name, MANIFEST_NAME)) {
+                message(MB_ICONERROR, "The installer holds a file named \"%s\", which "
+                        "cannot be installed safely.", e->path);
+                good = 0;
+                break;
+            }
+            data = is3_unpack(&input, &archives[a], e, &report);
+            if (!data || !add_file(set, name, data, e->size, e->dos_date, e->dos_time, 1)) {
+                message(MB_ICONERROR, "A file of the application could not be unpacked:\n\n%s",
+                        data ? "too many files" : report_text);
+                free(data);
+                good = 0;
+            }
+        }
+    is3_free_archives(archives, count);
+    is3_free_file(&input);
+    return good;
+}
+
+/*
+ * write_manifest - the list of what was installed, for the uninstaller.
+ * Returns 0 on failure.
+ */
+static int write_manifest(const char *folder, const InstallSet *set, int desktop)
+{
+    char path[MAX_PATH];
+    FILE *out;
+    int i;
+    if (!join_path(path, folder, MANIFEST_NAME) || !(out = fopen(path, "w"))) return 0;
+    fprintf(out, "%s\nname=%s\nprogram=%s\ndesktop=%d\n", MANIFEST_HEADER,
+            set->application->name, set->application->program, desktop);
+    for (i = 0; i < set->count; i++) fprintf(out, "file=%s\n", set->files[i].name);
+    fprintf(out, "file=%s\n", SETUP_COPY_NAME);
+    return fclose(out) == 0;
+}
+
+/*
+ * copy_setup - put this program into the folder as the uninstaller
+ * (unless it already runs from there). Returns 0 on failure.
+ */
+static int copy_setup(const char *folder)
+{
+    char self[MAX_PATH], target[MAX_PATH];
+    own_path(self);
+    if (!join_path(target, folder, SETUP_COPY_NAME)) return 0;
+    if (_stricmp(self, target) == 0) return 1;
+    return CopyFileA(self, target, FALSE);
+}
+
+/*
+ * install - the whole install. Returns the process exit code.
+ */
+static int install(const char *installer_given)
+{
+    static InstallSet set;
+    char installer[MAX_PATH], folder[MAX_PATH], path[MAX_PATH], launcher_name[MAX_PATH];
+    char menu_folder[MAX_PATH], menu_link[MAX_PATH], desktop_link[MAX_PATH], text[MAX_PATH];
+    Is3Report report;
+    char report_text[REPORT_SIZE];
+    const BYTE *dll, *launcher;
+    DWORD dll_size, launcher_size, total = 0;
+    int i, desktop;
+    const char *name;
+
+    dll = embedded(IDR_SHIM_DLL, &dll_size);
+    launcher = embedded(IDR_LAUNCHER, &launcher_size);
+    if (!dll || !launcher || !is3_self_test()) {
+        message(MB_ICONERROR, "This setup program is damaged (embedded files or "
+                "decompressor check). Build it again with tools\\build_setup.cmd.");
+        return 1;
+    }
+
+    if (installer_given) {
+        if (!GetFullPathNameA(installer_given, MAX_PATH, installer, NULL)) return 1;
+    } else if (quiet) {
+        message(MB_ICONERROR, "--quiet needs --installer FILE");
+        return 2;
+    } else {
+        message(MB_ICONINFORMATION,
+                "This installs the LT48 programmer software (LabTool-48 or DataMan-48) "
+                "with USB2LT48, so that it works through a USB2LPT adapter.\n\n"
+                "You need the original installer of the software. Its files are taken "
+                "out of it; it is not run, and its old drivers are not installed.\n\n"
+                "Select the installer in the next window.");
+        if (!choose_installer(installer)) return 1;
+    }
+    if (!unpack_application(installer, &set)) {
+        free_install_set(&set);
+        return 1;
+    }
+    name = set.application->name;
+
+    if (!install_folder(name, folder)
+        || !shortcut_paths(name, menu_folder, menu_link, desktop_link)) {
+        message(MB_ICONERROR, "Windows did not give this user's program folders.");
+        free_install_set(&set);
+        return 1;
+    }
+    if (message(MB_ICONQUESTION | MB_OKCANCEL,
+                "Found %s (%d files).\n\nIt will be installed for you (no administrator "
+                "rights needed) in\n\n%s\n\nwith a shortcut in the Start menu under "
+                VENDOR_FOLDER ".", name, set.count, folder) != IDOK) {
+        free_install_set(&set);
+        return 1;
+    }
+    desktop = message(MB_ICONQUESTION | MB_YESNO,
+                      "Also put a shortcut to %s on the desktop?", name) == IDYES;
+
+    /* the shim and the launcher, named after the application */
+    sprintf(launcher_name, "%s.exe", name);
+    if (!add_file(&set, SHIM_DLL_NAME, (BYTE *)dll, dll_size, 0, 0, 0)
+        || !add_file(&set, launcher_name, (BYTE *)launcher, launcher_size, 0, 0, 0)) {
+        message(MB_ICONERROR, "Too many files.");
+        free_install_set(&set);
+        return 1;
+    }
+
+    memset(&report, 0, sizeof report);
+    report.text = report_text;
+    report.text_size = sizeof report_text;
+    report_text[0] = 0;
+    for (i = 0; i < set.count; i++) {
+        const InstallFile *f = &set.files[i];
+        if (!join_path(path, folder, f->name)
+            || !is3_write_file(path, f->data, f->size, f->dos_date, f->dos_time, 1, &report)) {
+            message(MB_ICONERROR, "Installing failed:\n\n%s\n\nIf %s is running, close it "
+                    "and run setup again.", report_text[0] ? report_text : f->name, name);
+            free_install_set(&set);
+            return 1;
+        }
+        total += f->size;
+    }
+    if (!copy_setup(folder) || !write_manifest(folder, &set, desktop)) {
+        message(MB_ICONERROR, "Could not write the uninstaller into\n%s", folder);
+        free_install_set(&set);
+        return 1;
+    }
+
+    /* shortcuts start the launcher, with the application's icon */
+    CoInitialize(NULL);
+    join_path(path, folder, launcher_name);
+    join_path(text, folder, set.application->program);
+    CreateDirectoryA(menu_folder, NULL);
+    if (!make_shortcut(menu_link, path, folder, text, "Starts the LT48 software with USB2LT48")
+        || (desktop && !make_shortcut(desktop_link, path, folder, text,
+                                      "Starts the LT48 software with USB2LT48")))
+        message(MB_ICONWARNING, "A shortcut could not be made. Start %s from\n%s", name, path);
+    CoUninitialize();
+    if (!register_uninstall(name, folder, set.application->program, total / 1024 + 1))
+        message(MB_ICONWARNING, "The Add/Remove Programs entry could not be made.");
+    free_install_set(&set);
+
+    if (message(MB_ICONINFORMATION | MB_YESNO,
+                "%s is installed. Start it from the Start menu (" VENDOR_FOLDER ")%s.\n\n"
+                "Start it now?", name, desktop ? " or the desktop" : "") == IDYES) {
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        join_path(path, folder, launcher_name);
+        sprintf(text, "\"%s\"", path);
+        if (CreateProcessA(NULL, text, NULL, NULL, FALSE, 0, NULL, folder, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Uninstall                                                           */
+/* ------------------------------------------------------------------ */
+
+/* What an install wrote, read back from its manifest. */
+typedef struct {
+    char name[MAX_PATH];
+    int desktop;
+    char files[MAX_INSTALL_FILES][IS3_MAX_PATH];
+    int count;
+} Manifest;
+
+/*
+ * read_manifest - read and check FOLDER\usb2lt48_installed.txt.
+ * Returns 0 if missing or not one of ours.
+ */
+static int read_manifest(const char *folder, Manifest *m)
+{
+    char path[MAX_PATH], line[IS3_MAX_PATH + 16];
+    FILE *in;
+    int ok = 0;
+
+    memset(m, 0, sizeof *m);
+    if (!join_path(path, folder, MANIFEST_NAME) || !(in = fopen(path, "r"))) return 0;
+    if (fgets(line, sizeof line, in) && strncmp(line, MANIFEST_HEADER,
+                                                strlen(MANIFEST_HEADER)) == 0) {
+        ok = 1;
+        while (fgets(line, sizeof line, in)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (strncmp(line, "name=", 5) == 0) strcpy(m->name, line + 5);
+            else if (strncmp(line, "desktop=", 8) == 0) m->desktop = atoi(line + 8);
+            else if (strncmp(line, "file=", 5) == 0 && m->count < MAX_INSTALL_FILES
+                     && is3_safe_relative_path(line + 5))
+                strcpy(m->files[m->count++], line + 5);
+        }
+    }
+    fclose(in);
+    return ok && is_known_name(m->name);
+}
+
+/*
+ * delete_self_later - remove this temporary copy once it has ended (a
+ * hidden cmd waits a moment, then deletes it).
+ */
+static void delete_self_later(void)
+{
+    char self[MAX_PATH], command[MAX_PATH * 2 + 128], comspec[MAX_PATH];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    own_path(self);
+    if (!GetEnvironmentVariableA("ComSpec", comspec, sizeof comspec)) strcpy(comspec, "cmd.exe");
+    sprintf(command, "\"%s\" /c ping -n 3 127.0.0.1 >nul & del /f /q \"%s\"", comspec, self);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
+/*
+ * uninstall_start - --uninstall: confirm, then hand over to a temporary
+ * copy (this file cannot delete itself while it runs).
+ * Returns the process exit code.
+ */
+static int uninstall_start(void)
+{
+    char self[MAX_PATH], folder[MAX_PATH], temp_folder[MAX_PATH], temp_copy[MAX_PATH];
+    char command[MAX_PATH * 3], *slash;
+    static Manifest m;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+
+    own_path(self);
+    strcpy(folder, self);
+    slash = strrchr(folder, '\\');
+    if (slash) *slash = 0;
+    if (!read_manifest(folder, &m)) {
+        message(MB_ICONERROR, "Nothing to uninstall: %s\\%s is missing.", folder, MANIFEST_NAME);
+        return 1;
+    }
+    if (message(MB_ICONQUESTION | MB_OKCANCEL,
+                "Remove %s (USB2LT48) from this computer?\n\n"
+                "Files you saved yourself in\n%s\nare kept.", m.name, folder) != IDOK)
+        return 1;
+    GetTempPathA(sizeof temp_folder, temp_folder);
+    sprintf(command, "usb2lt48_uninstall_%lu.exe", GetCurrentProcessId());
+    if (!join_path(temp_copy, temp_folder, command) || !CopyFileA(self, temp_copy, FALSE)) {
+        message(MB_ICONERROR, "Could not copy the uninstaller to %s", temp_folder);
+        return 1;
+    }
+    sprintf(command, "\"%s\" --uninstall-from \"%s\" %lu%s", temp_copy, folder,
+            GetCurrentProcessId(), quiet ? " --quiet" : "");
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, 0, NULL, temp_folder, &si, &pi)) {
+        message(MB_ICONERROR, "Could not start the uninstaller.");
+        DeleteFileA(temp_copy);
+        return 1;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 0;
+}
+
+/*
+ * uninstall_finish - --uninstall-from: remove what the manifest lists,
+ * the shortcuts and the entry. Keeps the manifest and the entry if a
+ * file could not be removed, so it can be tried again.
+ * Returns the process exit code.
+ */
+static int uninstall_finish(const char *folder, DWORD parent_pid)
+{
+    static Manifest m;
+    char path[MAX_PATH], menu_folder[MAX_PATH], menu_link[MAX_PATH], desktop_link[MAX_PATH];
+    char key_name[MAX_PATH], vendor[MAX_PATH], *slash;
+    HANDLE parent;
+    int i, failed = 0;
+
+    parent = OpenProcess(SYNCHRONIZE, FALSE, parent_pid);
+    if (parent) {
+        WaitForSingleObject(parent, PARENT_WAIT_MS);
+        CloseHandle(parent);
+    }
+    if (!read_manifest(folder, &m)) {
+        message(MB_ICONERROR, "Nothing to uninstall: %s\\%s is missing.", folder, MANIFEST_NAME);
+        delete_self_later();
+        return 1;
+    }
+    for (i = 0; i < m.count; i++) {
+        if (!join_path(path, folder, m.files[i])) continue;
+        if (!DeleteFileA(path) && GetLastError() != ERROR_FILE_NOT_FOUND
+            && GetLastError() != ERROR_PATH_NOT_FOUND)
+            failed++;
+    }
+    if (failed) {
+        message(MB_ICONERROR, "%d file(s) in\n%s\ncould not be removed. If %s is running, "
+                "close it and uninstall again.", failed, folder, m.name);
+        delete_self_later();
+        return 1;
+    }
+    if (shortcut_paths(m.name, menu_folder, menu_link, desktop_link)) {
+        DeleteFileA(menu_link);
+        RemoveDirectoryA(menu_folder);          /* only if empty */
+        if (m.desktop) DeleteFileA(desktop_link);
+    }
+    sprintf(key_name, "%s%s", UNINSTALL_KEY, m.name);
+    RegDeleteKeyA(HKEY_CURRENT_USER, key_name);
+    join_path(path, folder, MANIFEST_NAME);
+    DeleteFileA(path);
+    if (RemoveDirectoryA(folder)) {
+        strcpy(vendor, folder);                 /* ...\Programs\USB2LT48, if empty */
+        slash = strrchr(vendor, '\\');
+        if (slash) {
+            *slash = 0;
+            RemoveDirectoryA(vendor);
+        }
+        message(MB_ICONINFORMATION, "%s (USB2LT48) has been removed.", m.name);
+    } else {
+        message(MB_ICONINFORMATION, "%s (USB2LT48) has been removed. Files you saved "
+                "yourself are still in\n%s", m.name, folder);
+    }
+    delete_self_later();
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[argc - 1], "--quiet") == 0) {
+        quiet = 1;
+        argc--;
+    }
+    if (argc == 2 && strcmp(argv[1], "--uninstall") == 0) return uninstall_start();
+    if (argc == 4 && strcmp(argv[1], "--uninstall-from") == 0)
+        return uninstall_finish(argv[2], (DWORD)strtoul(argv[3], NULL, 10));
+    if (argc == 3 && strcmp(argv[1], "--installer") == 0) return install(argv[2]);
+    if (argc == 1) return install(NULL);
+    message(MB_ICONERROR, "usage: usb2lt48_setup [--installer FILE] [--quiet]\n"
+            "       usb2lt48_setup --uninstall [--quiet]");
+    return 2;
+}

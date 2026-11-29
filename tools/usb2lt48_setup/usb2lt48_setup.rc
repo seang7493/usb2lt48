@@ -1,0 +1,35 @@
+/* Resources of usb2lt48_setup.exe; tools\build_setup.cmd compiles this with
+   /I build /I build\setup so the embedded files are found. */
+#include <winresrc.h>
+#include "setup_resources.h"
+
+IDR_SHIM_DLL    RCDATA  "usb2lt48.dll"
+IDR_LAUNCHER    RCDATA  "usb2lt48_launch.exe"
+
+/* asInvoker: without it Windows would treat a program named "setup" as an
+   installer and ask for administrator rights (then installing for the
+   wrong user). */
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "usb2lt48_setup.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "USB2LT48 Setup: installs the LT48 software with USB2LT48"
+      VALUE "ProductName", "USB2LT48"
+      VALUE "FileVersion", "0.1"
+      VALUE "ProductVersion", "0.1"
+      VALUE "OriginalFilename", "usb2lt48_setup.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

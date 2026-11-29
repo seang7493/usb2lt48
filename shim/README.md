@@ -27,7 +27,9 @@ tools\build_shim.cmd                 build\usb2lt48.dll, usb2lt48_run.exe, test_
 build\test_shim.exe [N] [SEED]       N random sequences of transfers, compared with the reference model
 build\test_shim_hw.exe               against the real LT48 (extension loaded, ZIF socket empty)
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF socket empty)
-build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim
+build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim (no argument: LT48WDR.exe
+                                     or DatamanWDR.exe beside the launcher, else LT48WDR.exe here)
+tools\build_setup.cmd                 also a windowed launcher, embedded in usb2lt48_setup.exe
 ```
 
 Set `USB2LT48_LOG` to a file name to log every IOCTL and transfer type

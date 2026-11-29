@@ -10,7 +10,16 @@
  *     --force-firmware  load the extension even if the adapter's stock
  *              firmware is not the one USB2LT48 is built for, at your own
  *              risk (sets USB2LT48_FORCE_FIRMWARE=1 for the program)
- *     PROGRAM  default: LT48WDR.exe in the current directory
+ *     PROGRAM  default: the first of LT48WDR.exe and DatamanWDR.exe found
+ *              in this launcher's own folder (then started with that
+ *              folder as its working directory), else LT48WDR.exe in the
+ *              current directory
+ *
+ * Built twice: as a console program (usb2lt48_run.exe, for development)
+ * and as a windowed one without a console (/SUBSYSTEM:WINDOWS
+ * /ENTRY:mainCRTStartup; tools\build_setup.cmd), which usb2lt48_setup
+ * installs beside the application under the application's name. Errors
+ * are shown in a message box in both.
  *
  * Steps: start the program suspended; load usb2lt48.dll (from this
  * launcher's own directory) into it with a remote LoadLibraryA; call the
@@ -47,7 +56,8 @@ static DWORD remote_call(HANDLE process, LPTHREAD_START_ROUTINE fn, LPVOID arg)
 int main(int argc, char **argv)
 {
     char dll_path[MAX_PATH], command[4096], *slash;
-    const char *program;
+    char own_program[MAX_PATH], own_folder[MAX_PATH];
+    const char *program, *work_folder = NULL;
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
     HMODULE local_dll;
@@ -74,12 +84,28 @@ int main(int argc, char **argv)
         } else
             break;
     }
-    program = argc > first ? argv[first] : "LT48WDR.exe";
-
     /* usb2lt48.dll next to this launcher */
     GetModuleFileNameA(NULL, dll_path, sizeof dll_path);
     slash = strrchr(dll_path, '\\');
-    strcpy(slash ? slash + 1 : dll_path, "usb2lt48.dll");
+    slash = slash ? slash + 1 : dll_path;
+
+    program = argc > first ? argv[first] : NULL;
+    if (!program) {
+        /* the application beside the launcher, as installed by usb2lt48_setup */
+        static const char *const known[] = { "LT48WDR.exe", "DatamanWDR.exe" };
+        for (i = 0; i < (int)(sizeof known / sizeof known[0]) && !program; i++) {
+            strcpy(slash, known[i]);
+            if (GetFileAttributesA(dll_path) != INVALID_FILE_ATTRIBUTES) {
+                strcpy(own_program, dll_path);
+                program = own_program;
+                *slash = 0;
+                strcpy(own_folder, dll_path);
+                work_folder = own_folder;
+            }
+        }
+        if (!program) program = "LT48WDR.exe";
+    }
+    strcpy(slash, "usb2lt48.dll");
     local_dll = LoadLibraryExA(dll_path, NULL, DONT_RESOLVE_DLL_REFERENCES);
     local_install = local_dll ? GetProcAddress(local_dll, "U48_InstallHooks") : NULL;
     if (!local_install) { fail("usb2lt48.dll (next to usb2lt48_run.exe) could not be loaded"); return 1; }
@@ -92,7 +118,7 @@ int main(int argc, char **argv)
     }
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
-    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, work_folder, &si, &pi)) {
         fail("The program could not be started");
         return 1;
     }

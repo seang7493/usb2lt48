@@ -1,0 +1,92 @@
+# usb2lt48_setup - install the LT48 software with USB2LT48
+
+One program for the end user: it asks for the **original** LabTool-48 or
+DataMan-48 installer (an InstallShield 3 self-extractor that no longer runs
+on current Windows), takes the application's files out of it without running
+it, and installs them together with the USB2LT48 shim. Afterwards the
+application starts from the Start menu like any other program, through a
+USB2LPT adapter.
+
+The user supplies the installer; nothing of the LT48 software is part of this
+project or of `usb2lt48_setup.exe`.
+
+## Build
+
+From the repository root:
+
+```
+tools\build_setup.cmd              builds the shim first (tools\build_shim.cmd)
+tools\build_setup.cmd --no-shim    reuses build\usb2lt48.dll
+```
+
+Output: `build\usb2lt48_setup.exe` (32-bit, Windows XP and later), with
+`usb2lt48.dll` and the windowed launcher embedded (`setup_resources.h`,
+`usb2lt48_setup.rc`). The embedded manifest asks for no administrator rights
+(`asInvoker`): without it, Windows would treat a program called "setup" as an
+installer, ask for elevation and install for the wrong user.
+
+## What it does
+
+1. A file-open dialog for the original installer (`--installer FILE` skips it).
+2. Finds the InstallShield 3 archives (`tools/common/is3_archive.c`, the same
+   code as `lt48_extract`) and in directory `Group1` the application:
+   `LT48WDR.exe` (named LabTool-48) or `DatamanWDR.exe` (DataMan-48).
+   Anything else stops with a message saying what was found; then run
+   `lt48_extract --probe` / `--list` on the file.
+3. Unpacks all of Group1 in memory and checks each file's size before
+   writing anything. The old drivers (Groups 3 and 4), the uninstaller
+   stubs and the runtime DLLs are not installed (`tools/lt48_extract/README.md`).
+4. Installs for the current user, no administrator rights needed:
+
+   | Where | What |
+   |---|---|
+   | `%LOCALAPPDATA%\Programs\USB2LT48\<Name>\` (XP: `Local Settings\Application Data\Programs\...`) | the Group1 files; `usb2lt48.dll`; `<Name>.exe`, the windowed launcher; `usb2lt48_setup.exe` (the uninstaller); `usb2lt48_installed.txt` (what was installed) |
+   | Start menu, `USB2LT48\<Name>` | shortcut to the launcher, with the application's icon |
+   | Desktop (if the user says yes) | the same shortcut |
+   | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\USB2LT48 <Name>` | the Add/Remove Programs entry |
+
+   Running setup again over an installation replaces its files.
+5. Offers to start the application.
+
+The launcher is `shim/launcher/usb2lt48_run.c` built without a console.
+Started without arguments it finds `LT48WDR.exe` or `DatamanWDR.exe` in its
+own folder and starts it with the shim, with that folder as working directory.
+Double-clicking `<Name>.exe` in the folder works too; double-clicking the
+original exe starts it without the shim (it then reports that it cannot
+open its driver).
+
+## Uninstall
+
+Add/Remove Programs runs `usb2lt48_setup.exe --uninstall` from the install
+folder. It copies itself to `%TEMP%` (a running program cannot delete
+itself), and that copy removes exactly the files listed in
+`usb2lt48_installed.txt`, the shortcuts and the entry, then the folder if it
+is empty. Files the user saved there are kept, and the message says where.
+If a file cannot be removed (the application still running), nothing else is
+removed and the user is asked to close it and try again. The temporary copy
+deletes itself.
+
+## Options
+
+| Option | Use |
+|---|---|
+| `--installer FILE` | no file-open dialog |
+| `--quiet` (last) | no dialogs: install, no desktop shortcut, do not start; messages to stderr. For tests and scripted installs; installing needs `--installer` |
+| `--uninstall` | what Add/Remove Programs runs |
+
+## Tested
+
+- Quiet install and uninstall on Windows 10 with a synthetic installer (same
+  archive layout, made for the test): files, manifest, shortcut target and
+  icon, Add/Remove Programs entry; uninstall left nothing behind, and kept a
+  user file.
+- The owner's DataMan-48 installer through the dialogs on Windows 10
+  (2026-11-29): installed, and the application starts from the Start menu
+  like any other program.
+- Antivirus: on the first start (from setup's "Start it now?") AVG held the
+  launcher back until it had checked it, then let it run. The launcher is a
+  new, unsigned program that writes into another process (that is how it
+  loads the shim), which such scanners look at closely. Code signing would
+  likely shorten this; not done.
+- Not yet: Windows XP (Add/Remove Programs entries under HKCU there are
+  T.B.C.).

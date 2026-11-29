@@ -111,10 +111,13 @@ build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with th
                                               (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX;
                                               --force-firmware / USB2LT48_FORCE_FIRMWARE=1:
                                               load even on an unrecognised stock firmware)
-tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\lt48_extract.exe tools\lt48_extract\lt48_extract.c version.lib
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\lt48_extract.exe tools\lt48_extract\lt48_extract.c tools\common\is3_archive.c version.lib
 build\lt48_extract.exe --extract SETUP.EXE DIR   the application's files out of its InstallShield 3
                                               installer, not run (--probe, --list, --all, --group;
                                               output stays out of the repo, e.g. third_party\)
+tools\build_setup.cmd [--no-shim]              build\usb2lt48_setup.exe: installs the application from
+                                              its original installer with the shim, per user
+                                              (Start menu, Add/Remove Programs; --quiet for tests)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
@@ -351,6 +354,15 @@ can hang until the adapter is unplugged.
   application's files out of its InstallShield 3 installer without running
   it (DCL explode written from the public format). The DataMan-48
   installer's Group1 extracted; DatamanWDR.exe starts from it (owner).
+  **usb2lt48_setup** (owner's design, 2026-11-29): file-open dialog for
+  the original installer, per-user install into %LOCALAPPDATA%\Programs\
+  USB2LT48\<Name> with usb2lt48.dll and the windowed launcher named
+  after the application (which, without arguments, starts the known exe
+  beside it), Start menu shortcut, Add/Remove Programs entry, uninstall
+  from a manifest. Quiet install/uninstall tried with a synthetic
+  installer; the owner installed DataMan-48 with it and starts it from the
+  Start menu (AVG held the launcher's first start while it checked it).
+  Not tried on XP.
 
 ## Next steps
 

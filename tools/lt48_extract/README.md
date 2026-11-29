@@ -14,7 +14,7 @@ outside the working tree.
 From the repository root (32-bit; Windows XP and later):
 
 ```
-tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\lt48_extract.exe tools\lt48_extract\lt48_extract.c version.lib
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\lt48_extract.exe tools\lt48_extract\lt48_extract.c tools\common\is3_archive.c version.lib
 ```
 
 ## Use
