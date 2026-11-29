@@ -474,19 +474,21 @@ static void card_lock(void *in, DWORD in_size)
 }
 
 /* The application writes the printer port's control register. nReset
-   released (bit 1 from 1 to 0) after being asserted: reset the LT48. Its
-   own pulse timing (IOCTL_26_SLEEP) does not matter; the FX2 makes the
-   pulses and confirms the restart. */
+   asserted (bit 1 from 0 to 1, the pin's falling edge): reset the LT48,
+   as the LT48 itself does on that edge (parallel spec, section 5.3).
+   Holding it low and releasing it do nothing, so the application's own
+   pulse timing (IOCTL_26_SLEEP) does not matter; the FX2 makes the pulse
+   and confirms the restart. */
 static void control_write(DWORD value)
 {
     int was_asserted = (control_written & CONTROL_NRESET) != 0;
     control_written = value;
-    if (!was_asserted || (value & CONTROL_NRESET)) return;
+    if (was_asserted || !(value & CONTROL_NRESET)) return;
     if (!usb || in_transfer || !u48_usb_ready(usb)) {
-        log_printf("nReset released: LT48 reset not done (no session)\n");
+        log_printf("nReset asserted: LT48 reset not done (no session)\n");
         return;
     }
-    log_printf("nReset released: resetting the LT48\n");
+    log_printf("nReset asserted: resetting the LT48\n");
     in_transfer = 1;
     if (u48_session_reset(&session) == RC_LT48_RESET_FAILED) show_problem(RESET_FAILED_TEXT);
     in_transfer = 0;

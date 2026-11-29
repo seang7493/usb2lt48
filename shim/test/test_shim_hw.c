@@ -136,19 +136,29 @@ int main(void)
 
     /* The application's own LT48 reset: nReset asserted through the
        control register (base + 2, bit 1), a sleep, then released. The
-       shim resets the LT48 when it is released (about 0.33 s). */
+       shim resets the LT48 when it is asserted (the pin's falling edge,
+       about 0.36 s); asserting it again while asserted, and releasing it,
+       do nothing. */
     {
         WD_TRANSFER io = { WP_BYTE, 0x378 + 2, 1, 0, 0, 0x0C | 0x02 };
         WD_SLEEP sl = { 100000, 0 };
-        u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
-        u48_DeviceIoControl(drv, IOCTL_26_SLEEP, &sl, sizeof sl, NULL, 0, &n, NULL);
-        io.Data = 0x0C;
+        double ms;
         QueryPerformanceCounter(&t0);
         u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
         QueryPerformanceCounter(&t1);
-        sprintf(detail, "%.0f ms", (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart);
-        check((t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart >= 300,
-              "IOCTL_02: nReset asserted, IOCTL_26 sleep, released -> LT48 reset (>= 300 ms)", detail);
+        ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+        sprintf(detail, "%.0f ms", ms);
+        check(ms >= 300, "IOCTL_02: nReset asserted -> LT48 reset (>= 300 ms)", detail);
+        QueryPerformanceCounter(&t0);
+        u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
+        u48_DeviceIoControl(drv, IOCTL_26_SLEEP, &sl, sizeof sl, NULL, 0, &n, NULL);
+        io.Data = 0x0C;
+        u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
+        QueryPerformanceCounter(&t1);
+        ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+        sprintf(detail, "%.0f ms", ms);
+        check(ms < 250, "IOCTL_02: asserted again, IOCTL_26 sleep 100 ms, released -> no reset (< 250 ms)",
+              detail);
         check(fixed(0x1D, 0x00, 0, 0, 0, NULL) == 1, "TT 1D: NOP after the reset", NULL);
     }
 

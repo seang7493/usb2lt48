@@ -157,10 +157,11 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   WD_CARD_REGISTER layout; the application gives up without one
   (`docs/notes/usb2lpt-findings.md`). Nothing is locked.
 - IOCTL_02/03 (port I/O for the port mode and PC speaker beeps) are
-  accepted and do nothing; reads return 0. Except: releasing nReset
-  (control register bit 1 from 1 to 0) resets the LT48 (shim spec 5.7).
+  accepted and do nothing; reads return 0. Except: asserting nReset
+  (control register bit 1 from 0 to 1, the pin's falling edge, as on the
+  LT48 itself) resets the LT48 (shim spec 5.7).
 - Opening a session (the first KP_OPEN) also hard-resets the LT48
-  (LT48_RESET, about 0.33 s; shim spec 5.7). If the reset is not
+  (LT48_RESET, about 0.36 s; shim spec 5.7). If the reset is not
   confirmed, a message box says so and the session goes on.
 
 ## Known difference from the old driver

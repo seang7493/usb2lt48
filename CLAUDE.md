@@ -299,10 +299,18 @@ can hang until the adapter is unplugged.
   (stuck in the bootstrap), most likely the DONE probe (owner): watch for
   it in future runs. The code now has
   a second 2 KB page (3000h, the reset; LCALL/LJMP between the pages).
+- **Reset circuit on the scope** (owner's probes inside the LT48;
+  findings, "The reset circuit on the scope"): the falling edge of nReset
+  starts the reset; the transistor resetting the capacitor turns on after
+  5.4 us and off by itself ~79 us after the edge, even with nReset still
+  low; the capacitor's Schmitt trigger is low for 47 ms. Pulse count and
+  length do not matter. **Extension v0.17** sends one pulse per attempt
+  (30 resets confirmed at the first attempt, Busy ~289 ms).
 - **The shim resets the LT48** (shim spec 5.7): with LT48_RESET at session
-  open (KP_OPEN about 0.6 s now), and when the application releases
+  open (KP_OPEN about 0.6 s now), and when the application asserts
   nReset through the control register (IOCTL_02 WP_BYTE to base + 2, bit
-  1 from 1 to 0; the application is not known to do this).
+  1 from 0 to 1: the pin's falling edge, as on the LT48; the application
+  is not known to do this).
   `test_shim_hw` checks both.
 
 ## Next steps

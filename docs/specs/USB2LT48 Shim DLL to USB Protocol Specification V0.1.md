@@ -347,12 +347,12 @@ Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 
 **Resetting the LT48 (bit 5 = '1').** An nReset pulse may reset the LT48's peripherals without its MCU (LabTool-48 parallel interface specification, section 5.3), so each attempt is confirmed by the MCU's boot time:
 
-1. Pulse nReset low several times (TENTATIVE: 4 pulses, each about 10us low and 10us high; T_rstmin is 5.3us).
+1. Pulse nReset low once (TENTATIVE: about 10us low, then 10us high; T_rstmin is 5.3us). The LT48's reset starts on the falling edge; more pulses, or a longer one, add nothing (LabTool-48 parallel interface specification, section 5.3).
 2. Wait for the LT48's peripherals to come out of reset (TENTATIVE: 66ms). A strobe in this time is lost.
 3. Busy must be low (the peripheral reset clears it); if it is still high 1ms later, the attempt has failed.
 4. Send LABTOOL_OP_00 (NOP, a command byte) and time Busy. A restarted MCU keeps it high while it boots; an MCU that kept running clears it within microseconds. The attempt is confirmed if Busy stays high for 150ms to 450ms (TENTATIVE). Waiting stops at 450ms.
 
-Up to 3 attempts are made. If none is confirmed, the request fails with **LT48_RESET_FAILED**; the Driver Board stays powered and the FX2 stays in USB2LT48_MODE. The monitoring of the Driver Board goes on during the waits (NO_DRIVER_BOARD, LT48_UNPOWERED as in a data transfer). A confirmed reset takes about 0.33s; the request can take up to about 1.6s, so the shim DLL must allow for that when waiting for its reply. After a confirmed reset the LT48's command interpreter has taken the NOP and waits for an opcode.
+Up to 3 attempts are made. If none is confirmed, the request fails with **LT48_RESET_FAILED**; the Driver Board stays powered and the FX2 stays in USB2LT48_MODE. The monitoring of the Driver Board goes on during the waits (NO_DRIVER_BOARD, LT48_UNPOWERED as in a data transfer). A confirmed reset takes about 0.36s; the request can take up to about 1.6s, so the shim DLL must allow for that when waiting for its reply. After a confirmed reset the LT48's command interpreter has taken the NOP and waits for an opcode.
 
 Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and the FX2's protocol handling without the Driver Board or the LT48 (see `docs/notes/test-plan.md`, section 7.1). Data transfer operations are executed as usual, except:
 
@@ -630,7 +630,7 @@ Transfer types 12/2E (receive bytes) do not load the data bus: [1] expects the o
 The shim DLL hard-resets the LT48 with ChangeOperatingMode **LT48_RESET** (section 4.4.1), keeping a powered Driver Board powered:
 
 - **When a session opens** (the first KP_OPEN), with the entry into USB2LT48_MODE, so a session does not depend on the state an earlier program left the LT48 in. Re-entering the mode after a fault (a lost reply, a USB fault, EXTENSION_CORRUPT) does not reset the LT48 again.
-- **When the application resets it.** [1] drives nReset through bit 1 of the printer port's control register (base + 2; bit 1 = '1' drives the pin low), with IOCTL_26_SLEEP to time the pulse. The shim DLL keeps the last byte written to the control register with IOCTL_02/03 (WP_BYTE). When bit 1 goes from '1' to '0' (nReset released), it resets the LT48; the length of the application's pulse does not matter. The base address is taken from TT 0E/2A, or else from KP_OPEN's LTPortSpec_t, or else from the card lock (IOCTL_55). The application is not known to use this; it would appear as these IOCTL calls.
+- **When the application resets it.** [1] drives nReset through bit 1 of the printer port's control register (base + 2; bit 1 = '1' drives the pin low), with IOCTL_26_SLEEP to time the pulse. The shim DLL keeps the last byte written to the control register with IOCTL_02/03 (WP_BYTE). When bit 1 goes from '0' to '1' (nReset asserted: the pin's falling edge, on which the LT48 starts its own reset, LabTool-48 parallel interface specification, section 5.3), it resets the LT48 before the IOCTL returns. Holding nReset and releasing it do nothing, so the length of the application's pulse does not matter. The base address is taken from TT 0E/2A, or else from KP_OPEN's LTPortSpec_t, or else from the card lock (IOCTL_55). The application is not known to use this; it would appear as these IOCTL calls.
 
 If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in a message box that the LT48 did not restart and may need to be switched off and on, and carries on in USB2LT48_MODE.
 

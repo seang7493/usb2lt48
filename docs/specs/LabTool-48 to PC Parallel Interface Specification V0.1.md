@@ -179,6 +179,8 @@ Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2l
 - A **LABTOOL_OP_00** sent later keeps **Busy** high until about 326 ms after the pulses. **Busy** then returns low and the command interpreter runs.
 - Every reset with 4 pulses (about 10 us low, 10 us high) and **LABTOOL_OP_00** sent 66 ms after them kept **Busy** high for 260..268 ms (330 resets, in two runs). The bootstrap ran each time it was watched: the FPGA's DONE line, low from about 87 to 117 ms.
 - More nReset pulses while the LT48 is still in reset, or while it boots (at 75..317 ms), did not stop it from coming up.
+- The reset is started by the falling edge of **nReset**; holding it low longer does nothing more. On the scope inside the LT48: about 5.4 us after the edge the transistor that resets the capacitor turns on, the Schmitt trigger watching the capacitor switches at about 73 us, and the transistor turns off again about 79 us after the edge, whether **nReset** is still low or not (pulses of 10 us and 100 us). The Schmitt trigger switches back about 47 ms after the edge.
+- A single pulse of 10 us or 100 us reset it as four pulses did (confirmed at the first attempt; one reset of each, then 30 in a row with one 10 us pulse).
 
 It is noteworthy that the vendor-supplied application did not seem to use this function.
 

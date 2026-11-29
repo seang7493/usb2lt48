@@ -62,6 +62,8 @@
 ;             block, the hooks and the opcode hook's LJMP (version 0.15).
 ;             LT48_RESET (mode bit 5): nReset pulsed, the restart of the
 ;             LT48's MCU confirmed by Busy after a NOP (version 0.16).
+;             One nReset pulse per attempt: the reset starts on the
+;             falling edge, more pulses add nothing (version 0.17).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -91,7 +93,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0010h   ; version 0.16 (high byte major, low byte minor)
+EXT_VERSION     EQU     0011h   ; version 0.17 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -356,7 +358,11 @@ RESET_ATTEMPTS      EQU 3
         IFDEF SET_RESET_PULSES          ; for experiments: /DEFINE:SET_RESET_PULSES:n
 RESET_PULSES        EQU SET_RESET_PULSES
         ELSE
-RESET_PULSES        EQU 4       ; nReset low/high pairs per attempt (1..65535)
+RESET_PULSES        EQU 1       ; nReset low/high pairs per attempt (1..65535):
+                                ; the falling edge starts the LT48's reset
+                                ; cycle, which ends by itself ~79 us later
+                                ; (scope, findings "The reset circuit on
+                                ; the scope"); more pulses add nothing
         ENDIF
         IFDEF SET_RESET_PULSE_LOOPS
 RESET_PULSE_LOOPS   EQU SET_RESET_PULSE_LOOPS
@@ -2266,7 +2272,7 @@ second_page:
 ; lt48_reset - hard-reset the LT48 and confirm that its MCU restarted
 ; (protocol spec, section 4.4.1, "Resetting the LT48"; parallel interface
 ; spec, section 5.3). An nReset pulse may reset the LT48's peripherals but
-; not its MCU, so each attempt pulses nReset RESET_PULSES times, sends a NOP
+; not its MCU, so each attempt pulses nReset (RESET_PULSES times), sends a NOP
 ; and times Busy: a restarted MCU leaves Busy high while it boots, one that
 ; kept running clears it within microseconds. Up to RESET_ATTEMPTS
 ; attempts; each attempt's Busy time goes to RESET_DIAG in XRAM.

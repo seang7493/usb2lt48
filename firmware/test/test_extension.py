@@ -858,7 +858,7 @@ timed("enter, power up, reset", config(CHANGE_MODE, 1, ENTER | POWER | RESET), [
 attempts, rc, steps = reset_diag()
 check("diagnostics: 1 attempt, SUCCESS", (attempts, rc), (1, SUCCESS))
 report(busy_after(SETTLE_US, steps[0]), "Busy until the boot is done", "%d steps" % steps[0])
-check("one effective pulse (the others fall in the reset), MCU reset", (hw.reset_pulses, hw.mcu_resets), (1, 1))
+check("one pulse, MCU reset", (hw.reset_pulses, hw.mcu_resets), (1, 1))
 check("the NOP reached the LT48: 00h as a command byte", (hw.lost_strobes, hw.received[-1]), (0, (0x00, 0)))
 check("powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
 check_idle_signals("after the reset")

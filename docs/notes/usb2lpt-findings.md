@@ -1115,7 +1115,8 @@ ZIF socket empty.
   rises), and Busy clears about 326 ms after the pulses whatever the wait.
   Pulses sent while the LT48 is still in reset do not restart it (with
   short waits, the later attempts still ended at 326..327 ms after the
-  first pulses). Shipped: 4 pulses, 66 ms wait, window 150..450 ms.
+  first pulses). Shipped in v0.16: 4 pulses, 66 ms wait, window 150..450
+  ms; v0.17 sends one pulse ("The reset circuit on the scope", below).
 - **Scope** (CH1 the CPLD's DONE input inside the LT48, which the MCU's
   bootstrap pulses while it loads the FPGA; CH2 Busy at the LT48
   connector; times from the pulses): NOP and Busy rising at 66 ms, DONE low
@@ -1136,6 +1137,47 @@ ZIF socket empty.
   loading with the self-test, resets) did not reproduce it. Owner: most
   likely the DONE probe inside the LT48 touched something it should not
   have; not an LT48 or reset behaviour. Watch for it in future runs.
+
+### The reset circuit on the scope (2026-11-29)
+
+Four channels inside the LT48 (owner's probes): CH1 the output of the
+discrete Schmitt trigger on the reset capacitor, CH2 the base of the
+transistor that resets the capacitor, CH3 the nReset pin, CH4 DONE. The
+LT48_RESET of v0.16 (4 pulses), then experiment builds with one pulse of
+10 us (`/DEFINE:SET_RESET_PULSES:1`) and one of 100 us (the low phase
+looped 10 times). Every reset was confirmed at the first attempt, Busy
+287..289 ms after the NOP. Times from the first falling edge of nReset:
+
+| | 4 pulses (10.7 us low, 20.9 us apart) | 1 pulse of 10.7 us | 1 pulse of 105.8 us |
+|---|---|---|---|
+| Base goes low (CH2) | +5.4 us | +5.4 us | +5.4 us |
+| Schmitt output falls (CH1) | +73.3 us | +73.4 us | +73.4 us |
+| Base back high (CH2) | +78.8 us | +78.8 us | +78.7 us (nReset still low) |
+| Schmitt output back high (CH1) | - | +47.3 ms | +47.4 ms |
+| DONE seen low (CH4) | - | +117 ms | - (shorter than a sample) |
+
+(The 4-pulse slow capture, triggered on CH1, gave the Schmitt output low
+for 47.0 ms and DONE at +115 ms from its fall.)
+
+- **A falling edge starts the reset; its length does not matter.** About
+  5.4 us after the edge (the debounce, T_rstmin) the transistor turns on;
+  it turns off by itself about 5 us after the Schmitt output falls, 79 us
+  after the edge, even while nReset is still low. Holding nReset low does
+  nothing more (owner: the input is edge-sensitive).
+- With 4 pulses, the 2nd..4th falling edges (21, 42, 63 us) come while the
+  first one's cycle is running and change nothing: the train (73.5 us)
+  only happens to be about as long as the discharge. One pulse is enough.
+- The capacitor takes 47 ms to come back over the Schmitt trigger's upper
+  threshold, matching the 33..41 ms in which a strobe is lost.
+- Scope (OWON VDS6104A, 10K points): the 10,000 samples span 20 divisions,
+  i.e. 40 ns per sample at 20 us/div and 40 us at 20 ms/div; checked with
+  the 10 us pulses and with DONE against the FX2's timer. This is the "2x
+  short" time axis above.
+- **v0.17 ships one pulse** (10 us low, 10 us high): 30 resets in a row,
+  all confirmed at the first attempt, Busy 289.0..289.5 ms; loader
+  self-test and `test_shim_hw` passed. Busy was 287..289 ms on this day
+  with 4 pulses too, against 260..268 ms in the earlier soaks; why is not
+  known (the LT48 had been switched off and on in between).
 
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
