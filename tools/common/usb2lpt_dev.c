@@ -283,9 +283,25 @@ BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len)
 /* ===========================================================================
  * Firmware fingerprint (protocol spec, section 2, discovery step 5)
  * ======================================================================== */
+static int force_firmware;
+
+void usb2lpt_force_firmware(void)
+{
+    force_firmware = 1;
+}
+
+/* USB2LT48_FORCE_FIRMWARE set to anything but empty or "0" */
+static int force_firmware_from_environment(void)
+{
+    char v[8];
+    DWORD n = GetEnvironmentVariableA("USB2LT48_FORCE_FIRMWARE", v, sizeof v);
+    return n > 0 && n < sizeof v && strcmp(v, "0") != 0;
+}
+
 int usb2lpt_check_firmware(HANDLE h)
 {
     BYTE m[0x40];
+    unsigned date;
 
     if (!usb2lpt_xram_read(h, 0x0000, m, sizeof m)) {
         usb2lpt_report_error(h, "Reading the adapter's RAM (IOCTL_VLPT_XramRead)");
@@ -296,10 +312,24 @@ int usb2lpt_check_firmware(HANDLE h)
         && m[0x33] == 0xC2 && m[0x34] == 0xDC && m[0x35] == 0x32) /* RESUME interrupt routine */
         return 1;
 
+    date = m[0x06] | (m[0x07] << 8);                            /* FAT date, if it is one */
     fprintf(stderr,
         "This adapter does not run the USB2LPT2 FX2 firmware of 2011-09-22 that USB2LT48\n"
         "is built for (an older EZ-USB version, a clone with different firmware, or a\n"
-        "newer release). The USB2LT48 firmware extension cannot be used with it.\n");
+        "newer release). Found: %02X at 0000h, %02X %02X at 0006h (as a date %04u-%02u-%02u),\n"
+        "%02X %02X %02X at 0033h.\n",
+        m[0x00], m[0x06], m[0x07], 1980 + (date >> 9), (date >> 5) & 15, date & 31,
+        m[0x33], m[0x34], m[0x35]);
+    if (force_firmware || force_firmware_from_environment()) {
+        fprintf(stderr,
+            "Forced (--force-firmware or USB2LT48_FORCE_FIRMWARE): using it anyway. The\n"
+            "extension assumes the 2011-09-22 firmware's hooks (002Fh, 0036h), variables and\n"
+            "calling convention, and that 0008h-000Ah, 0026h-0028h and 2800h-3FFFh are free.\n");
+        return 2;
+    }
+    fprintf(stderr,
+        "The USB2LT48 firmware extension is not loaded into it. To try anyway, at your own\n"
+        "risk: --force-firmware, or set USB2LT48_FORCE_FIRMWARE=1.\n");
     return 0;
 }
 

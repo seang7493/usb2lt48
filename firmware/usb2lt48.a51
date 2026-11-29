@@ -57,7 +57,9 @@
 ;             strobe, out of the strobe-low path (version 0.12).
 ;             Strobe low trimmed to 8 cycles (version 0.13). The
 ;             loops' error exits are ajmp, so the timing sweep's long
-;             delays assemble (version 0.14).
+;             delays assemble (version 0.14). The code moved above the
+;             stock firmware (2800h); in the vector area only the version
+;             block, the hooks and the opcode hook's LJMP (version 0.15).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -87,7 +89,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Eh   ; version 0.14 (high byte major, low byte minor)
+EXT_VERSION     EQU     000Fh   ; version 0.15 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -423,11 +425,15 @@ more_variables_end:             ; must stay at or below 80h
 ; =============================================================================
 
         CSEG AT HOOK_OPCODE
-        AJMP    on_opcode
+        AJMP    HOOK_OPCODE_LJMP        ; only 2 bytes here: on to the LJMP
+
+; The opcode hook's way up to the code. Written before the hook itself.
+        CSEG AT HOOK_OPCODE_LJMP
+        LJMP    on_opcode
 
 ; The main-loop hook. The loader writes it just before the opcode hook.
         CSEG AT HOOK_MAIN_LOOP
-        AJMP    on_main_loop
+        LJMP    on_main_loop
 
 ; =============================================================================
 ; Code
@@ -639,7 +645,7 @@ corrupt_reply:
 
 ; -----------------------------------------------------------------------------
 ; check_extension - CRC-16 over the extension's fixed bytes: the version
-; block, the opcode hook and main-loop hook jumps, and the code from
+; block, the opcode hook's AJMP and LJMP, the main-loop hook's LJMP, and the code from
 ; EXT_CODE_START up to and including the stored CRC (see CRC_POLYNOMIAL).
 ; Out: C = 0 if the CRC matches (the result is 0000h), C = 1 if not
 ; Uses: A, DPTR, R0, R1, R3, R4, R5
@@ -653,11 +659,15 @@ check_extension:
         mov     R3, #1
         acall   crc_bytes
         mov     DPTR, #HOOK_OPCODE
-        mov     R0, #2                  ; AJMP on_opcode
+        mov     R0, #2                  ; AJMP HOOK_OPCODE_LJMP
+        mov     R3, #1
+        acall   crc_bytes
+        mov     DPTR, #HOOK_OPCODE_LJMP
+        mov     R0, #3                  ; LJMP on_opcode
         mov     R3, #1
         acall   crc_bytes
         mov     DPTR, #HOOK_MAIN_LOOP
-        mov     R0, #2                  ; AJMP on_main_loop
+        mov     R0, #3                  ; LJMP on_main_loop
         mov     R3, #1
         acall   crc_bytes
         mov     DPTR, #EXT_CODE_START
@@ -2176,6 +2186,9 @@ extension_crc:
 CHECKED_CODE_BYTES  EQU extension_crc + 2 - EXT_CODE_START
         IF extension_crc + 2 > EXT_CODE_END + 1
         $ERROR (the extension does not fit in the free code area)
+        ENDIF
+        IF extension_crc + 1 > (EXT_CODE_START OR 07FFh)
+        $ERROR (the code runs past its 2 KB page: ACALL/AJMP would not reach)
         ENDIF
 
         END

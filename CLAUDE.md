@@ -16,8 +16,10 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
   `USB2LPT.SYS` driver. Also usable as a normal DLL with Windows-identical
   signatures (`U48_CreateFileA` etc.). Architecture: shim spec section 5.
 - **Firmware extension** (`firmware/`): 8051 assembly (ASEM-51), loaded at
-  run time into the FX2's RAM (0039h-0FFFh) of the stock firmware USB2LPT2
-  of 2011-09-22, hooked in at 002Fh. Nothing is ever flashed.
+  run time into the FX2's RAM of the stock firmware USB2LPT2 of
+  2011-09-22: code from 2800h, above the stock firmware; in the vector
+  area only the version block (0008h), the hooks (002Fh, 0036h) and an
+  LJMP at 0026h. Nothing is ever flashed.
 - **Driver board** (`driver_board/`): designed and built by the owner.
 
 ## Ground rules from the owner (always follow)
@@ -86,7 +88,8 @@ tools\build_firmware.cmd                      assemble -> build\usb2lt48.hex/.ls
 python firmware\test\test_extension.py        8051 emulator tests on the PC
 python firmware\test\measure_turnaround.py [HEX] [BUSY_US]   Busy low -> next strobe, per schedule
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_load.exe tools\usb2lt48_load\usb2lt48_load.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c
-build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test);
+build\usb2lt48_load.exe                       load + verify + self-test (--unload, --test-only, --no-test,
+                                              --force-firmware);
                                               the shim loads its own copy, so only for firmware work
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
 build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
@@ -102,7 +105,9 @@ build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
                                               byte checked (ZIF socket empty; Ctrl+C stops)
 build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with the shim
-                                              (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX)
+                                              (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX;
+                                              --force-firmware / USB2LT48_FORCE_FIRMWARE=1:
+                                              load even on an unrecognised stock firmware)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
@@ -266,6 +271,15 @@ can hang until the adapter is unplugged.
 - **12-hour stress run on v0.14** over 1.8 m (2026-11-28/29): 3.45
   billion strobes through the DLL, every byte checked, no failures; all
   3.1 million planted failing vectors reported exactly.
+- **Extension v0.15: the vector area kept free** (owner, 2026-11-29).
+  Code from 2800h (stock ends 1DE4h; must stay below 3000h for
+  ACALL/AJMP, the assembler checks); opcode hook 002Fh = AJMP to an LJMP
+  at 0026h, main-loop hook 0036h = LJMP; CRC covers all of them. Any
+  unknown stock firmware can be forced: `--force-firmware` (loader,
+  usb2lt48_run) or USB2LT48_FORCE_FIRMWARE=1 (shim spec section 2).
+  Emulator tests, self-test, test_shim_hw, timing check and a 120 s
+  stress run pass on the adapter; the force path is not tried on a
+  foreign firmware.
 
 ## Next steps
 

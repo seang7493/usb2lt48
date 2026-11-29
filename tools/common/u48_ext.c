@@ -28,6 +28,7 @@ static int allowed_address(unsigned a)
 {
     return (a >= U48_EXT_VERSION_ADDR && a < U48_EXT_VERSION_ADDR + U48_EXT_VERSION_LEN)
         || (a >= U48_EXT_HOOK_ADDR && a < U48_EXT_HOOK_ADDR + U48_EXT_HOOK_LEN)
+        || (a >= U48_EXT_HOOK_LJMP_ADDR && a < U48_EXT_HOOK_LJMP_ADDR + U48_EXT_HOOK_LJMP_LEN)
         || (a >= U48_EXT_MAIN_HOOK_ADDR && a < U48_EXT_MAIN_HOOK_ADDR + U48_EXT_MAIN_HOOK_LEN)
         || (a >= U48_EXT_CODE_START && a <= U48_EXT_CODE_END);
 }
@@ -89,8 +90,9 @@ int u48_ext_parse(U48Extension *e, const char *text, const char *name, char *why
                 a = addr + i;
                 if (a >= U48_EXT_RAM_SIZE || !allowed_address(a)) {
                     say(why, why_size, "%s line %d: byte at %04Xh is outside the areas the extension may use "
-                        "(%04Xh-%04Xh version, %04Xh-%04Xh and %04Xh-%04Xh hooks, %04Xh-%04Xh code)",
+                        "(%04Xh-%04Xh version, %04Xh-%04Xh, %04Xh-%04Xh and %04Xh-%04Xh hooks, %04Xh-%04Xh code)",
                         name, line_no, a, U48_EXT_VERSION_ADDR, U48_EXT_VERSION_ADDR + U48_EXT_VERSION_LEN - 1,
+                        U48_EXT_HOOK_LJMP_ADDR, U48_EXT_HOOK_LJMP_ADDR + U48_EXT_HOOK_LJMP_LEN - 1,
                         U48_EXT_HOOK_ADDR, U48_EXT_HOOK_ADDR + U48_EXT_HOOK_LEN - 1,
                         U48_EXT_MAIN_HOOK_ADDR, U48_EXT_MAIN_HOOK_ADDR + U48_EXT_MAIN_HOOK_LEN - 1,
                         U48_EXT_CODE_START, U48_EXT_CODE_END);
@@ -111,7 +113,7 @@ int u48_ext_parse(U48Extension *e, const char *text, const char *name, char *why
         }
     }
 
-    /* The version block and the opcode hook must both be there. */
+    /* The version block, the opcode hook and its LJMP must be there. */
     for (a = U48_EXT_VERSION_ADDR; a < U48_EXT_VERSION_ADDR + U48_EXT_VERSION_LEN; a++)
         if (!e->present[a]) {
             say(why, why_size, "%s: the version block (%04Xh-%04Xh) is missing", name,
@@ -122,6 +124,13 @@ int u48_ext_parse(U48Extension *e, const char *text, const char *name, char *why
         if (!e->present[a]) {
             say(why, why_size, "%s: the opcode hook (%04Xh-%04Xh) is missing", name,
                 U48_EXT_HOOK_ADDR, U48_EXT_HOOK_ADDR + U48_EXT_HOOK_LEN - 1);
+            return 0;
+        }
+    for (a = U48_EXT_HOOK_LJMP_ADDR; a < U48_EXT_HOOK_LJMP_ADDR + U48_EXT_HOOK_LJMP_LEN; a++)
+        if (!e->present[a]) {
+            say(why, why_size, "%s: the opcode hook's LJMP (%04Xh-%04Xh) is missing (an extension "
+                "older than 0.15?)", name,
+                U48_EXT_HOOK_LJMP_ADDR, U48_EXT_HOOK_LJMP_ADDR + U48_EXT_HOOK_LJMP_LEN - 1);
             return 0;
         }
     if ((BYTE)(e->image[U48_EXT_VERSION_ADDR] ^ 0xA5) != e->image[U48_EXT_VERSION_ADDR + 2]) {
@@ -228,13 +237,17 @@ static int write_area(HANDLE h, const U48Extension *e, unsigned from, unsigned t
 static int verify(HANDLE h, const U48Extension *e, char *why, int why_size)
 {
     static BYTE readback[U48_EXT_RAM_SIZE];
-    unsigned a, errors = 0, first = 0;
-    for (a = 0; a < U48_EXT_RAM_SIZE; a += XRAM_CHUNK)
+    unsigned a, i, errors = 0, first = 0;
+    for (a = 0; a < U48_EXT_RAM_SIZE; a += XRAM_CHUNK) {
+        for (i = a; i < a + XRAM_CHUNK && !e->present[i]; i++)
+            ;
+        if (i == a + XRAM_CHUNK) continue;              /* nothing of ours in this chunk */
         if (!usb2lpt_xram_read(h, (WORD)a, readback + a, XRAM_CHUNK)) {
             say(why, why_size, "Reading the adapter's RAM back failed (Win32 error %lu)",
                 (unsigned long)GetLastError());
             return 0;
         }
+    }
     for (a = 0; a < U48_EXT_RAM_SIZE; a++)
         if (e->present[a] && readback[a] != e->image[a]) {
             if (!errors) first = a;
@@ -267,6 +280,7 @@ int u48_ext_load(HANDLE h, const U48Extension *e, char *why, int why_size)
     }
     if (!write_area(h, e, U48_EXT_CODE_START, U48_EXT_CODE_END)
         || !write_area(h, e, U48_EXT_VERSION_ADDR, U48_EXT_VERSION_ADDR + U48_EXT_VERSION_LEN - 1)
+        || !write_area(h, e, U48_EXT_HOOK_LJMP_ADDR, U48_EXT_HOOK_LJMP_ADDR + U48_EXT_HOOK_LJMP_LEN - 1)
         || !write_area(h, e, U48_EXT_MAIN_HOOK_ADDR, U48_EXT_MAIN_HOOK_ADDR + U48_EXT_MAIN_HOOK_LEN - 1)
         || !write_area(h, e, U48_EXT_HOOK_ADDR, U48_EXT_HOOK_ADDR + U48_EXT_HOOK_LEN - 1)) {   /* last */
         say(why, why_size, "Writing the adapter's RAM failed (Win32 error %lu)", (unsigned long)GetLastError());

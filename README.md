@@ -26,7 +26,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   with the same call signatures as the Windows functions, so other code
   written for the old driver can use it directly.
 - **Firmware extension** (`firmware/`): an 8051 module (ASEM-51) uploaded at
-  run time into the free area (0039h–0FFFh) of the stock USB2LPT firmware
+  run time into free RAM above the stock USB2LPT firmware (from 2800h)
   with `IOCTL_VLPT_XramWrite`, and hooked into the opcode ≥ 21h entry at
   002Fh. It runs the byte-by-byte handshake with the LT48 on the FX2, so a
   whole block costs one USB round trip instead of one per byte. Nothing is

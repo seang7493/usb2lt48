@@ -12,15 +12,17 @@
 
 #include "usb2lpt_dev.h"
 
-#define U48_EXT_RAM_SIZE    0x1000      /* the extension lives below 1000h */
+#define U48_EXT_RAM_SIZE    0x4000      /* the FX2's 16 KB of program/data RAM */
 #define U48_EXT_VERSION_ADDR 0x0008     /* WORD version (little-endian), check byte */
 #define U48_EXT_VERSION_LEN 3
-#define U48_EXT_HOOK_ADDR   0x002F      /* opcode hook: 2-byte stub */
+#define U48_EXT_HOOK_ADDR   0x002F      /* opcode hook: 2-byte stub, AJMP to the LJMP below */
 #define U48_EXT_HOOK_LEN    2
-#define U48_EXT_MAIN_HOOK_ADDR 0x0036   /* main-loop hook: RET, 0037h unused */
-#define U48_EXT_MAIN_HOOK_LEN 2
-#define U48_EXT_CODE_START  0x0039      /* free code area 0039h..0FFFh */
-#define U48_EXT_CODE_END    0x0FFF
+#define U48_EXT_HOOK_LJMP_ADDR 0x0026   /* LJMP on_opcode (unused tail of a vector slot) */
+#define U48_EXT_HOOK_LJMP_LEN 3
+#define U48_EXT_MAIN_HOOK_ADDR 0x0036   /* main-loop hook: RET, 0037h..0038h unused: LJMP */
+#define U48_EXT_MAIN_HOOK_LEN 3
+#define U48_EXT_CODE_START  0x2800      /* code area above the stock firmware (ends 1DE4h) */
+#define U48_EXT_CODE_END    0x3FFF
 
 typedef struct {
     BYTE image[U48_EXT_RAM_SIZE];
@@ -54,8 +56,9 @@ int u48_ext_leave_mode(HANDLE h, int *thrown);
 int u48_ext_unhook(HANDLE h);
 
 /* Loads e: a loaded extension (0.3 or later) first leaves USB2LT48_MODE and
-   is unhooked; then the code, the version block, the main-loop hook and
-   last the opcode hook are written, and everything is read back. Returns 1,
+   is unhooked; then the code, the version block, the opcode hook's LJMP,
+   the main-loop hook and last the opcode hook are written, and everything
+   is read back. Returns 1,
    or 0 with the reason in why. */
 int u48_ext_load(HANDLE h, const U48Extension *e, char *why, int why_size);
 

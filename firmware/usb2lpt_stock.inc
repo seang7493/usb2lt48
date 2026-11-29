@@ -5,20 +5,39 @@
 ; 2011-09-22. The loader checks that build's fingerprint before loading the
 ; extension, so the addresses below are only ever used with that build.
 
+; ---- Memory used by the stock firmware ---------------------------------------
+; 0000h..0007h  reset LJMP and the firmware date (0006h)
+; 002Fh..0036h  the hook stubs below and the RESUME interrupt routine (0033h)
+; 1000h..1DDCh  code; 1DDDh..1DE4h its EP0 reply buffer (not in the image)
+; Everything else in the 16 KB of program/data RAM (0000h..3FFFh) is unused.
+STOCK_END       EQU     1DE4h   ; last byte the stock firmware uses
+
 ; ---- Hooks the stock firmware provides --------------------------------------
-; Each hook is a 2-byte stub in RAM that can be replaced by an AJMP.
 HOOK_OPCODE     EQU     002Fh   ; called for every microcode opcode >= 21h
                                 ; stock stub: SETB C / RET (discard rest of packet)
+                                ; 2 bytes only (0031h follows): room for an
+                                ; AJMP, which reaches 0000h..07FFh only
 HOOK_EP0        EQU     0031h   ; unknown EP0 requests (not used yet)
 HOOK_MAIN_LOOP  EQU     0036h   ; every main-loop pass
-                                ; stock stub: RET; 0037h is unused
+                                ; stock stub: RET; 0037h..0038h are unused,
+                                ; so an LJMP fits
 
-; ---- Extension version block (see the protocol spec, section 2) ------------
+; ---- Bytes the extension adds in the vector area ------------------------------
+; Only these; all code is above the stock firmware. Both lie in the unused
+; tails of vector slots (between interrupt entry points), in RAM the stock
+; image leaves uninitialized.
 EXT_VERSION_ADDR EQU    0008h   ; WORD version, little-endian, then check byte
+                                ; (tail of the INT0 slot, 0003h..000Ah)
+HOOK_OPCODE_LJMP EQU    0026h   ; LJMP on_opcode: the opcode hook's AJMP lands
+                                ; here (tail of the UART0 slot, 0023h..002Ah)
 
-; ---- Free code area ----------------------------------------------------------
-EXT_CODE_START  EQU     0039h   ; the stock image leaves 0039h..0FFFh unused
-EXT_CODE_END    EQU     0FFFh
+; ---- Code area -------------------------------------------------------------------
+; Above the stock firmware, with a gap of about 2.5 KB, and starting on a
+; 2 KB page boundary: the code uses ACALL/AJMP, which reach only within
+; their own 2 KB page, so it must stay within 2800h..2FFFh (the assembler
+; reports a jump out of range otherwise).
+EXT_CODE_START  EQU     2800h
+EXT_CODE_END    EQU     3FFFh   ; the end of the FX2's program/data RAM
 
 ; ---- Stock firmware variables the opcode hook works with --------------------
 ; Bytes left in the current packet, counted as a 16-bit "double djnz" counter:

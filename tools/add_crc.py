@@ -5,8 +5,9 @@ Usage:  py tools\\add_crc.py build\\usb2lt48.hex [more.hex ...]
 The firmware's check_extension computes a CRC-16 (CCITT polynomial 1021h,
 MSB first, initial value FFFFh, no final XOR) over
   - the version block  0008h..000Ah
-  - the hook jumps     002Fh..0030h and 0036h..0037h
-  - the code           0039h up to and including extension_crc,
+  - the hook jumps     002Fh..0030h (AJMP), 0026h..0028h (LJMP on_opcode)
+                       and 0036h..0038h (LJMP on_main_loop)
+  - the code           2800h up to and including extension_crc,
 and expects 0000h. extension_crc is the last two bytes of the code, so this
 script puts the CRC of everything before it there, high byte first. The
 assembler leaves them 0000h; a file whose last two bytes are not 0000h has
@@ -17,8 +18,8 @@ The hex file is patched in place: only the record holding the CRC changes.
 import sys
 
 VERSION_BLOCK = (0x0008, 3)
-HOOKS = ((0x002F, 2), (0x0036, 2))
-CODE_START = 0x0039
+HOOKS = ((0x002F, 2), (0x0026, 3), (0x0036, 3))   # in check_extension's order
+CODE_START = 0x2800
 POLYNOMIAL = 0x1021
 INITIAL = 0xFFFF
 

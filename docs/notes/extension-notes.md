@@ -7,18 +7,27 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 
 ## Memory layout and loading
 
-- Code goes in XRAM 0039h–0FFFh (free in the stock firmware; main firmware
-  starts at 1000h). Code and XDATA share the FX2's RAM, so vendor request
-  A3h (IOCTL_VLPT_XramWrite) loads code at run time. Nothing is flashed.
-- Version WORD at 0008h, check byte at 000Ah (shim spec §2). Keep the
-  version bytes below 000Bh: from 000Bh upward are the 8051 interrupt
-  vectors (000Bh timer 0, 0013h INT1, 001Bh timer 1, 0023h serial,
-  002Bh timer 2). They stay free in case the extension uses timer
-  interrupts. Check against the stock image before using any of them.
+- Code goes in XRAM from 2800h (v0.15; before, 0039h–0FFFh). The stock
+  firmware uses 0000h–0007h, 002Fh–0036h and 1000h–1DE4h (code, then its
+  8-byte EP0 reply buffer); 2800h leaves a gap of about 2.5 KB above it
+  and is a 2 KB page boundary. ACALL/AJMP reach only within their 2 KB
+  page, so the code must stay below 3000h or use long calls across the
+  page; the assembler checks it. RAM ends at 3FFFh. Code and XDATA share
+  the FX2's RAM, so vendor request A3h (IOCTL_VLPT_XramWrite) loads code
+  at run time. Nothing is flashed.
+- The vector area stays free (owner, 2026-11-29): only the version block,
+  the hooks and the opcode hook's LJMP go there, all in the unused tails
+  of vector slots, never on an interrupt entry point (0003h, 000Bh, ...,
+  0063h on the FX2).
+- Version WORD at 0008h, check byte at 000Ah (shim spec §2).
+- The opcode hook at 002Fh has 2 bytes (0031h is the stock EP0 hook), so
+  it is an AJMP to an LJMP at 0026h–0028h (tail of the UART0 slot). The
+  main-loop hook at 0036h is an LJMP (0037h–0038h are unused). Two jumps
+  on the way in cost 4 cycles more per opcode than the old single AJMP.
 - 0008h–002Dh is not initialised by the stock firmware (random at
   power-up; changes slightly across power cycles), hence the check byte.
-- Load order: code, then version and check byte, then patch 002Fh last
-  (AJMP to the handler). Until 002Fh is patched, the stock stub
+- Load order: code, then version and check byte, the LJMP at 0026h, the
+  main-loop hook, then patch 002Fh last. Until 002Fh is patched, the stock stub
   `D3 22` (SETB C; RET) discards opcodes >= 21h.
 
 ## Hook contract (stock firmware, `usr2f` at 002Fh)
@@ -367,8 +376,8 @@ the request does anything else (shim spec 4.4.1). The CRC is CRC-16 with
 the CCITT polynomial 1021h, MSB first, initial value FFFFh, no final XOR,
 computed bit by bit (`crc_bytes`: about 130 cycles per byte).
 
-- What is covered: the version block (0008h..000Ah), the two hook jumps
-  (002Fh..0030h, 0036h..0037h) and the code from 0039h up to and
+- What is covered: the version block (0008h..000Ah), the hook jumps
+  (002Fh..0030h, 0026h..0028h, 0036h..0038h) and the code from 2800h up to and
   including `extension_crc`, the last two bytes of the code. Variables are
   in internal RAM and not covered.
 - The assembler can't compute a CRC over its own output, so the build runs

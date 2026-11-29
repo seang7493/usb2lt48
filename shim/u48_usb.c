@@ -205,11 +205,16 @@ static int connect(U48Usb *u, char *why, int why_size)
                   (unsigned long)GetLastError());
         return 0;
     }
-    if (!usb2lpt_check_firmware(h)) {
+    switch (usb2lpt_check_firmware(h)) {
+    case 0:
         _snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
-                  "(USB2LPT2 of 2011-09-22).");
+                  "(USB2LPT2 of 2011-09-22). To try anyway, at your own risk, set "
+                  "USB2LT48_FORCE_FIRMWARE=1 (usb2lt48_run --force-firmware).");
         CloseHandle(h);
         return 0;
+    case 2:
+        LOG(("u48: unknown stock firmware, forced by USB2LT48_FORCE_FIRMWARE\n"));
+        break;
     }
     if (u48_ext_matches(h, &extension)) {
         LOG(("u48: the extension is already loaded\n"));

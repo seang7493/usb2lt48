@@ -41,6 +41,11 @@ firmware work. The DLL carries a copy: `build_shim.cmd` turns
 To use another build, set `USB2LT48_EXTENSION` to its HEX file, or start
 the application with `usb2lt48_run --extension FILE`.
 
+If the adapter's stock firmware is not the USB2LPT2 build of 2011-09-22,
+the extension is not loaded. To try anyway, at your own risk, set
+`USB2LT48_FORCE_FIRMWARE=1` or start with `usb2lt48_run --force-firmware`
+(the loader takes `--force-firmware` too).
+
 On opening, the extension is loaded (`tools/common/u48_ext.c`, shared with
 the loader) unless the same one, same version block and stored CRC, is
 already hooked in. Whether it is intact is checked every time the session

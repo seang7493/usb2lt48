@@ -189,7 +189,7 @@ class CPU:
         self.autoptr2 = self.autoptr2 + 1
 
     def movx_read_dptr(self):
-        if self.dptr < 0x1000:                     # the FX2's program RAM
+        if self.dptr < 0x4000:                     # the FX2's program RAM (16 KB)
             return self.code[self.dptr]
         if self.dptr == USBCS:
             return USBCS_HSM if self.high_speed else 0
@@ -225,6 +225,7 @@ class CPU:
     # in bytes (EZ-USB TRM, instruction set table)
     SPECIAL_CYCLES = {
         0x22: 4,                                    # ret
+        0x02: 4,                                    # ljmp (the hooks' way up)
         0xB4: 4, 0xB5: 4,                           # cjne
         0x80: 3, 0x40: 3, 0x50: 3, 0x60: 3, 0x70: 3,    # sjmp jc jnc jz jnz
         0x20: 4, 0x30: 4,                           # jb jnb
@@ -271,6 +272,8 @@ class CPU:
             self.push(ret & 0xFF)
             self.push(ret >> 8)
             return ((pc + 2) & 0xF800) | ((op >> 5) << 8) | b1
+        if op == 0x02:                              # ljmp addr16
+            return (b1 << 8) | b2
         if op == 0x22:                              # ret
             hi = self.pop()
             lo = self.pop()

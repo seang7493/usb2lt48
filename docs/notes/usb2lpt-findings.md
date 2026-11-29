@@ -78,6 +78,7 @@ Built-in commands take **~5.4 µs each** plus ~26 µs per packet on the FX2
 | 0031h `usr31` | `SETB C; RET` | unknown EP0 request |
 | 0036h `usr36` | `RET` | every main-loop pass |
 | 0039h–0FFFh | free | user code (main firmware starts at 1000h) |
+| 1DDDh–3FFFh | free | after the main firmware (code to 1DDCh, its EP0 reply buffer 1DDDh–1DE4h); the extension's code is at 2800h from v0.15 |
 
 Code and XDATA share the FX2's RAM, so A3h writes can load code at runtime.
 

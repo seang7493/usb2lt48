@@ -779,8 +779,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import add_crc                                                   # noqa: E402
 
 crc_end = sym["EXTENSION_CRC"] + 2
-checked = (bytes(code[0x0008:0x000B]) + bytes(code[0x002F:0x0031]) + bytes(code[0x0036:0x0038])
-           + bytes(code[0x0039:crc_end]))
+checked = (bytes(code[0x0008:0x000B]) + bytes(code[0x002F:0x0031]) + bytes(code[0x0026:0x0029])
+           + bytes(code[0x0036:0x0039]) + bytes(code[0x2800:crc_end]))
 
 group("CHECK_EXTENSION outside the mode")
 check("the hex file carries the CRC (CRC over everything = 0)", add_crc.crc16(checked), 0)
@@ -794,7 +794,7 @@ group("CHECK_EXTENSION with a damaged extension", touches_pins=True)
 t("enter with DRIVER_POWER and the check", config(CHANGE_MODE, 1, ENTER | POWER | CHECK), [SUCCESS, 1])
 # Only bytes the ChangeOperatingMode request does not run itself: a damaged
 # opcode hook, or damaged code on the request's own path, cannot be tried.
-places = [("version block", 0x0008), ("main-loop hook", 0x0037),
+places = [("version block", 0x0008), ("main-loop hook", 0x0038),
           ("data transfer code", sym["STROBES_ON_PINS"]), ("monitoring code", sym["MONITOR_CHECK"]),
           ("stored CRC", crc_end - 1)]
 seq = 2

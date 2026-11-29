@@ -11,15 +11,18 @@
  *     --test-only       do not load; only run the self-test
  *     --unload          leave USB2LT48_MODE and put the stock hooks back (the
  *                       extension stays in RAM but is no longer called)
+ *     --force-firmware  load even if the stock firmware is not the one USB2LT48
+ *                       is built for (also: USB2LT48_FORCE_FIRMWARE=1)
  *
  * What it does (protocol spec section 2, "Extension version"):
  *   1. Find the adapter and check the stock firmware's fingerprint.
  *   2. If an extension is already hooked in, make it leave USB2LT48_MODE
  *      (which powers the Driver Board down and hands the pins back), then
  *      unhook it.
- *   3. Write the code, then the version block (0008h..000Ah), then the
- *      main-loop hook at 0036h, and patch the opcode hook at 002Fh last, so
- *      the firmware never jumps into code that is only partly written.
+ *   3. Write the code (2800h..), then the version block (0008h..000Ah), the
+ *      opcode hook's LJMP (0026h..0028h), the main-loop hook at 0036h, and
+ *      patch the opcode hook at 002Fh last, so the firmware never jumps into
+ *      code that is only partly written.
  *   4. Read everything back and compare.
  *   5. Send a few test packets and check the replies. They do not power the
  *      Driver Board, so nothing reaches the LT48.
@@ -255,12 +258,14 @@ int main(int argc, char **argv)
             do_test = 0;
         else if (!strcmp(argv[i], "--test-only"))
             do_load = 0;
+        else if (!strcmp(argv[i], "--force-firmware"))
+            usb2lpt_force_firmware();
         else if (!strcmp(argv[i], "--unload"))
             do_unload = 1, do_load = 0, do_test = 0;
         else if (argv[i][0] != '-')
             hex_path = argv[i];
         else {
-            fprintf(stderr, "usage: %s [--index K] [--accept-hwid ID] [--no-test | --test-only | --unload] [HEXFILE]\n",
+            fprintf(stderr, "usage: %s [--index K] [--accept-hwid ID] [--force-firmware] [--no-test | --test-only | --unload] [HEXFILE]\n",
                     argv[0]);
             return 2;
         }

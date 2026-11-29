@@ -3,10 +3,13 @@
  * shim mode).
  *
  * Usage:
- *   usb2lt48_run [--extension HEXFILE] [PROGRAM [ARGUMENTS...]]
+ *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [PROGRAM [ARGUMENTS...]]
  *     --extension HEXFILE  load this firmware extension into the adapter
  *              instead of the one built into usb2lt48.dll (sets the
  *              environment variable USB2LT48_EXTENSION for the program)
+ *     --force-firmware  load the extension even if the adapter's stock
+ *              firmware is not the one USB2LT48 is built for, at your own
+ *              risk (sets USB2LT48_FORCE_FIRMWARE=1 for the program)
  *     PROGRAM  default: LT48WDR.exe in the current directory
  *
  * Steps: start the program suspended; load usb2lt48.dll (from this
@@ -53,16 +56,23 @@ int main(int argc, char **argv)
     DWORD remote_base, hooks;
     int i, first = 1;
 
-    if (argc > 2 && strcmp(argv[1], "--extension") == 0) {
-        char full[MAX_PATH];
-        if (!GetFullPathNameA(argv[2], sizeof full, full, NULL)
-            || GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES) {
-            fail("The extension file given with --extension was not found");
-            return 1;
-        }
-        SetEnvironmentVariableA("USB2LT48_EXTENSION", full);
-        printf("usb2lt48_run: extension %s\n", full);
-        first = 3;
+    for (;;) {
+        if (argc > first + 1 && strcmp(argv[first], "--extension") == 0) {
+            char full[MAX_PATH];
+            if (!GetFullPathNameA(argv[first + 1], sizeof full, full, NULL)
+                || GetFileAttributesA(full) == INVALID_FILE_ATTRIBUTES) {
+                fail("The extension file given with --extension was not found");
+                return 1;
+            }
+            SetEnvironmentVariableA("USB2LT48_EXTENSION", full);
+            printf("usb2lt48_run: extension %s\n", full);
+            first += 2;
+        } else if (argc > first && strcmp(argv[first], "--force-firmware") == 0) {
+            SetEnvironmentVariableA("USB2LT48_FORCE_FIRMWARE", "1");
+            printf("usb2lt48_run: any stock firmware accepted (--force-firmware)\n");
+            first += 1;
+        } else
+            break;
     }
     program = argc > first ? argv[first] : "LT48WDR.exe";
 

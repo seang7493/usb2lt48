@@ -65,8 +65,14 @@ HANDLE usb2lpt_open(const Usb2lptAdapter *a);
 /* ---- Firmware ------------------------------------------------------------ */
 
 /* Checks the stock USB2LPT2 firmware of 2011-09-22 (FX2) by its fingerprint
-   in XRAM. Returns 1 if it matches; otherwise prints why and returns 0. */
+   in XRAM. Returns 1 if it matches. Otherwise prints what was found and
+   returns 0, or 2 if forced: by usb2lpt_force_firmware() (a tool's
+   --force-firmware) or the environment variable USB2LT48_FORCE_FIRMWARE
+   (anything but empty or "0"). */
 int usb2lpt_check_firmware(HANDLE h);
+
+/* Makes usb2lpt_check_firmware accept any firmware (it then returns 2). */
+void usb2lpt_force_firmware(void);
 
 /* XRAM access over EP0 (vendor request A3h). len up to 4096 bytes per call.
    Return TRUE if all len bytes were transferred. */
