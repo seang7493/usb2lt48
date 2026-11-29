@@ -97,8 +97,8 @@ build\usb2lt48_stress.exe                     loopback stress test (--seconds, -
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_send.exe tools\usb2lt48_send\usb2lt48_send.c tools\common\usb2lpt_dev.c
 build\usb2lt48_send.exe "31 01 0B 00," "..."    send packets by hand, print the replies (quote the
                                               hex in PowerShell: unquoted 00 becomes 0)
-tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c
-build\usb2lpt_probe.exe --list | --no-timing | --overlapped
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lpt_probe.exe tools\usb2lpt_probe\usb2lpt_probe.c tools\common\usb2lpt_dev.c
+build\usb2lpt_probe.exe --list | --no-timing | --overlapped   (also --force-firmware)
 tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
@@ -346,5 +346,6 @@ can hang until the adapter is unplugged.
    shim does not resynchronise the LT48 (soft opcodes make cut commands
    unknowable); the application recovers. Open: an idle
    watcher thread (notice a disconnect before the next transfer).
-3. Move `usb2lpt_probe` onto `tools/common/usb2lpt_dev.c` (it still has its
-   own copy of discovery).
+3. Tools: every one uses `tools/common/usb2lpt_dev.c` for discovery, the
+   hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
+   since 2026-11-29; it keeps its synchronous OutIn, which it measures).

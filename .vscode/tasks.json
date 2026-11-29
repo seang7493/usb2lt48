@@ -8,14 +8,14 @@
         {
             "label": "Build usb2lpt_probe (MSVC x86)",
             "type": "shell",
-            "command": "(if not exist build mkdir build) & tools\\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /Fo:build\\ /Fe:build\\usb2lpt_probe.exe tools\\usb2lpt_probe\\usb2lpt_probe.c",
+            "command": "(if not exist build mkdir build) & tools\\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\\common /Fo:build\\ /Fe:build\\usb2lpt_probe.exe tools\\usb2lpt_probe\\usb2lpt_probe.c tools\\common\\usb2lpt_dev.c",
             "group": { "kind": "build", "isDefault": true },
             "problemMatcher": "$msCompile"
         },
         {
-            "label": "Run usb2lpt_probe (LPT1)",
+            "label": "Run usb2lpt_probe",
             "type": "shell",
-            "command": "build\\usb2lpt_probe.exe LPT1",
+            "command": "build\\usb2lpt_probe.exe",
             "dependsOn": "Build usb2lpt_probe (MSVC x86)",
             "problemMatcher": []
         }

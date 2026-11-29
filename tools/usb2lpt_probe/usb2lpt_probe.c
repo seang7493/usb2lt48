@@ -23,15 +23,18 @@
  * Runs on Windows XP and later. Only XP-era APIs are linked; CancelIoEx
  * (Vista+) is looked up at run time and skipped if absent.
  *
- * Build (32- or 64-bit, either works):
- *   MSVC : cl /W4 /O2 usb2lpt_probe.c          (setupapi.lib via #pragma)
- *   MinGW: gcc -O2 -Wall -o usb2lpt_probe.exe usb2lpt_probe.c -lsetupapi
+ * Build (32- or 64-bit, either works), from the repository root:
+ *   MSVC : cl /W4 /O2 /I tools\common tools\usb2lpt_probe\usb2lpt_probe.c
+ *          tools\common\usb2lpt_dev.c          (setupapi.lib via #pragma)
+ *   MinGW: gcc -O2 -Wall -I tools/common -o usb2lpt_probe.exe
+ *          tools/usb2lpt_probe/usb2lpt_probe.c tools/common/usb2lpt_dev.c -lsetupapi
  * For XP the executable must be built with an XP-capable toolset (MSVC
  * v141_xp, or MinGW with msvcrt): current MSVC toolsets produce programs
  * that need Windows 7 or later.
  *
  * Usage:
- *   usb2lpt_probe [--list] [--index K] [--accept-hwid ID] [-n N] [--no-timing] [--out OP VAL]
+ *   usb2lpt_probe [--list] [--index K] [--accept-hwid ID] [--force-firmware] [-n N]
+ *                 [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]
  *     --list        list the USB2LPT adapters found, then exit
  *     --index K     use the K-th adapter listed (default: first supported one)
  *     --accept-hwid ID
@@ -42,13 +45,16 @@
  * hardware ID, then the firmware fingerprint in XRAM (excludes the older
  * EZ-USB AN2131 firmware, which shares the hardware ID).
  *
- * Hardware IDs are compared as whole strings (ignoring case), the way
- * Windows matches them against an INF file. They are never taken apart.
- * Accepted: the IDs in accepted_hwids[] below, plus any listed in the
- * environment variable USB2LT48_ACCEPT_HWID (separated by ';') or given
- * with --accept-hwid, in case a future Windows builds the IDs differently.
+ * Discovery, the hardware ID check and the firmware fingerprint are the
+ * ones all USB2LT48 tools use (tools/common/usb2lpt_dev.c): hardware IDs
+ * are compared as whole strings (ignoring case), never taken apart; extra
+ * ones are accepted from USB2LT48_ACCEPT_HWID (separated by ';') or
+ * --accept-hwid. --force-firmware (or USB2LT48_FORCE_FIRMWARE=1) goes on
+ * with an unrecognised firmware, at your own risk.
  *     -n N          iterations per timing test, default 300
  *     --no-timing   skip the timing tests
+ *     --force-firmware
+ *                   go on even if the firmware fingerprint does not match
  *     --overlapped  test OVERLAPPED I/O: asynchronous completion, several
  *                   requests in flight (reply pairing), throughput by depth,
  *                   and decoupled OUT-only writes with a pool of IN-only reads
@@ -70,36 +76,13 @@
  *     If ilen > 0 but the packet makes no reply, the IN read never completes.
  */
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <winioctl.h>
-#include <initguid.h>      /* instantiate our GUID */
-#include <setupapi.h>
-#ifndef MAX_DEVICE_ID_LEN
-#define MAX_DEVICE_ID_LEN 200   /* cfgmgr32.h */
-#endif
+#include "usb2lpt_dev.h"   /* discovery, IOCTL codes, XRAM, error report: shared */
 #include <wchar.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _MSC_VER
-#pragma comment(lib, "setupapi.lib")
-#endif
-
 /* ---- from Usb2lpt.h ------------------------------------------------------ */
-/* Device interface class registered by USB2LPT.SYS (IoRegisterDeviceInterface).
-   It is the standard GUID_DEVINTERFACE_PARALLEL, so real parallel ports show
-   up in the same list; they are filtered out by driver service name below. */
-DEFINE_GUID(GUID_USB2LPT_INTERFACE,
-            0x97F76EF0L, 0xF883, 0x11D0, 0xAF, 0x1F, 0x00, 0x00, 0xF8, 0x00, 0x84, 0x5C);
-#define USB2LPT_SERVICE   L"usb2lpt"              /* AddService name in usb2lpt.inf */
-#define VLPT_CTL(f, m) CTL_CODE(FILE_DEVICE_UNKNOWN, 0x0800 + (f), (m), FILE_ANY_ACCESS)
-#define IOCTL_VLPT_UserCfg      VLPT_CTL(2,    METHOD_BUFFERED)
-#define IOCTL_VLPT_OutIn        VLPT_CTL(4,    METHOD_BUFFERED)   /* in = bulk OUT, out = bulk IN */
-#define IOCTL_VLPT_GetLastError VLPT_CTL(23,   METHOD_BUFFERED)
-#define IOCTL_VLPT_XramRead     VLPT_CTL(0xA3, METHOD_OUT_DIRECT) /* in = WORD addr, out = data */
-
 typedef struct {
     USHORT LptBase;
     USHORT TimeOut;
@@ -129,27 +112,13 @@ static double now_us(void)
     return (double)c.QuadPart * 1e6 / (double)g_freq.QuadPart;
 }
 
-static void report_error(HANDLE h, const char *what)
-{
-    DWORD err = GetLastError(), usbd = 0, n = 0;
-    fprintf(stderr, "  %s failed: Win32 error %lu", what, (unsigned long)err);
-    if (DeviceIoControl(h, IOCTL_VLPT_GetLastError, NULL, 0, &usbd, sizeof usbd, &n, NULL) && n == sizeof usbd)
-        fprintf(stderr, ", last USBD status %08lXh", (unsigned long)usbd);
-    fputc('\n', stderr);
-}
-
+/* One synchronous OutIn with the exact IN length: the call this tool probes
+   (the other tools use usb2lpt_transact: OUT-only writes, posted reads). The
+   handle is opened without FILE_FLAG_OVERLAPPED for it. */
 static BOOL out_in(HANDLE h, const BYTE *out, DWORD olen, BYTE *in, DWORD ilen, DWORD *got)
 {
     DWORD n = 0;
     BOOL ok = DeviceIoControl(h, IOCTL_VLPT_OutIn, (LPVOID)out, olen, in, ilen, &n, NULL);
-    if (got) *got = n;
-    return ok;
-}
-
-static BOOL xram_read(HANDLE h, WORD addr, BYTE *buf, DWORD len, DWORD *got)
-{
-    DWORD n = 0;
-    BOOL ok = DeviceIoControl(h, IOCTL_VLPT_XramRead, &addr, sizeof addr, buf, len, &n, NULL);
     if (got) *got = n;
     return ok;
 }
@@ -162,7 +131,7 @@ static int check_driver(HANDLE h)
     memset(&uc, 0, sizeof uc);
     /* Input length 0: a non-empty input would reconfigure the port traps. */
     if (!DeviceIoControl(h, IOCTL_VLPT_UserCfg, NULL, 0, &uc, sizeof uc, &n, NULL) || n != sizeof uc) {
-        report_error(h, "IOCTL_VLPT_UserCfg");
+        usb2lpt_report_error(h, "IOCTL_VLPT_UserCfg");
         fprintf(stderr, "  -> This does not look like USB2LPT.SYS (a real parport, or a different driver?)\n");
         return 0;
     }
@@ -180,17 +149,17 @@ static int check_driver(HANDLE h)
 }
 
 /* ---- 2. XRAM: firmware fingerprint and user hooks ------------------------ */
-/* Returns 1 if this is the USB2LPT2.A51 FX2 firmware the extension is built
-   for (date 2011-09-22), whether or not the hooks are already patched. */
+/* Shows the vector area and the hooks. Returns 0 if XRAM cannot be read;
+   whether the firmware is the one supported is usb2lpt_check_firmware's
+   verdict (main). */
 static int check_xram(HANDLE h)
 {
     BYTE m[64];
-    DWORD got = 0;
     int i;
 
     printf("[2] XRAM 0000h-003Fh via vendor request A3h\n");
-    if (!xram_read(h, 0x0000, m, sizeof m, &got) || got != sizeof m) {
-        report_error(h, "IOCTL_VLPT_XramRead");
+    if (!usb2lpt_xram_read(h, 0x0000, m, sizeof m)) {
+        usb2lpt_report_error(h, "IOCTL_VLPT_XramRead");
         printf("    -> Runtime code upload would NOT be possible this way.\n\n");
         return 0;
     }
@@ -230,7 +199,7 @@ static int check_xram(HANDLE h)
         else if (fx2_ok)
             printf("    -> Firmware is USB2LPT2.A51, but hooks are already patched (extension loaded?).\n");
         printf("\n");
-        return fx2_ok;
+        return 1;
     }
 }
 
@@ -246,7 +215,7 @@ static int read_registers(HANDLE h)
 
     printf("[3] Port registers (one OutIn, %u commands)\n", (unsigned)sizeof cmd);
     if (!out_in(h, cmd, sizeof cmd, r, sizeof r, &got) || got != sizeof r) {
-        report_error(h, "IOCTL_VLPT_OutIn");
+        usb2lpt_report_error(h, "IOCTL_VLPT_OutIn");
         fprintf(stderr, "    got %lu of %u reply bytes\n", (unsigned long)got, (unsigned)sizeof r);
         return 0;
     }
@@ -297,7 +266,7 @@ static Stats measure(HANDLE h, const BYTE *out, DWORD olen, DWORD ilen, int n)
         BOOL ok = out_in(h, out, olen, ilen ? in : NULL, ilen, &got);
         double t1 = now_us();
         if (!ok || got != ilen) {
-            if (s.fails++ == 0) report_error(h, "OutIn during timing");
+            if (s.fails++ == 0) usb2lpt_report_error(h, "OutIn during timing");
             if (s.fails > 5) break;   /* probably out of sync - stop */
             continue;
         }
@@ -377,7 +346,6 @@ static void timing(HANDLE h, int n)
  *  - Until the stuck request is aborted, the next reply that arrives goes to
  *    it (the oldest pending IN), so all later replies are one request late. */
 
-#define IOCTL_VLPT_AbortPipe VLPT_CTL(15, METHOD_BUFFERED)
 #define OVL_DEPTH 8
 
 typedef struct {
@@ -408,7 +376,7 @@ static long ovl_finish(HANDLE h, OvlReq *r)
     return (long)n;
 }
 
-static void overlapped_tests(const WCHAR *path, int abort_test, int n)
+static void overlapped_tests(const Usb2lptAdapter *adapter, int abort_test, int n)
 {
     /* stable, read-only registers: control, ECR, three direction regs, feature */
     static const BYTE regs[6] = { OP_IN_CTRL, OP_IN_ECR, OP_IN_DIR0, OP_IN_DIR1, OP_IN_DIR2, OP_IN_FEATURE };
@@ -420,8 +388,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
     DWORD dummy;
 
     printf("[5] OVERLAPPED I/O\n");
-    h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
-                    FILE_FLAG_OVERLAPPED, NULL);
+    h = usb2lpt_open(adapter);                 /* FILE_FLAG_OVERLAPPED */
     if (h == INVALID_HANDLE_VALUE) {
         printf("    CreateFile with FILE_FLAG_OVERLAPPED failed: Win32 error %lu\n\n",
                (unsigned long)GetLastError());
@@ -437,7 +404,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
     memcpy(req[0].out, regs, 6);
     req[0].olen = req[0].ilen = 6;
     if (!ovl_start(h, &req[0])) {
-        report_error(h, "A: DeviceIoControl (OVERLAPPED)");
+        usb2lpt_report_error(h, "A: DeviceIoControl (OVERLAPPED)");
         goto done;
     }
     printf("    A  single request: %s\n",
@@ -462,7 +429,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                 req[k].olen = req[k].ilen = (DWORD)(k + 1);
                 for (j = 0; j <= k; j++) req[k].out[j] = regs[(k + j) % 6];
                 if (!ovl_start(h, &req[k])) {
-                    report_error(h, "B: DeviceIoControl");
+                    usb2lpt_report_error(h, "B: DeviceIoControl");
                     bad++;
                     req[k].ilen = 0xFFFF;       /* mark: not started */
                 }
@@ -546,7 +513,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
             ResetEvent(rd[k].ov.hEvent);
             if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, NULL, 0, rd[k].buf, 512, &dummy, &rd[k].ov)
                 && GetLastError() != ERROR_IO_PENDING) {
-                report_error(h, "E: posting IN-only read");
+                usb2lpt_report_error(h, "E: posting IN-only read");
                 bad++;
                 break;
             }
@@ -563,12 +530,12 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                 ResetEvent(wr.ov.hEvent);
                 if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, wr.buf, (DWORD)sz, NULL, 0, &dummy, &wr.ov)
                     && GetLastError() != ERROR_IO_PENDING) {
-                    report_error(h, "E: OUT-only write");
+                    usb2lpt_report_error(h, "E: OUT-only write");
                     bad++;
                     break;
                 }
                 if (!GetOverlappedResult(h, &wr.ov, &n2, TRUE)) {
-                    report_error(h, "E: OUT-only write completion");
+                    usb2lpt_report_error(h, "E: OUT-only write completion");
                     bad++;
                     break;
                 }
@@ -602,7 +569,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                 memset(&r->ov.Internal, 0, sizeof r->ov.Internal);
                 if (!DeviceIoControl(h, IOCTL_VLPT_OutIn, NULL, 0, r->buf, 512, &dummy, &r->ov)
                     && GetLastError() != ERROR_IO_PENDING) {
-                    report_error(h, "E: re-posting read");
+                    usb2lpt_report_error(h, "E: re-posting read");
                     posted--;
                     bad++;
                 }
@@ -619,7 +586,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
             int finished = 0;
             if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, NULL)
                 && GetLastError() != ERROR_IO_PENDING)
-                report_error(h, "E: IOCTL_VLPT_AbortPipe");
+                usb2lpt_report_error(h, "E: IOCTL_VLPT_AbortPipe");
             for (k = 0; k < POOL; k++)
                 if (WaitForSingleObject(rd[k].ov.hEvent, 2000) == WAIT_OBJECT_0) finished++;
             printf("       shutdown: AbortPipe(IN) finished %d of %d posted reads%s\n", finished, POOL,
@@ -638,7 +605,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
         req[0].olen = 2;
         req[0].ilen = 1;                        /* asks for a reply that will never be sent */
         printf("    D  request without reply (as the stock firmware does for opcodes >= 21h)\n");
-        if (!ovl_start(h, &req[0])) { report_error(h, "D: DeviceIoControl"); goto done; }
+        if (!ovl_start(h, &req[0])) { usb2lpt_report_error(h, "D: DeviceIoControl"); goto done; }
         Sleep(200);
         printf("       after 200 ms: %s\n", HasOverlappedIoCompleted(&req[0].ov) ? "completed (unexpected)" : "still pending (expected)");
         if (!HasOverlappedIoCompleted(&req[0].ov)) {
@@ -660,7 +627,7 @@ static void overlapped_tests(const WCHAR *path, int abort_test, int n)
                must be supplied as well, or the call fails with error 87. */
             if (!DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, NULL)
                 && GetLastError() != ERROR_IO_PENDING)
-                report_error(h, "IOCTL_VLPT_AbortPipe");
+                usb2lpt_report_error(h, "IOCTL_VLPT_AbortPipe");
             if (WaitForSingleObject(req[0].ov.hEvent, 2000) == WAIT_OBJECT_0) {
                 got = ovl_finish(h, &req[0]);
                 printf("       AbortPipe(IN): request finished, %s (Win32 error %lu)\n",
@@ -688,165 +655,10 @@ done:
     CloseHandle(h);
 }
 
-/* ---- 0. discovery via SetupAPI ------------------------------------------- */
-#define HWIDS_CHARS 1024
-
-typedef struct {
-    WCHAR path[512];                 /* device interface path, for CreateFileW */
-    WCHAR instance[MAX_DEVICE_ID_LEN];   /* shown only; instance IDs are opaque */
-    WCHAR name[128];                 /* friendly name, e.g. "USB2LPT (LPT1)" */
-    WCHAR hwids[HWIDS_CHARS];        /* hardware ID list (multi-string) */
-    int supported;                   /* 1 = accepted hardware ID; firmware checked after opening */
-    const char *what;                /* human-readable verdict */
-} Adapter;
-
-/* Hardware IDs of the FX2 (CY7C68013A) USB2LPT: interface 0 of the device,
-   with the revision numbers of the FX2 firmware builds. */
-static const WCHAR *const accepted_hwids[] = {
-    L"USB\\VID_16C0&PID_06B3&REV_4620&MI_00",
-    L"USB\\VID_16C0&PID_06B3&REV_4621&MI_00",
-};
-
-/* The IDs usb2lpt.inf installs the driver for. Seeing one of these without an
-   accepted ID above means a USB2LPT built on a different chip. */
-static const struct { const WCHAR *id; const char *what; } known_hwids[] = {
-    { L"USB\\VID_16C0&PID_06B3&MI_00", "USB2LPT on a different chip (low-speed AVR version, or an unknown revision): NOT supported" },
-    { L"USB\\VID_16C0&PID_06B4&MI_00", "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
-    { L"USB\\VID_16C0&PID_06B5",       "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
-    { L"USB\\VID_16C0&PID_06B6&MI_00", "USB2LPT on a different chip (not the FX2 / CY7C68013A version): NOT supported" },
-};
-
-/* Extra accepted IDs from --accept-hwid and USB2LT48_ACCEPT_HWID. */
-#define MAX_EXTRA_HWIDS 16
-static WCHAR g_extra_store[2048];
-static const WCHAR *g_extra_hwids[MAX_EXTRA_HWIDS];
-static int g_extra_count;
-
-static void add_extra_hwid(const WCHAR *id, size_t len)
-{
-    static size_t used;
-    while (len > 0 && (*id == L' ' || *id == L'\t')) { id++; len--; }
-    while (len > 0 && (id[len - 1] == L' ' || id[len - 1] == L'\t')) len--;
-    if (len == 0 || g_extra_count == MAX_EXTRA_HWIDS || used + len + 1 > 2048) return;
-    memcpy(g_extra_store + used, id, len * sizeof(WCHAR));
-    g_extra_store[used + len] = 0;
-    g_extra_hwids[g_extra_count++] = g_extra_store + used;
-    used += len + 1;
-}
-
-static void load_extra_hwids_from_env(void)
-{
-    WCHAR buf[1024];
-    DWORD n = GetEnvironmentVariableW(L"USB2LT48_ACCEPT_HWID", buf, 1024);
-    const WCHAR *p = buf, *semi;
-    if (n == 0 || n >= 1024) return;
-    while ((semi = wcschr(p, L';')) != NULL) {
-        add_extra_hwid(p, (size_t)(semi - p));
-        p = semi + 1;
-    }
-    add_extra_hwid(p, wcslen(p));
-}
-
-/* Is this whole ID in the device's hardware ID list? */
-static int has_hwid(const WCHAR *list, const WCHAR *id)
-{
-    for (; *list; list += wcslen(list) + 1)
-        if (_wcsicmp(list, id) == 0) return 1;
-    return 0;
-}
-
-/* USB2LPT.SYS serves several adapters built on different chips (see
-   usb2lpt.inf). Only the FX2 (CY7C68013A) version can run our extension. */
-static void classify(Adapter *x)
-{
-    size_t k;
-    int e;
-    x->supported = 0;
-    for (k = 0; k < sizeof accepted_hwids / sizeof accepted_hwids[0]; k++)
-        if (has_hwid(x->hwids, accepted_hwids[k])) {
-            x->supported = 1;
-            x->what = "FX2 USB2LPT (firmware is checked after opening)";
-            return;
-        }
-    for (e = 0; e < g_extra_count; e++)
-        if (has_hwid(x->hwids, g_extra_hwids[e])) {
-            x->supported = 1;
-            x->what = "accepted by user setting (firmware is checked after opening)";
-            return;
-        }
-    for (k = 0; k < sizeof known_hwids / sizeof known_hwids[0]; k++)
-        if (has_hwid(x->hwids, known_hwids[k].id)) {
-            x->what = known_hwids[k].what;
-            return;
-        }
-    x->what = "unknown hardware ID: not a supported USB2LPT";
-}
-
-/* Reads a string (or multi-string) device registry property; "" if absent. */
-static void dev_prop(HDEVINFO hdi, SP_DEVINFO_DATA *dev, DWORD prop, WCHAR *buf, DWORD bytes)
-{
-    memset(buf, 0, bytes);
-    if (!SetupDiGetDeviceRegistryPropertyW(hdi, dev, prop, NULL, (PBYTE)buf, bytes - 2 * sizeof(WCHAR), NULL))
-        buf[0] = 0;
-}
-
-/* Fills up to max adapters, returns how many USB2LPT.SYS devices were found,
-   or -1 if SetupAPI failed. Uses only calls available since Windows 2000/XP
-   (the DEVPKEY property calls of the Configuration Manager need Vista). */
-static int find_adapters(Adapter *a, int max)
-{
-    HDEVINFO hdi;
-    SP_DEVICE_INTERFACE_DATA ifd;
-    DWORD i;
-    int found = 0;
-
-    hdi = SetupDiGetClassDevsW(&GUID_USB2LPT_INTERFACE, NULL, NULL,
-                               DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-    if (hdi == INVALID_HANDLE_VALUE) return -1;
-
-    ifd.cbSize = sizeof ifd;
-    for (i = 0; SetupDiEnumDeviceInterfaces(hdi, NULL, &GUID_USB2LPT_INTERFACE, i, &ifd); i++) {
-        union { SP_DEVICE_INTERFACE_DETAIL_DATA_W d; BYTE raw[sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W) + 1024]; } det;
-        SP_DEVINFO_DATA dev;
-        WCHAR svc[64];
-
-        det.d.cbSize = sizeof det.d;            /* size of the fixed part, not of the buffer */
-        dev.cbSize = sizeof dev;
-        if (!SetupDiGetDeviceInterfaceDetailW(hdi, &ifd, &det.d, sizeof det, NULL, &dev))
-            continue;
-        dev_prop(hdi, &dev, SPDRP_SERVICE, svc, sizeof svc);
-        if (_wcsicmp(svc, USB2LPT_SERVICE) != 0)
-            continue;                  /* a real parallel port or another driver: leave it alone */
-
-        if (found < max) {
-            Adapter *x = &a[found];
-            wcsncpy(x->path, det.d.DevicePath, 511);  x->path[511] = 0;
-            if (!SetupDiGetDeviceInstanceIdW(hdi, &dev, x->instance, MAX_DEVICE_ID_LEN, NULL))
-                x->instance[0] = 0;
-            dev_prop(hdi, &dev, SPDRP_FRIENDLYNAME, x->name, sizeof x->name);
-            dev_prop(hdi, &dev, SPDRP_HARDWAREID, x->hwids, sizeof x->hwids);
-            classify(x);
-        }
-        found++;
-    }
-    SetupDiDestroyDeviceInfoList(hdi);
-    return found;
-}
-
-static void print_adapter(int k, const Adapter *x)
-{
-    const WCHAR *id;
-    printf("  [%d] %ls\n      instance: %ls\n", k,
-           x->name[0] ? x->name : L"(no friendly name)", x->instance);
-    for (id = x->hwids; *id; id += wcslen(id) + 1)
-        printf("      hardware ID: %ls\n", id);
-    printf("      -> %s\n", x->what);
-}
-
 /* ---- main ---------------------------------------------------------------- */
 int main(int argc, char **argv)
 {
-    Adapter ad[8];
+    Usb2lptAdapter ad[8];
     int found, index = -1, list_only = 0;
     int n = 300, do_timing = 1, have_out = 0, do_ovl = 0, ovl_abort = 0, i;
     unsigned out_op = 0, out_val = 0;
@@ -871,11 +683,11 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--index") && i + 1 < argc) {
             index = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--accept-hwid") && i + 1 < argc) {
-            WCHAR w[256];
-            int len = MultiByteToWideChar(CP_ACP, 0, argv[++i], -1, w, 256);
-            if (len > 1) add_extra_hwid(w, (size_t)(len - 1));
+            usb2lpt_accept_hwid(argv[++i]);
+        } else if (!strcmp(argv[i], "--force-firmware")) {
+            usb2lpt_force_firmware();
         } else {
-            fprintf(stderr, "usage: %s [--list] [--index K] [--accept-hwid ID] [-n N] [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--list] [--index K] [--accept-hwid ID] [--force-firmware] [-n N] [--no-timing] [--overlapped | --overlapped-abort] [--out OP VAL]\n", argv[0]);
             return 2;
         }
     }
@@ -884,46 +696,23 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    load_extra_hwids_from_env();
+    usb2lpt_accept_hwids_from_environment();
     QueryPerformanceFrequency(&g_freq);
-    printf("USB2LPT probe\n\n[0] Adapters served by USB2LPT.SYS\n");
-    found = find_adapters(ad, 8);
-    if (found < 0) {
-        fprintf(stderr, "  SetupAPI query failed\n");
-        return 1;
+    printf("USB2LPT probe\n\n[0] ");
+    found = usb2lpt_find_adapters(ad, 8);
+    if (list_only) {
+        if (found <= 0) return usb2lpt_choose_adapter(ad, found, -1) < 0;   /* says why */
+        printf("Adapters served by USB2LPT.SYS:\n");
+        for (i = 0; i < found && i < 8; i++) usb2lpt_print_adapter(i, &ad[i]);
+        printf("\n");
+        return 0;
     }
-    if (found == 0) {
-        fprintf(stderr, "  none found (is the adapter plugged in and the USB2LPT driver installed?)\n");
-        return 1;
-    }
-    if (found > 8) found = 8;
-    for (i = 0; i < found; i++) print_adapter(i, &ad[i]);
-    printf("\n");
-    if (list_only) return 0;
-    if (index < 0) {                       /* default: first supported adapter */
-        for (i = 0; i < found && !ad[i].supported; i++)
-            ;
-        if (i == found) {
-            fprintf(stderr,
-                "No supported adapter found.\n"
-                "USB2LT48 needs the USB2LPT built on the Cypress FX2 (CY7C68013A), e.g. USB2LPT 1.7\n"
-                "(VID 16C0, PID 06B3). The adapter(s) listed above were not recognised as that\n"
-                "version. If yours is, but Windows reports a hardware ID not listed here, add it\n"
-                "with --accept-hwid or the USB2LT48_ACCEPT_HWID environment variable.\n");
-            return 1;
-        }
-        index = i;
-    }
-    if (index >= found) {
-        fprintf(stderr, "--index %d: only %d adapter(s) found\n", index, found);
-        return 2;
-    }
-    if (!ad[index].supported) {
-        fprintf(stderr, "Adapter [%d] is not supported: %s\n", index, ad[index].what);
-        return 1;
-    }
+    index = usb2lpt_choose_adapter(ad, found, index);
+    if (index < 0) return 1;
 
     printf("Opening adapter [%d]\n\n", index);
+    /* Synchronous, unlike usb2lpt_open: out_in and the timing tests use
+       plain DeviceIoControl calls (the OVERLAPPED tests open their own). */
     h = CreateFileW(ad[index].path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
         fprintf(stderr, "CreateFile failed: Win32 error %lu\n", (unsigned long)GetLastError());
@@ -931,27 +720,20 @@ int main(int argc, char **argv)
     }
 
     if (!check_driver(h)) { CloseHandle(h); return 1; }
-    if (!check_xram(h)) {
-        fprintf(stderr,
-            "This adapter does not run the USB2LPT2 FX2 firmware of 2011-09-22 that USB2LT48\n"
-            "is built for (an older EZ-USB version, a clone with different firmware, or a\n"
-            "newer release). The USB2LT48 firmware extension cannot be used with it.\n");
-        CloseHandle(h);
-        return 1;
-    }
+    if (!check_xram(h) || !usb2lpt_check_firmware(h)) { CloseHandle(h); return 1; }
 
     if (have_out) {
         BYTE cmd[2];
         cmd[0] = (BYTE)out_op;
         cmd[1] = (BYTE)out_val;
         printf("[*] OUT opcode %02Xh, value %02Xh\n\n", cmd[0], cmd[1]);
-        if (!out_in(h, cmd, 2, NULL, 0, NULL)) report_error(h, "OutIn (--out)");
+        if (!out_in(h, cmd, 2, NULL, 0, NULL)) usb2lpt_report_error(h, "OutIn (--out)");
     }
 
     if (!read_registers(h)) { CloseHandle(h); return 1; }
     if (do_timing) timing(h, n);
 
     CloseHandle(h);
-    if (do_ovl) overlapped_tests(ad[index].path, ovl_abort, n);
+    if (do_ovl) overlapped_tests(&ad[index], ovl_abort, n);
     return 0;
 }
