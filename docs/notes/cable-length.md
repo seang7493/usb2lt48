@@ -28,6 +28,31 @@ right after Busy has latched the old byte, so they rise during the whole
 LT48 cycle, and drive only the falling bits while nStrobe is held low
 (only falling edges couple strongly). Extension v0.10.
 
+## Lengths tried (measured)
+
+Standard printer cables between the Driver Board and the LT48, ZIF
+socket empty (findings, "0.3 m and 1.2 m cables" and "10 m cable: does
+not work"). Longer lengths were made by joining cables.
+
+| Cable | Build | Timing sweep | Stress test | Result |
+|---|---|---|---|---|
+| none (board on the LT48) | v0.7 | every delay passes at its shortest | 4 h, 1.1 billion strobes, clean | pass |
+| 0.3 m | v0.13 | every delay at its shortest | 600 s, 47.5 million strobes, clean | pass |
+| 1.2 m | v0.13 | every delay at its shortest | 600 s, 48.3 million strobes, clean | pass |
+| 1.8 m | v0.14 | every delay at its shortest | 12 h, 3.45 billion strobes, clean | pass |
+| 2.1 m (1.8 + 0.3) | v0.13 | every delay at its shortest | 600 s, 47.2 million strobes, clean | pass |
+| 3 m (1.8 + 1.2) | v0.14 | every delay at its shortest | 600 s, 48.2 million strobes, clean | pass |
+| 10 m | v0.14 shipped | send window fails at once | 60 s: 1,674 failures in 29,850 rounds, from the first round | **fail** |
+
+At 10 m even generous delays (every delay 120 cycles, about 15x the
+shipped values) are not enough: 2 of 40 sessions failed their first
+version read. Cause not pinned down (candidates: crosstalk in the long
+cable).
+
+So the length where it stops working lies **between 3 m and 10 m**; it
+was not narrowed down further. Up to 3 m every delay still passes at its
+shortest, so the 2 m limit keeps the full margin of the shipped delays.
+
 ## For long cables
 
 - Flexibility in placing the PC and the programmer.
@@ -59,7 +84,7 @@ LT48 cycle, and drive only the falling bits while nStrobe is held low
    1.2 million-strobe soak with all of them shortest together, and a
    60 s stress test with the shipped build (findings, "1.8 m cable").
    The hardware description says so (section 5.2).
-3. 10 m: not supported. Possible with a build with `SET_SEND_EXTRA`
-   (findings); not promised.
+3. 10 m: not supported, and does not work: it fails with the shipped
+   build at once and with every delay 15x longer (above).
 4. Extension v0.10: the head start for rising data bits (owner: yes).
-   Done; clean at 0 m, not yet measured on a cable.
+   Done; clean on every cable up to 3 m (above).
