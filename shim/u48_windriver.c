@@ -247,6 +247,65 @@ HANDLE WINAPI U48_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURIT
     return CreateFileW(name, access, share, sa, disposition, flags, template_file);
 }
 
+/* ---- The idle watcher ------------------------------------------------------------ */
+/* While a session is open, a thread looks at the adapter twice a second
+   when no IOCTL is running (u48_usb_idle): a disconnect is noticed, and the
+   adapter connected again, before the application's next transfer. It only
+   tries the lock, so it never waits for a transfer or for the thread that
+   closes the session. It must not end while reads it posted (after a
+   reconnection) are pending: USB2LPT.SYS cannot cancel them. So it is
+   stopped only after u48_usb_close has finished them. */
+#define WATCH_INTERVAL_MS 500
+static HANDLE watcher, watcher_stop;
+
+static DWORD WINAPI watch(void *module)
+{
+    while (WaitForSingleObject(watcher_stop, WATCH_INTERVAL_MS) == WAIT_TIMEOUT) {
+        if (!TryEnterCriticalSection(&lock)) continue;
+        if (usb && !in_transfer) u48_usb_idle(usb);
+        LeaveCriticalSection(&lock);
+    }
+    /* The thread holds a reference to the DLL, so a FreeLibrary cannot
+       unload the code it runs in; it gives it back as it ends. */
+    FreeLibraryAndExitThread((HMODULE)module, 0);   /* does not return */
+}
+
+static void start_watcher(void)
+{
+    HMODULE self = NULL;
+    if (watcher) return;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)(void *)watch, &self)) {
+        log_printf("The idle watcher was not started (Win32 error %lu)\n", (unsigned long)GetLastError());
+        return;
+    }
+    watcher_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (watcher_stop) watcher = CreateThread(NULL, 0, watch, self, 0, NULL);
+    if (!watcher) {
+        log_printf("The idle watcher was not started (Win32 error %lu)\n", (unsigned long)GetLastError());
+        FreeLibrary(self);
+        if (watcher_stop) CloseHandle(watcher_stop);
+        watcher_stop = NULL;
+    }
+}
+
+/* wait = 0 from DllMain: a thread cannot end while the loader lock is held
+   (and at process exit it has been ended already). */
+static void stop_watcher(int wait)
+{
+    if (watcher) {
+        SetEvent(watcher_stop);
+        if (wait) WaitForSingleObject(watcher, 2000);
+        CloseHandle(watcher);
+        watcher = NULL;
+    }
+    if (watcher_stop) {
+        CloseHandle(watcher_stop);
+        watcher_stop = NULL;
+    }
+}
+
+static int in_detach;               /* close_session called from DllMain */
+
 static void close_session(void)
 {
     if (!usb) return;
@@ -256,9 +315,10 @@ static void close_session(void)
     u48_session_leave(&session);
     log_printf("Session closed: %lu transfers, %lu with errors\n",
                (unsigned long)session.transfers, (unsigned long)session.errors);
-    u48_usb_close(usb);
+    u48_usb_close(usb);             /* finishes every posted read */
     usb = NULL;
     plugins_open = 0;
+    stop_watcher(!in_detach);
 }
 
 void u48_windriver_shutdown(int process_exit)
@@ -267,10 +327,12 @@ void u48_windriver_shutdown(int process_exit)
     if (!lock_ready) return;
     /* A thread killed while it held the lock leaves it owned for ever. */
     locked = process_exit ? TryEnterCriticalSection(&lock) : (EnterCriticalSection(&lock), 1);
+    in_detach = 1;
     if (usb) {
         log_printf("Process ending with the plug-in still open: closing the session\n");
         close_session();
     }
+    stop_watcher(0);
     if (locked) LeaveCriticalSection(&lock);
     if (log_file) {
         fclose(log_file);
@@ -374,6 +436,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             show_problem("The USB2LPT adapter did not accept USB2LT48_MODE.");
             break;
         }
+        start_watcher();
     } else {
         u48_session_set_timeout(&session, timeout);
     }

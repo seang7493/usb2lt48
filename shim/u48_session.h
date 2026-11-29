@@ -28,6 +28,11 @@ typedef struct {
     /* After EXTENSION_CORRUPT: load the extension into the FX2 again.
        Returns 1 if that worked. NULL if the transport cannot. */
     int (*reload)(void *ctx);
+    /* Before a transfer or a mode entry: makes sure the adapter is there
+       (may wait for it and ask the user). Returns 1 if it was connected
+       again since the last call (the FX2 must be set up again), 0 if not,
+       -1 if there is no adapter. NULL if the transport never reconnects. */
+    int (*prepare)(void *ctx);
 } U48Transport;
 
 typedef struct {

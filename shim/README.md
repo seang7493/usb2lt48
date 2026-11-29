@@ -62,8 +62,22 @@ again.
 ## When the adapter disappears
 
 USB2LPT.SYS fails every call on the old handle at once once the adapter
-has gone (ERROR_DEVICE_REMOVED). After a failed or timed-out call the shim
-probes the adapter with an XRAM read; if it has gone:
+has gone (ERROR_DEVICE_REMOVED), and its posted reads with them.
+
+**While no transfer runs**, a watcher thread looks at the adapter twice a
+second (`u48_usb_idle`; it only tries the lock, so it never holds up a
+transfer). If the posted reads have failed and an XRAM read confirms that
+the adapter has gone, the handle is closed quietly. As soon as it is
+plugged in again it is connected again (stock firmware checked, extension
+loaded again), and the next transfer enters the mode again first. Nothing
+was in flight, so nothing is shown and nothing fails. A transfer that
+finds it still gone looks for it quietly for 2 s, then asks Retry /
+Ignore with "The USB2LPT adapter is disconnected" (nothing failed yet),
+and runs normally if it comes back. The thread holds a reference to the
+DLL and ends after the session's reads are finished.
+
+**During a transfer**, after a failed or timed-out call the shim probes
+the adapter with an XRAM read; if it has gone:
 
 1. The handle is closed and the adapter looked for for 2 s: a bumped
    cable is usually back within that time. Then a box with only OK says

@@ -27,6 +27,13 @@
  * and the adapter is looked for again quietly at most once a second, so it
  * is picked up when it is plugged back in. The transfer that hit the fault
  * always fails: how much of it reached the LT48 is not known.
+ *
+ * While no transfer runs, the WinDriver layer's watcher thread calls
+ * u48_usb_idle: an adapter that goes then is closed quietly, and connected
+ * again as soon as it is back; nothing was in flight, so nothing is shown.
+ * A transfer that finds it still gone looks for it and asks as above, but
+ * without saying that anything failed, and runs if it comes back. After a
+ * reconnection, prepare tells the session to enter the mode again.
  */
 #include "u48_usb.h"
 #include "usb2lpt_dev.h"
@@ -62,6 +69,8 @@ struct U48Usb {
     U48Tell tell;
     int ignored;                    /* the user chose Ignore: no more questions */
     DWORD last_search;              /* GetTickCount of the last quiet search */
+    int reconnected;                /* connected again since prepare last asked */
+    char idle_note[300];            /* the last reason logged while idle */
 };
 
 /* The extension the shim manages (read once) */
@@ -280,6 +289,7 @@ static int connect(U48Usb *u, char *why, int why_size)
     u->transport.max_packet = (usbcs & 0x80) ? 512 : 64;
     drain_replies(u);
     u->ignored = 0;
+    u->reconnected = 1;
     return 1;
 }
 
@@ -316,61 +326,78 @@ static const char RECOVERED_TEXT[] =
     "The operation in progress failed, and data may have been corrupted. "
     "If a device was being programmed, verify it or program it again.";
 
-static void lost_adapter(U48Usb *u, DWORD err)
+/* With the adapter disconnected: looks for it quietly for a moment, then
+   asks with text (Retry / Ignore) until it is back or the user chooses
+   Ignore. Returns 2 if connected without the user clicking past a box
+   (found quietly, or Retry pressed by itself when it came back), 1 if
+   connected after a click on Retry, 0 after Ignore. */
+static int find_again(U48Usb *u, const char *first_text)
 {
     char why[400], text[600];
     DWORD start = GetTickCount();
     int r, answer;
 
-    LOG(("u48: the adapter has gone (Win32 error %lu)\n", (unsigned long)err));
-    disconnect(u);
-    if (u->ignored) return;
     do {
         Sleep(SEARCH_STEP_MS);
         if (u48_usb_adapter_present()) {
             r = connect(u, why, sizeof why);
             if (r == 1) {
                 LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
-                if (u->tell) u->tell(RECOVERED_TEXT);
-                return;
+                return 2;
             }
             if (r == 0) break;
         }
     } while (GetTickCount() - start < QUIET_SEARCH_MS);
 
-    _snprintf(text, sizeof text, "The USB2LPT adapter was disconnected. The operation in progress "
-              "failed, and data may have been corrupted: if a device was being programmed, verify it "
-              "or program it again.\n\n"
-              "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
-              "Ignore: carry on without it. Transfers fail until it is plugged in again.");
+    _snprintf(text, sizeof text, "%s", first_text);
     for (;;) {
         answer = u->ask ? u->ask(text) : 0;
         if (!answer) {
             LOG(("u48: Ignore: carrying on without the adapter\n"));
             u->ignored = 1;
             u->last_search = GetTickCount();
-            return;
+            return 0;
         }
         r = connect(u, why, sizeof why);
         if (r == 1) {
             LOG(("u48: Retry (%s): the adapter is back\n", answer == 2 ? "pressed by itself" : "clicked"));
-            /* Only a user who clicked past the box is known to have read it:
-               if Retry was pressed by itself, the box may have come and gone
-               unseen, so say what happened with a box that waits for OK. */
-            if (answer == 2 && u->tell) u->tell(RECOVERED_TEXT);
-            return;
+            return answer == 2 ? 2 : 1;
         }
         LOG(("u48: Retry: %s\n", why));
         _snprintf(text, sizeof text, "%s\n\nRetry: look again. Ignore: carry on without the adapter.", why);
     }
 }
 
-/* Before any call: 1 if the adapter is connected. While disconnected after
-   Ignore, looks for it quietly at most once a second. */
+static void lost_adapter(U48Usb *u, DWORD err)
+{
+    LOG(("u48: the adapter has gone (Win32 error %lu)\n", (unsigned long)err));
+    disconnect(u);
+    if (u->ignored) return;
+    /* Only a user who clicked past the box is known to have read it: if the
+       adapter came back quietly, or Retry was pressed by itself, the user
+       may not know, so say what happened with a box that waits for OK. */
+    if (find_again(u, "The USB2LPT adapter was disconnected. The operation in progress "
+                      "failed, and data may have been corrupted: if a device was being programmed, "
+                      "verify it or program it again.\n\n"
+                      "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
+                      "Ignore: carry on without it. Transfers fail until it is plugged in again.") == 2
+        && u->tell)
+        u->tell(RECOVERED_TEXT);
+}
+
+/* Before any call: 1 if the adapter is connected. If it went while nothing
+   was running (closed by u48_usb_idle), nothing has been lost yet: look for
+   it and ask as after a fault, but without saying that anything failed, and
+   go on if it comes back. After Ignore, looks for it quietly at most once a
+   second. */
 static int ready(U48Usb *u)
 {
     char why[400];
     if (u->h != INVALID_HANDLE_VALUE) return 1;
+    if (!u->ignored)
+        return find_again(u, "The USB2LPT adapter is disconnected.\n\n"
+                             "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
+                             "Ignore: carry on without it. Transfers fail until it is plugged in again.") != 0;
     if (GetTickCount() - u->last_search < IGNORED_RETRY_MS) return 0;
     u->last_search = GetTickCount();
     if (!u48_usb_adapter_present()) return 0;
@@ -385,6 +412,54 @@ static int ready(U48Usb *u)
 int u48_usb_ready(U48Usb *u)
 {
     return ready(u);
+}
+
+/* Logs a note from the idle check once, not every second. */
+static void idle_note(U48Usb *u, const char *text)
+{
+    if (strcmp(u->idle_note, text) == 0) return;
+    strncpy(u->idle_note, text, sizeof u->idle_note - 1);
+    LOG(("u48: %s\n", text));
+}
+
+void u48_usb_idle(U48Usb *u)
+{
+    char why[400], text[450];
+    int i;
+
+    if (u->h != INVALID_HANDLE_VALUE) {
+        /* The posted reads fail at once when the adapter goes (Win32 error
+           31 or ERROR_DEVICE_REMOVED); a reply that came in while idle is
+           left for the next receive. */
+        for (i = 0; i < READS; i++) {
+            Read *r = &u->reads[i];
+            DWORD n = 0, err;
+            if (!r->posted || WaitForSingleObject(r->ov.hEvent, 0) != WAIT_OBJECT_0) continue;
+            if (GetOverlappedResult(u->h, &r->ov, &n, FALSE)) continue;
+            err = GetLastError();
+            if (adapter_gone(u, err)) {
+                LOG(("u48: the adapter has gone while idle (Win32 error %lu)\n", (unsigned long)err));
+                disconnect(u);
+                u->ignored = 0;             /* the next transfer looks for it and asks */
+                u->last_search = GetTickCount();
+                u->idle_note[0] = 0;
+            }
+            return;
+        }
+        return;
+    }
+    /* Disconnected (gone while idle, or after Ignore): connect again as
+       soon as it is back, before the application needs it. */
+    if (GetTickCount() - u->last_search < IGNORED_RETRY_MS) return;
+    u->last_search = GetTickCount();
+    if (!u48_usb_adapter_present()) return;
+    if (connect(u, why, sizeof why) == 1) {
+        LOG(("u48: the adapter is back (found while idle); the next transfer enters the mode again\n"));
+        u->idle_note[0] = 0;
+        return;
+    }
+    _snprintf(text, sizeof text, "the adapter is back, but: %s", why);
+    idle_note(u, text);
 }
 
 /* ---- The transport ------------------------------------------------------------------ */
@@ -440,6 +515,15 @@ static int usb_reset(void *ctx)
     return ok;
 }
 
+static int usb_prepare(void *ctx)
+{
+    U48Usb *u = ctx;
+    if (!ready(u)) return -1;
+    if (!u->reconnected) return 0;
+    u->reconnected = 0;
+    return 1;
+}
+
 /* After EXTENSION_CORRUPT. The damaged extension is unhooked without being
    asked to leave the mode (its own code is not trusted; it has switched
    the Driver Board off), so the pins stay as they are and the new one
@@ -482,6 +566,7 @@ U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size)
     u->transport.receive = usb_receive;
     u->transport.reset = usb_reset;
     u->transport.reload = usb_reload;
+    u->transport.prepare = usb_prepare;
 
     while ((r = connect(u, why, why_size)) == -1 && ask) {
         char text[600];
@@ -496,6 +581,7 @@ U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size)
         u48_usb_close(u);
         return NULL;
     }
+    u->reconnected = 0;             /* the first connection: the session enters anyway */
     return u;
 }
 

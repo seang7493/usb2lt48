@@ -40,6 +40,14 @@ U48Transport *u48_usb_transport(U48Usb *u);
    it quietly at most once a second and connects if it is back. */
 int u48_usb_ready(U48Usb *u);
 
+/* For the idle watcher, with no transfer running (the caller holds the
+   lock the transfers run under): notices that the adapter has gone (its
+   posted reads failed) and closes it quietly; while it is disconnected,
+   connects again as soon as it is back (at most once a second): the
+   extension is loaded again and the next transfer enters the mode again.
+   Nothing is shown to the user. */
+void u48_usb_idle(U48Usb *u);
+
 /* 1 if a supported adapter is plugged in (whether or not it is open). */
 int u48_usb_adapter_present(void);
 

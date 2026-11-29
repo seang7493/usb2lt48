@@ -323,8 +323,15 @@ can hang until the adapter is unplugged.
   (TENTATIVE; 521 checks): strobes in its first ~40 ms would be lost
   silently, then it boots. On the LT48 (findings, "LT48 power-on and the
   power-good hold"): first NOP 545 ms after power-on, taken at once;
-  power-on boot = nReset boot (DONE +137 ms). The shim's idle watcher
-  thread (USB) is still not written.
+  power-on boot = nReset boot (DONE +137 ms).
+- **Shim idle watcher thread** (`shim/README.md`, "When the adapter
+  disappears"): twice a second while no IOCTL runs (TryEnterCriticalSection)
+  it notices an unplug (posted reads fail) and closes the adapter quietly,
+  and connects it again as soon as it is back; the transport's `prepare`
+  then makes the next transfer enter the mode again. No box when nothing
+  was in flight (owner); a transfer that finds it still gone asks Retry /
+  Ignore without "failed", and runs if it comes back. Tried on the
+  adapter.
 - **The shim resets the LT48** (shim spec 5.7): with LT48_RESET when the
   first session of the process opens (KP_OPEN about 0.6 s; a reopen in
   the same process does not reset, ~0.3 s), and when the application asserts
@@ -344,8 +351,10 @@ can hang until the adapter is unplugged.
    2026-11-27). Decided: a USB fault looks to the application like a
    pulled parallel cable (timeout at the first unconfirmed wait); the
    shim does not resynchronise the LT48 (soft opcodes make cut commands
-   unknowable); the application recovers. Open: an idle
-   watcher thread (notice a disconnect before the next transfer).
+   unknowable); the application recovers. The idle watcher thread is
+   done (2026-11-29): an unplug while idle is noticed and the adapter
+   connected again before the next transfer, with no box (owner);
+   findings, "Unplugging while idle".
 3. Tools: every one uses `tools/common/usb2lpt_dev.c` for discovery, the
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).

@@ -235,9 +235,21 @@ static int enter_once(U48Session *s)
 /* A lost or stale reply has made lost_sync() reset and drain the
    transport, so one more try starts clean. A damaged extension is loaded
    again (the FX2 has switched the Driver Board off), then entered again. */
+/* The transport's prepare: a reconnected adapter (a fresh FX2, the
+   extension loaded again) needs the mode entered again. */
+static void prepare(U48Session *s)
+{
+    if (s->t->prepare && s->t->prepare(s->t->ctx) > 0) {
+        LOG(("u48: the adapter was connected again: entering the mode again\n"));
+        s->need_init = 1;
+    }
+}
+
 int u48_session_enter(U48Session *s)
 {
-    int rc = enter_once(s);
+    int rc;
+    prepare(s);                     /* entering anyway: only clears the note */
+    rc = enter_once(s);
     if (rc < 0) rc = enter_once(s);
     if (rc == RC_EXTENSION_CORRUPT && s->t->reload) {
         LOG(("u48: the extension is damaged; loading it again\n"));
@@ -281,6 +293,7 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
 
     s->transfers++;
     u48_job_start(&job, tt, x, s->bus_byte);
+    prepare(s);
     if (s->need_init && u48_session_enter(s) != RC_SUCCESS) {
         job.rc = RC_BUSY_TIMEOUT;   /* nothing can be sent: as a first-wait timeout */
         return u48_job_finish(&job, &s->bus_byte);

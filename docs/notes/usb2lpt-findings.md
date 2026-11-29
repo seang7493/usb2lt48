@@ -471,6 +471,25 @@ The LT48 stress test through the shim with reconnection
 - A bump can keep the FX2 powered (extension in RAM, stale replies
   drained); a real unplug loses the extension.
 
+### Unplugging while idle: the watcher thread (2026-11-29, extension v0.18)
+
+The shim's watcher thread looks at the adapter twice a second while no
+IOCTL runs (`shim/README.md`, "When the adapter disappears"). Scratch
+harness through the DLL, NOPs (TT 1D) with message boxes for the owner,
+`USB2LT48_LOG` on:
+
+- **Unplugged and plugged back in between two NOPs:** the posted reads
+  failed with Win32 error 995 (ERROR_OPERATION_ABORTED; an XRAM read
+  confirmed the adapter had gone), the handle was closed quietly; once it
+  was back the watcher connected again (EEPROM check, extension 0.18
+  loaded again: the FX2 had lost power), and the next NOP entered the
+  mode first (flags 001B: no LT48 reset) and took 16 ms. No box.
+- **Still unplugged when a NOP came:** the quiet search found it after
+  1,562 ms (plugged in within 2 s): no box, the NOP ran. Left out longer:
+  the Retry / Ignore box "The USB2LPT adapter is disconnected." (nothing
+  about a failed operation), Retry pressed by itself on plugging in, the
+  NOP ran (9.6 s in all) and succeeded, and no OK box followed.
+
 ## The scope over USB (2026-11-27, OWON VDS6104A)
 
 For the pin timing measurements (test plan 7.3). No command manual was
