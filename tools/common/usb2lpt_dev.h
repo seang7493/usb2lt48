@@ -25,6 +25,9 @@
 #define IOCTL_VLPT_GetLastError VLPT_CTL(23,   METHOD_BUFFERED)
 #define IOCTL_VLPT_XramRead     VLPT_CTL(0xA3, METHOD_OUT_DIRECT) /* in = WORD addr, out = data read */
 #define IOCTL_VLPT_XramWrite    VLPT_CTL(0xA3, METHOD_IN_DIRECT)  /* in = WORD addr, out = data written */
+#define IOCTL_VLPT_EepromRead   VLPT_CTL(0xA2, METHOD_OUT_DIRECT) /* in = WORD addr, out = data read */
+/* IOCTL_VLPT_EepromWrite (0xA2, METHOD_IN_DIRECT) is deliberately not
+   defined: the EEPROM holds the adapter's firmware. */
 
 #define USB2LPT_MAX_PACKET 512      /* bulk packet size at high speed */
 
@@ -78,6 +81,11 @@ void usb2lpt_force_firmware(void);
    Return TRUE if all len bytes were transferred. */
 BOOL usb2lpt_xram_read(HANDLE h, WORD addr, BYTE *buf, DWORD len);
 BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len);
+
+/* Reads the boot EEPROM (vendor request A2h with wIndex 0: the stock
+   firmware picks the boot EEPROM and its address length itself). len up
+   to 4096 bytes per call. Read only: nothing here writes the EEPROM. */
+BOOL usb2lpt_eeprom_read(HANDLE h, WORD addr, BYTE *buf, DWORD len);
 
 /* ---- Bulk transfers -------------------------------------------------------- */
 

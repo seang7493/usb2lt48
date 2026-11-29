@@ -52,6 +52,13 @@ already hooked in. Whether it is intact is checked every time the session
 enters the mode (CHECK_EXTENSION); a damaged one is loaded again and the
 mode entered again. It must be version 0.8 or later.
 
+Before that, on every connect and again after EXTENSION_CORRUPT, the stock
+firmware in RAM is compared with its copy in the boot EEPROM
+(`u48_stock_read_eeprom` / `u48_stock_compare`, shim spec section 2, step
+6; about 140 ms for the EEPROM, 16 ms for the comparison). If it differs,
+the shim stops and asks for the adapter to be unplugged and plugged in
+again.
+
 ## When the adapter disappears
 
 USB2LPT.SYS fails every call on the old handle at once once the adapter

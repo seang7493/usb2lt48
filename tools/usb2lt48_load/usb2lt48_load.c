@@ -238,12 +238,53 @@ static int leave_mode(HANDLE h)
     return ok;
 }
 
+/* The stock firmware in RAM against the boot EEPROM (u48_stock_*). With
+   self_test, a byte of the EEPROM copy is then changed to show that the
+   comparison notices it (nothing is written to the adapter). Returns 0 only
+   if a known build differs: the adapter must be unplugged. */
+static int check_stock(HANDLE h, int known_build, int self_test)
+{
+    static U48StockImage stock;
+    char why[300];
+    unsigned differences = 0, a;
+    DWORD t0 = GetTickCount(), t1;
+    int r;
+    if (!u48_stock_read_eeprom(h, &stock, why, sizeof why)) {
+        printf("Stock firmware not checked: %s\n", why);
+        return 1;
+    }
+    t1 = GetTickCount();
+    r = u48_stock_compare(h, &stock, known_build, &differences, why, sizeof why);
+    if (r == 1)
+        printf("Stock firmware in RAM matches the boot EEPROM (%u bytes; EEPROM %lu ms, compare %lu ms)\n",
+               stock.bytes, (unsigned long)(t1 - t0), (unsigned long)(GetTickCount() - t1));
+    else {
+        fprintf(stderr, "%s\n", why);
+        if (r == 0 && known_build) {
+            fprintf(stderr, "The adapter's firmware is damaged. Unplug the adapter and plug it in again.\n");
+            return 0;
+        }
+        return 1;                       /* unknown build, or RAM not read: go on */
+    }
+    if (self_test) {
+        for (a = 0x1000; a < U48_EXT_RAM_SIZE - 1 && !stock.present[a]; a++)
+            ;                           /* the first byte of the main code */
+        stock.image[a] ^= 0x01;
+        r = u48_stock_compare(h, &stock, known_build, &differences, why, sizeof why);
+        stock.image[a] ^= 0x01;
+        printf("  one byte changed in the EEPROM copy -> %u difference(s)           %s\n", differences,
+               r == 0 && differences == 1 ? "OK" : "FAILED");
+        if (!(r == 0 && differences == 1)) return 0;
+    }
+    return 1;
+}
+
 /* ---- main -------------------------------------------------------------------- */
 int main(int argc, char **argv)
 {
     Usb2lptAdapter adapters[8];
     const char *hex_path = "build\\usb2lt48.hex";
-    int index = -1, do_load = 1, do_test = 1, do_unload = 0, found, chosen, i;
+    int index = -1, do_load = 1, do_test = 1, do_unload = 0, found, chosen, i, known_build;
     unsigned version = 0;
     char why[512];
     HANDLE h;
@@ -284,7 +325,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "Opening adapter %d failed: Win32 error %lu\n", chosen, (unsigned long)GetLastError());
         return 1;
     }
-    if (!usb2lpt_check_firmware(h)) { CloseHandle(h); return 1; }
+    known_build = usb2lpt_check_firmware(h);
+    if (!known_build) { CloseHandle(h); return 1; }
+    if (!check_stock(h, known_build == 1, do_test)) { CloseHandle(h); return 1; }
 
     if (u48_ext_loaded(h, &version))
         printf("An extension (version %u.%u) is hooked in.\n", version >> 8, version & 0xFF);

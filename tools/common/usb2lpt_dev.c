@@ -280,6 +280,13 @@ BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len)
     return ioctl_wait(h, IOCTL_VLPT_XramWrite, &addr, sizeof addr, (void *)buf, len, &got) && got == len;
 }
 
+BOOL usb2lpt_eeprom_read(HANDLE h, WORD addr, BYTE *buf, DWORD len)
+{
+    /* Only the WORD address is passed, so the driver sends wIndex = 0. */
+    DWORD got = 0;
+    return ioctl_wait(h, IOCTL_VLPT_EepromRead, &addr, sizeof addr, buf, len, &got) && got == len;
+}
+
 /* ===========================================================================
  * Firmware fingerprint (protocol spec, section 2, discovery step 5)
  * ======================================================================== */

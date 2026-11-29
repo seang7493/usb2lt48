@@ -280,6 +280,15 @@ can hang until the adapter is unplugged.
   Emulator tests, self-test, test_shim_hw, timing check and a 120 s
   stress run pass on the adapter; the force path is not tried on a
   foreign firmware.
+- **Stock firmware checked against the boot EEPROM** (shim spec section
+  2, step 6): the shim (every connect, and after EXTENSION_CORRUPT) and
+  the loader read the C2 image (IOCTL_VLPT_EepromRead, read only; ~140
+  ms) and compare RAM, skipping the hooks and the bytes the stock
+  firmware rewrites itself (PatchW/PatchR LCALL targets, rev-2 LED
+  operands). A difference in the known build stops with "unplug and
+  replug". Unmasked, the adapter differed in exactly the expected bytes;
+  the loader's self-test shows a changed byte is found. The
+  EXTENSION_CORRUPT path is not exercised on hardware.
 
 ## Next steps
 

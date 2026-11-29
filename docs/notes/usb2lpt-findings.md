@@ -82,6 +82,27 @@ Built-in commands take **~5.4 µs each** plus ~26 µs per packet on the FX2
 
 Code and XDATA share the FX2's RAM, so A3h writes can load code at runtime.
 
+### The stock firmware against the boot EEPROM (2026-11-29)
+
+The boot EEPROM holds the stock firmware as a Cypress C2 image (header
+`C2 C0 16 B3 06 00 00 01`: VID 16C0h, PID 06B3h, DID 0000h, configuration
+01h; records 0000h-0007h, 002Fh-0036h, 1000h-1DDCh in 1,023-byte pieces,
+3,565 bytes; last record writes CPUCS). `IOCTL_VLPT_EepromRead` with only a
+WORD address (wIndex 0) reads it: the firmware picks the boot EEPROM and its
+address length itself (`EReqInitBoot`). Reading 4 KB takes about 140 ms,
+comparing it with RAM (`IOCTL_VLPT_XramRead`) 16 ms.
+
+The stock firmware rewrites parts of itself (its source calls it
+self-modifying), so RAM differs from the image in known places: the LCALL
+targets at `PatchW` (11CBh-11CCh) and `PatchR` (11EAh-11EBh), set before
+every long EP0 transfer, and on revision-2 boards seven LED bit addresses
+set at start-up (`PatchCode`). 002Eh (`Scratch`, EEPROM transfers) and the
+EP0 reply buffer 1DDDh-1DE4h are variables outside the image. On the
+development adapter (revision 3 or later) with extension v0.15 loaded, an
+unmasked comparison differed in exactly these bytes: the hooks 002Fh-0030h
+and 0036h, and 11CBh-11CCh, 11EAh-11EBh. The shim and the loader compare
+with those skipped (shim spec section 2, step 6).
+
 ## Cautions
 
 - **Feature register (opcode 0Fh, port +407h) is written to the boot EEPROM**

@@ -62,4 +62,30 @@ int u48_ext_unhook(HANDLE h);
    or 0 with the reason in why. */
 int u48_ext_load(HANDLE h, const U48Extension *e, char *why, int why_size);
 
+/* ---- The stock firmware in RAM against its copy in the boot EEPROM ------------
+   The FX2 boots the stock firmware from the EEPROM (Cypress "C2" image:
+   an 8-byte header, then records of length, address and data). RAM that
+   no longer matches the EEPROM means a damaged stock firmware (e.g. after
+   a brown-out that did not reset the FX2); only unplugging the adapter
+   restores it. Bytes the stock firmware or the extension change while
+   running are skipped (u48_ext.c). */
+
+typedef struct {
+    BYTE image[U48_EXT_RAM_SIZE];
+    BYTE present[U48_EXT_RAM_SIZE];     /* 1 where the EEPROM image gives a byte */
+    unsigned bytes;                     /* bytes given for 0000h..3FFFh */
+} U48StockImage;
+
+/* Reads the boot image from the EEPROM. Returns 1, or 0 with the reason in
+   why. */
+int u48_stock_read_eeprom(HANDLE h, U48StockImage *s, char *why, int why_size);
+
+/* Compares the adapter's RAM with s. known_build: the fingerprint matched
+   (USB2LPT2 of 2011-09-22), so the bytes that build changes while running
+   are known and skipped; otherwise only the hooks are skipped and a
+   difference may be harmless. Returns 1 if equal; 0 if not, with the count
+   in *differences and a description in why; -1 if reading the RAM failed. */
+int u48_stock_compare(HANDLE h, const U48StockImage *s, int known_build,
+                      unsigned *differences, char *why, int why_size);
+
 #endif

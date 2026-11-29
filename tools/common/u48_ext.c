@@ -261,6 +261,126 @@ static int verify(HANDLE h, const U48Extension *e, char *why, int why_size)
     return 1;
 }
 
+/* ---- The stock firmware against the EEPROM -------------------------------------- */
+
+#define EEPROM_SIZE      0x4000         /* the largest boot EEPROM the image may use */
+#define C2_HEADER_LEN    8              /* C2, VID, PID, DID, configuration byte */
+#define C2_LAST_RECORD   0x8000         /* length bit 15: the final record (CPUCS) */
+
+/* Bytes the USB2LPT2 firmware of 2011-09-22 rewrites itself while running
+   (found in its source; addresses from that build):
+     11CBh..11CCh  PatchW: LCALL target, set before every long EP0 transfer
+     11EAh..11EBh  PatchR: the same for reads (also the HID report descriptor)
+     1839h 1867h 186Fh 19ADh 19FCh  LED bit addresses (setb/cpl/clr Led),
+     1875h 19E0h                    and of Led2: changed at start-up on
+                                    revision-2 boards only */
+static const WORD stock_volatile[] = {
+    0x11CB, 0x11CC, 0x11EA, 0x11EB,
+    0x1839, 0x1867, 0x186F, 0x19AD, 0x19FC, 0x1875, 0x19E0
+};
+
+/* The hooks the extension (or a loader) patches: 002Fh..0030h (opcode
+   hook), 0036h (main-loop hook; 0037h..0038h are not in the image). */
+static int is_hook(unsigned a)
+{
+    return (a >= U48_EXT_HOOK_ADDR && a < U48_EXT_HOOK_ADDR + U48_EXT_HOOK_LEN)
+        || a == U48_EXT_MAIN_HOOK_ADDR;
+}
+
+static int is_volatile(unsigned a)
+{
+    unsigned i;
+    for (i = 0; i < sizeof stock_volatile / sizeof stock_volatile[0]; i++)
+        if (stock_volatile[i] == a) return 1;
+    return 0;
+}
+
+/* Reads EEPROM bytes [from, from + len) into a buffer kept across calls:
+   the image is read in 1 KB chunks, each only once. */
+static int eeprom_bytes(HANDLE h, BYTE *eeprom, BYTE *have, unsigned from, unsigned len)
+{
+    unsigned a;
+    if (from + len > EEPROM_SIZE) return 0;
+    for (a = from & ~(XRAM_CHUNK - 1); a < from + len; a += XRAM_CHUNK)
+        if (!have[a / XRAM_CHUNK]) {
+            if (!usb2lpt_eeprom_read(h, (WORD)a, eeprom + a, XRAM_CHUNK)) return 0;
+            have[a / XRAM_CHUNK] = 1;
+        }
+    return 1;
+}
+
+int u48_stock_read_eeprom(HANDLE h, U48StockImage *s, char *why, int why_size)
+{
+    static BYTE eeprom[EEPROM_SIZE];
+    BYTE have[EEPROM_SIZE / XRAM_CHUNK];
+    unsigned at = C2_HEADER_LEN, records = 0;
+
+    memset(s, 0, sizeof *s);
+    memset(have, 0, sizeof have);
+    if (!eeprom_bytes(h, eeprom, have, 0, C2_HEADER_LEN)) {
+        say(why, why_size, "Reading the boot EEPROM failed (Win32 error %lu)", (unsigned long)GetLastError());
+        return 0;
+    }
+    if (eeprom[0] != 0xC2) {
+        say(why, why_size, "The boot EEPROM holds no firmware image (first byte %02Xh, not C2h)", eeprom[0]);
+        return 0;
+    }
+    for (;;) {
+        unsigned len, addr, i;
+        if (!eeprom_bytes(h, eeprom, have, at, 4)) break;
+        len = (eeprom[at] << 8) | eeprom[at + 1];
+        addr = (eeprom[at + 2] << 8) | eeprom[at + 3];
+        if (len & C2_LAST_RECORD) {             /* releases the CPU from reset: not RAM */
+            if (!records) break;
+            return 1;
+        }
+        if (len == 0 || len > 1023 || addr + len > U48_EXT_RAM_SIZE
+            || !eeprom_bytes(h, eeprom, have, at + 4, len))
+            break;
+        for (i = 0; i < len; i++) {
+            s->image[addr + i] = eeprom[at + 4 + i];
+            s->present[addr + i] = 1;
+        }
+        s->bytes += len;
+        records++;
+        at += 4 + len;
+    }
+    say(why, why_size, "The firmware image in the boot EEPROM could not be read or is malformed "
+        "(at EEPROM address %04Xh, after %u record(s))", at, records);
+    return 0;
+}
+
+int u48_stock_compare(HANDLE h, const U48StockImage *s, int known_build,
+                      unsigned *differences, char *why, int why_size)
+{
+    static BYTE ram[U48_EXT_RAM_SIZE];
+    unsigned a, i, first = 0;
+
+    *differences = 0;
+    for (a = 0; a < U48_EXT_RAM_SIZE; a += XRAM_CHUNK) {
+        for (i = a; i < a + XRAM_CHUNK && !s->present[i]; i++)
+            ;
+        if (i == a + XRAM_CHUNK) continue;
+        if (!usb2lpt_xram_read(h, (WORD)a, ram + a, XRAM_CHUNK)) {
+            say(why, why_size, "Reading the adapter's RAM failed (Win32 error %lu)", (unsigned long)GetLastError());
+            return -1;
+        }
+    }
+    for (a = 0; a < U48_EXT_RAM_SIZE; a++) {
+        if (!s->present[a] || is_hook(a) || (known_build && is_volatile(a))) continue;
+        if (ram[a] != s->image[a]) {
+            if (!*differences) first = a;
+            ++*differences;
+        }
+    }
+    if (*differences) {
+        say(why, why_size, "%u byte(s) of the stock firmware in RAM differ from the boot EEPROM, "
+            "the first at %04Xh (RAM %02X, EEPROM %02X)", *differences, first, ram[first], s->image[first]);
+        return 0;
+    }
+    return 1;
+}
+
 int u48_ext_load(HANDLE h, const U48Extension *e, char *why, int why_size)
 {
     unsigned version = 0;

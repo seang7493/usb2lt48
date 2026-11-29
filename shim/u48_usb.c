@@ -185,6 +185,43 @@ int u48_usb_adapter_present(void)
     return find_adapter(NULL);
 }
 
+/* The stock firmware in RAM against the boot EEPROM. The EEPROM image is
+   read on every connect (read_eeprom = 1; another adapter may have been
+   plugged in) and kept for the check after EXTENSION_CORRUPT. Returns 0
+   (reason in why) only for a known build whose RAM differs: that firmware
+   is damaged and only unplugging restores it. A check that cannot be made,
+   or differences in a forced unknown build, are only logged. */
+static U48StockImage stock;
+static int stock_ready, stock_known;
+
+static int check_stock(HANDLE h, int known_build, int read_eeprom, char *why, int why_size)
+{
+    char text[300];
+    unsigned differences = 0;
+    DWORD t0 = GetTickCount();
+    int r;
+    if (read_eeprom) {
+        stock_known = known_build;
+        stock_ready = u48_stock_read_eeprom(h, &stock, text, sizeof text);
+        if (!stock_ready) {
+            LOG(("u48: stock firmware not checked: %s\n", text));
+            return 1;
+        }
+    }
+    if (!stock_ready) return 1;
+    r = u48_stock_compare(h, &stock, stock_known, &differences, text, sizeof text);
+    if (r == 1) {
+        LOG(("u48: stock firmware matches the EEPROM (%u bytes, %lu ms)\n", stock.bytes,
+             (unsigned long)(GetTickCount() - t0)));
+        return 1;
+    }
+    LOG(("u48: %s\n", text));
+    if (r == -1 || !stock_known) return 1;
+    _snprintf(why, (size_t)why_size, "The USB2LPT adapter's firmware is damaged: %s. "
+              "Unplug the adapter and plug it in again (this reloads its firmware).", text);
+    return 0;
+}
+
 /* Opens the first supported adapter, loads the extension if it is not
    there, posts the reads. Returns 1, -1 if no adapter is plugged in, 0 on
    another failure (reason in why). */
@@ -193,7 +230,7 @@ static int connect(U48Usb *u, char *why, int why_size)
     static Usb2lptAdapter adapter;
     HANDLE h;
     BYTE usbcs = 0;
-    int i;
+    int i, known_build;
 
     if (!find_adapter(&adapter)) {
         _snprintf(why, (size_t)why_size, "No supported USB2LPT 1.7 (FX2) adapter is plugged in.");
@@ -205,7 +242,8 @@ static int connect(U48Usb *u, char *why, int why_size)
                   (unsigned long)GetLastError());
         return 0;
     }
-    switch (usb2lpt_check_firmware(h)) {
+    known_build = usb2lpt_check_firmware(h);
+    switch (known_build) {
     case 0:
         _snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
                   "(USB2LPT2 of 2011-09-22). To try anyway, at your own risk, set "
@@ -214,7 +252,12 @@ static int connect(U48Usb *u, char *why, int why_size)
         return 0;
     case 2:
         LOG(("u48: unknown stock firmware, forced by USB2LT48_FORCE_FIRMWARE\n"));
+        known_build = 0;
         break;
+    }
+    if (!check_stock(h, known_build, 1, why, why_size)) {
+        CloseHandle(h);
+        return 0;
     }
     if (u48_ext_matches(h, &extension)) {
         LOG(("u48: the extension is already loaded\n"));
@@ -406,6 +449,8 @@ static int usb_reload(void *ctx)
     U48Usb *u = ctx;
     char why[300];
     if (!ready(u)) return 0;
+    /* Whatever damaged the extension may have damaged the stock firmware */
+    if (!check_stock(u->h, 0, 0, why, sizeof why)) return 0;
     if (!u48_ext_unhook(u->h) || !u48_ext_load(u->h, &extension, why, sizeof why)) {
         LOG(("u48: loading the extension again failed: %s\n", why));
         return 0;
