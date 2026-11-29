@@ -151,6 +151,14 @@ against a 5.x header):
   (`dwPort; cmdTrans; ...`), and `RP_BYTE` = 10 / `WP_BYTE` = 13 match your
   0x0A / 0x0D. Your `WD_Transfer_t` has OpCode first. **[Q]** Worth
   checking against a capture.
+  **Resolved 2026-11-29 by a capture:** DataMan-48 through the shim
+  (`USB2LT48_LOG`, 2026-11-28) made six IOCTL_02 transfers. Read with
+  cmdTrans first, they are RP_BYTE (0Ah) / WP_BYTE (0Dh) on ports 37Ah
+  (control) and 77Ah (ECR): the control register and ECR read before
+  KP_OPEN and written back after KP_CLOSE. With the port first they would
+  be command 37Ah on port 0Ah. The driver spec's order (cmdTrans, then
+  dwPort) is right; Data is used as a byte (written values carry stale
+  upper bytes).
 - `WD_SLEEP { dwMicroSeconds; dwOptions }` matches `WD_Sleep_t`.
 
 ### 3.4 [DESIGN] What the old timeout really meant

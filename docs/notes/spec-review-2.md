@@ -30,7 +30,7 @@ Severity tags as in round 1: **[SAFETY]** · **[DESIGN]** · **[FIX]** ·
 | 2.3 | Notes (data idle high, latch, nReset, T.B.C.) | Idle-high **done** (§4.4.1 step 2). Timings still **T.B.C.** (parallel spec FIXME) — waits for the extension and the scope. |
 | 3.1 | IOCTL_03 code, IOCTL_1B, LTPortSpec order, KPOpen field | **Done.** Initializer is now `( 0x378, 20000 )`, handle field is `hKernelPlugIn`. Round-1 question 5 is answered. |
 | 3.2 | RequestSize WORD | **Done.** |
-| 3.3 | Jungo structures | **Done** (renamed; WD_TRANSFER order note added). |
+| 3.3 | Jungo structures | **Done** (renamed; WD_TRANSFER order note added). WD_TRANSFER order **resolved 2026-11-29 by a capture** (DataMan-48's IOCTL_02 calls: cmdTrans first, then dwPort; review 1, 3.3). |
 | 3.4 | Old timeout is an iteration count | **Decided** 2026-11-24: original units from the shim, scaling in the FX2. See 2.6. |
 | 3.5 | Shim notes: hooks process-wide, resume data, status image bits 2..0 | Hooks: **not in the shim spec** (the spec never says how the shim is attached; see 2.11). Resume data: covered by the reply's StrobeCount. Status bits 2..0: **open** (question 7). |
 | 4.1 | IOCTL table | **Done.** |
