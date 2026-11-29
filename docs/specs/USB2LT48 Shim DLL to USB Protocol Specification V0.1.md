@@ -603,6 +603,8 @@ The shim DLL has three layers:
 
 The hooks of shim mode are thin wrappers around these same exports, so both modes run identical code, and recorded application traffic can be replayed through the plain DLL.
 
+Programs written for the shim can also call **U48_SetOptions** (DWORD options; returns the options in force before) before their first KP_OPEN. The only option so far is **U48_OPTION_NO_LT48_RESET** (0x00000001): the first session does not reset the LT48 (5.7). The application never calls it.
+
 ### 5.3. Handles
 
 U48_CreateFileA / U48_CreateFileW on `\\.\WINDRVR` return a real Windows handle to the NUL device (`\\.\NUL`, opened non-inheritable), so the application can pass it to any Windows function without harm. The DLL keeps a table of the handles it issued.
@@ -629,7 +631,7 @@ Transfer types 12/2E (receive bytes) do not load the data bus: [1] expects the o
 
 The shim DLL hard-resets the LT48 with ChangeOperatingMode **LT48_RESET** (section 4.4.1), keeping a powered Driver Board powered:
 
-- **When the first session of a process opens** (the first KP_OPEN), with the entry into USB2LT48_MODE, so the application does not depend on the state an earlier program left the LT48 in. A later session of the same process (KP_OPEN after the last KP_CLOSE) does not reset it: the old driver did not touch the LT48 at KP_OPEN, and what the application loaded into it (soft opcodes, an FPGA configuration) must survive. If the first reset could not be made (no Driver Board), the next session tries it. Re-entering the mode after a fault (a lost reply, a USB fault, EXTENSION_CORRUPT) does not reset the LT48 again.
+- **When the first session of a process opens** (the first KP_OPEN), with the entry into USB2LT48_MODE, so the application does not depend on the state an earlier program left the LT48 in. A program that set **U48_OPTION_NO_LT48_RESET** (5.2) is not reset, so it can build on what an earlier run of it set (the LT48 debugging tool does). A later session of the same process (KP_OPEN after the last KP_CLOSE) does not reset it: the old driver did not touch the LT48 at KP_OPEN, and what the application loaded into it (soft opcodes, an FPGA configuration) must survive. If the first reset could not be made (no Driver Board), the next session tries it. Re-entering the mode after a fault (a lost reply, a USB fault, EXTENSION_CORRUPT) does not reset the LT48 again.
 - **When the application resets it.** [1] drives nReset through bit 1 of the printer port's control register (base + 2; bit 1 = '1' drives the pin low), with IOCTL_26_SLEEP to time the pulse. The shim DLL keeps the last byte written to the control register with IOCTL_02/03 (WP_BYTE). When bit 1 goes from '0' to '1' (nReset asserted: the pin's falling edge, on which the LT48 starts its own reset, LabTool-48 parallel interface specification, section 5.3), it resets the LT48 before the IOCTL returns. Holding nReset and releasing it do nothing, so the length of the application's pulse does not matter. The base address is taken from TT 0E/2A, or else from KP_OPEN's LTPortSpec_t, or else from the card lock (IOCTL_55). The application is not known to use this; it would appear as these IOCTL calls.
 
 If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in a message box that the LT48 did not restart and may need to be switched off and on, and carries on in USB2LT48_MODE.

@@ -102,6 +102,9 @@ build\usb2lpt_probe.exe --list | --no-timing | --overlapped   (also --force-firm
 tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
+build\lt48_debug.exe ["dac vccp 5.00V" "connect vccp 40" ...]   LT48 hardware debugging: DACs,
+                                              routing (break before make), memory; no args = prompt;
+                                              no LT48 reset, nothing undone on exit (tools/lt48_debug)
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
                                               byte checked (ZIF socket empty; Ctrl+C stops)
 build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with the shim

@@ -176,6 +176,20 @@ static void log_printf(const char *format, ...)
     fflush(log_file);
 }
 
+static DWORD options;               /* U48_OPTION_*, from U48_SetOptions */
+
+DWORD WINAPI U48_SetOptions(DWORD new_options)
+{
+    DWORD old;
+    u48_driver_if_init();
+    EnterCriticalSection(&lock);
+    old = options;
+    options = new_options;
+    log_printf("U48_SetOptions %08lX\n", (unsigned long)new_options);
+    LeaveCriticalSection(&lock);
+    return old;
+}
+
 void u48_driver_if_init(void)
 {
     char path[MAX_PATH];
@@ -414,7 +428,8 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
            touched the LT48 at KP_OPEN, and what the application loaded
            into it (soft opcodes, an FPGA configuration) must survive a
            KP_CLOSE and KP_OPEN. */
-        if (!process_reset_done) u48_session_request_reset(&session);
+        if (!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET))
+            u48_session_request_reset(&session);
         switch (u48_session_enter(&session)) {
         case RC_SUCCESS: break;
         case RC_LT48_RESET_FAILED:

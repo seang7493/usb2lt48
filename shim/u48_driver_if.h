@@ -33,4 +33,13 @@ BOOL WINAPI U48_CloseHandle(HANDLE h);
    entries patched. */
 DWORD WINAPI U48_InstallHooks(LPVOID unused);
 
+/* Normal-DLL mode only: options for the sessions this process opens, for
+   programs written for the shim (shim spec 5.7). Call before the first
+   KP_OPEN. Returns the options in force before the call.
+   U48_OPTION_NO_LT48_RESET: do not hard-reset the LT48 when the first
+   session opens, so that what an earlier run set in it (DACs, relays, soft
+   opcodes) stays. The application's own nReset still resets it. */
+#define U48_OPTION_NO_LT48_RESET 0x00000001u
+DWORD WINAPI U48_SetOptions(DWORD options);
+
 #endif

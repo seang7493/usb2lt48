@@ -222,7 +222,7 @@ Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[
 Tl,Tm - Timer LSB,MSB [10ths of a millisecond]
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
 Ld - LED bitmask. 01h = Orange(D47), 02h = Red(D42), 04h = Green(D32)
-P1 - ( Pin_Number[1-48]-1 ) << 1 + ( Pin_State[0-1] ) << 0
+P1 - ( Pin_Number[1-48]-1 ) << 1 + ( Pin_State[0-1] ) << 0   (state 1 -> connect, 0 -> disconnect; measured with LABTOOL_OP_1C)
 P2 - ( Pin_Number[1-48]-1 ) << 2 + ( Pin_State[0-3] ) << 0   (state [0-3] -> (Output_Low,Output_High,Input_Expecting_Low,Input_Expecting_High) )
 AA - Literal 0AAh, The first confirmation byte
 55 - Literal 055h, The second confirmation byte

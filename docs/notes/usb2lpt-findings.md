@@ -544,6 +544,12 @@ SCPI lists); everything here was found by trying.
   trigger point is sample 5000.
 - The 1,024-byte preamble is binary; the memory depth (10000) is at
   offset 34. The rest is not decoded.
+- **`:HORIzontal:SCALe` ignores some spellings without an error**
+  (2026-11-29): `1ms` and `2ms` were ignored, `1.0ms` and `500us` taken
+  (`20us`, `20ms`, `200ms`, `500ms` had worked before). Always read the
+  scale back. From about 100 ms/div the scope rolls (`:TRIGger:STATus?`
+  SCAN): the first samples of a read are then seconds old, so a "live"
+  reading after a change shows the past.
 
 ### Driver Board power-up and power-down (2026-11-27, test plan 7.3 C)
 
@@ -1301,6 +1307,34 @@ DONE, CH4 nStrobe. Times from the 5 V crossing 2.5 V:
 - Before this run, the adapter dropped off USB 9.9 s into a first NOP loop
   while probes were being moved (Win32 error 433, then 1617); replugged,
   extension loaded again, self-test passed.
+
+## The LT48 debugging tool: routing polarity and VCCP (2026-11-29)
+
+`tools/lt48_debug` through the DLL; scope CH1 (10x, 2 V/div) on socket
+pin 40, ZIF socket empty. (A first run read seconds-old data from a
+rolling 200 ms/div display, see "The scope over USB"; these are from a
+checked 1 ms/div.) Pin 40 reads 0.31 V with nothing on it: that is the
+trace's offset, taken off below.
+
+- **P1's Pin_State: 1 = connect, 0 = disconnect.** From the safe state
+  (LABTOOL_OP_49) with VCCP at code 100 (5.00 V), LABTOOL_OP_1C with 4Fh
+  (pin 40, state 1) put 5.05 V on pin 40; 4Eh (state 0) left it at 0 V,
+  and after 4Fh, 4Eh took it off again. One routing command per attempt,
+  from the safe state, so only one supply could be on the pin.
+- **Vn 0 = VCCP** for LABTOOL_OP_10 (the code above set VCCP).
+- **VCCP on pin 40** (`connect vccp 40`, then `dac vccp`):
+
+  | Code (nominal) | Pin 40 |
+  |---|---|
+  | 40 (2.00 V) | 2.02 V |
+  | 100 (5.00 V) | 5.05 V |
+  | 160 (8.00 V) | 8.09 V |
+  | 200 (10.00 V) | 10.11 V |
+  | 240 (12.00 V) | 10.60 V: limited |
+
+  Right after LABTOOL_OP_49, before any `dac vccp`, it gave 1.05 V. The
+  scope is good to a few percent only: a calibration needs a meter.
+- The pull-up DAC (0..15) did not move pin 40 with nothing routed to it.
 
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 

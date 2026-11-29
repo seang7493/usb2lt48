@@ -177,7 +177,11 @@ BufferPtr and ResumeData follow from the number of strobes produced.
 - The first session of a process (the first KP_OPEN) also hard-resets
   the LT48 (LT48_RESET, about 0.36 s; shim spec 5.7). Later sessions of
   the same process (KP_OPEN after the last KP_CLOSE, as DataMan-48 does)
-  do not, so what the application loaded into the LT48 survives. If the reset is not
+  do not, so what the application loaded into the LT48 survives.
+  A program written for the shim can call `U48_SetOptions
+  (U48_OPTION_NO_LT48_RESET)` before its first KP_OPEN: then not even the
+  first session resets the LT48 (`tools/lt48_debug` uses it, so each run
+  builds on what the last one set). If the reset is not
   confirmed, a message box says so and the session goes on.
 
 ## Known difference from the old driver

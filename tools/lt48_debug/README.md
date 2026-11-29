@@ -1,0 +1,106 @@
+# lt48_debug - LT48 hardware debugging tool
+
+Sets the LT48's programming-voltage DACs, the pull-up DAC, the over-current
+limit, the supply routing (relays and virtual relays), the VHH shift
+registers and memory directly. It is meant for troubleshooting the hardware
+and for calibrating the programming voltage supplies: set a rail, route it
+to a socket pin, measure, adjust.
+
+It talks to the LT48 through the shim DLL (`usb2lt48.dll`, normal-DLL mode)
+with the commands of the LabTool-48 parallel interface spec, section 8,
+nothing else.
+
+**Keep the ZIF socket empty** unless you know what the settings do to the
+device in it.
+
+## Build and run
+
+```
+tools\build_shim.cmd                   builds build\lt48_debug.exe with the DLL
+build\lt48_debug.exe "dac vccp 5.00V" "connect vccp 40"
+build\lt48_debug.exe                   interactive: lt48> prompt, "help", "quit"
+build\lt48_debug.exe --reset ...       hard-reset the LT48 when connecting
+```
+
+`usb2lt48.dll` must be next to the exe. With commands on the command line
+(one quoted argument each), they run in order and the tool exits; it stops
+at the first error (exit code 1). Without commands it prompts.
+
+**Nothing is undone on exit**, and the LT48 is not reset when the tool
+connects (`U48_SetOptions(U48_OPTION_NO_LT48_RESET)`, shim spec 5.2): what
+one run sets stays for the next run. `safe` (LABTOOL_OP_49) or `reset`
+returns it to the safe state. Leaving the tool powers the Driver Board down;
+the LT48 keeps its own state.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `dac vccp\|vhh1a\|vhh1b\|vhh2 V` | rail DAC (OP_10): a code 0..255, or volts with a V suffix (`5.00V`); VCCP 50 mV, VHH 100 mV per code |
+| `pullup V` | pull-up DAC (OP_0F): 0..15, or volts (333 mV per code) |
+| `pulldir 0\|15` | pull direction (OP_11) |
+| `ilimit CODE ENABLE` | over-current DAC 0..15 and its enable byte (OP_56), both raw |
+| `connect SUPPLY PIN` | routes vccp, gnd, vgnd, vhh1a, vhh1b or vhh2 to a socket pin |
+| `disconnect SUPPLY\|all PIN` | takes one, or every, supply off a pin |
+| `shift vhh1a\|vhh1b B B B B` | writes a VHH shift register directly (OP_44, OP_45) |
+| `peek ADDR [N]` / `poke ADDR B ...` | external memory (OP_43/3A, OP_42/39): the DAC and relay registers of spec 9.4 |
+| `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh hold the last values written to the VHH shift registers |
+| `eeprom top\|bottom ADDR [N]` | reads a board EEPROM (OP_3E) |
+| `sense` | gentle sense of the socket pins (OP_47, 12 bytes) |
+| `leds [orange] [red] [green] \| off` | LEDs (OP_40) |
+| `version` | the firmware version string (OP_51) |
+| `safe` | back to the safe state (OP_49) |
+| `reset` | hard reset through nReset |
+| `raw OP [B ...] [read N]` | any command: the opcode, the bytes after it, and how many bytes it returns |
+| `delay MS`, `pause` | wait; wait for Enter (to take a reading) |
+
+Numbers are decimal or 0x hex; socket pins 1..48.
+
+**Break before make.** Only one VCC, VHH or GND may be on a pin (spec,
+section 8). `connect` first disconnects every other supply that can reach
+the pin, waits 50 ms, and only then connects. It refuses a pin the supply
+cannot reach:
+
+| Supply | Command | Reaches pins |
+|---|---|---|
+| vccp | OP_1C (relay VCC) | 25, 34, 36, 38, 40, 44, 46 |
+| gnd | OP_1D (relay GND) | 15, 24, 34 |
+| vgnd | OP_1E (virtual GND) | all |
+| vhh1a | OP_20 | odd pins |
+| vhh1b | OP_21 | even pins |
+| vhh2 | OP_22 | all |
+
+`shift`, `poke` and `raw` write the hardware directly and bypass this.
+
+## How commands are sent
+
+The opcode goes as TT 1D (command mode), the bytes after it as TT 2C, and
+the bytes a command returns are read by strobing the padding byte D0h: the
+first with TT 26 (it comes back on the strobe after the last byte sent),
+the others with TT 2E. A transfer that times out leaves the LT48 possibly
+out of step; `reset` brings it back.
+
+## TENTATIVE
+
+Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
+(findings, "The LT48 debugging tool"). Still to be confirmed:
+
+- DAC numbers 1 and 2: section 8 gives Vn 1 = VHH1B, 2 = VHH1A (the tool
+  follows it); the memory map (spec 9.4) has C001 = VHH1A, C002 = VHH1B.
+- `eeprom`: Nn taken as a count of bytes. If it counts words, a read
+  leaves the LT48 out of step.
+- `ilimit`'s enable byte and `pulldir`'s meaning are sent raw.
+
+## Tried
+
+On the LT48, ZIF socket empty (2026-11-29): `version`, `leds`, `iram`,
+`peek`, `sense`; VCCP at 5.00 V connected to pin 40 and disconnected; VHH2
+at 5.0 V connected to pin 2 and disconnected (break before make sent the
+other supplies' disconnects first); the LT48 stayed in step (`version`
+afterwards). A second run starts without a reset (about 0.4 s).
+
+With the scope on pin 40: `connect vccp 40` and `dac vccp` 2.00, 5.00,
+8.00, 10.00 V gave 2.02, 5.05, 8.09, 10.11 V; 12.00 V gave only 10.60 V
+(the rail is limited there); `disconnect vccp 40` took it off. Use a meter
+for a calibration: the scope is good to a few percent. VHH1A, VHH1B and
+VHH2 are not measured yet.
