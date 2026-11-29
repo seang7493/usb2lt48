@@ -124,7 +124,7 @@ has build tasks.
 Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
 can hang until the adapter is unplugged.
 
-## Where things stand (2026-11-27)
+## Where things stand (2026-11-29)
 
 - Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
   resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
@@ -263,13 +263,16 @@ can hang until the adapter is unplugged.
   fails in the first round; not even with every delay 15x longer;
   findings, "10 m cable: does not work"). The limit lies between 3 m
   and 10 m.
+- **12-hour stress run on v0.14** over 1.8 m (2026-11-28/29): 3.45
+  billion strobes through the DLL, every byte checked, no failures; all
+  3.1 million planted failing vectors reported exactly.
 
 ## Next steps
 
-1. Pin timing on the scope and the delay trims: done (v0.13). Left of
-   test plan 7.2/7.3: a long stress run on v0.14 over 1.8 m (the cable
-   checks are done). Hub, other USB traffic and CPU load: not run
-   (owner: outside our control). More of the application
+1. Pin timing on the scope and the delay trims: done (v0.13). Test plan
+   7.2/7.3: done (cable checks, 12 h stress run on v0.14 over 1.8 m).
+   Hub, other USB traffic and CPU load: not run (owner: outside our
+   control). More of the application
    through the shim (owner runs it): programming a device. The XP build.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: a USB fault looks to the application like a

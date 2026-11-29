@@ -1043,6 +1043,27 @@ The sweep's 120-cycle base no longer assembled on v0.13 (the read loop's
 loops' four error exits `ajmp` (same size and cycles, error path only;
 pin timing unchanged, emulator tests pass).
 
+### 12-hour LT48 stress test, extension v0.14 (2026-11-28/29)
+
+`test_shim_stress --seconds 43200` overnight over the 1.8 m cable, the
+extension bundled in the DLL, the ZIF socket empty. Seed 97766093,
+17:06 to 05:06.
+
+| Round | Rounds | Failures | Strobes | us per strobe |
+|---|---|---|---|---|
+| echo38 | 6,289,016 | 0 | 1,641,033,652 | 11.37 |
+| vectors | 6,292,507 | 0 | 1,641,817,232 | 11.72 |
+| ver2E | 2,095,346 | 0 | 77,527,839 | 25.30 |
+| ver35 | 2,099,681 | 0 | 77,688,197 | 25.29 |
+| echo23 | 4,190,328 | 0 | 12,570,984 | 107.35 |
+
+3.45 billion strobes, every byte checked, no failures; all 3,134,907
+planted failing vectors reported exactly. The extension ran with every
+pin delay at its trimmed value (v0.13) and the head starts for data and
+nCommand (v0.10, v0.12). Per strobe it was 2-3% slower than the v0.11
+run (echo38 11.37 against 11.04 us), in line with v0.12's later first
+Busy sample.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket
