@@ -34,6 +34,7 @@ T_HOLD = 0.3        # data after nStrobe's rising edge
 T_SEND = 0.2        # Busy valid this long after nStrobe's rising edge
 T_BACK = 0.5        # BackData valid this long after Busy falls
 T_MUX = 0.1         # BackData valid this long after BackMux changes
+T_RSTMIN = 5.3      # nReset: shortest low pulse the LT48 acts on
 DETECT_TAU = 2.0    # 100K into ~20 pF on PD0
 PD2_SETTLE = 1.0    # divider on PD2 after the LT48's nStrobe rises
 
@@ -76,6 +77,21 @@ class Hardware:
         self.pd0_v = 0.0
         self.pd0_t = 0.0
         self.powered_since = None
+        # nReset (parallel spec 5.3; as measured on the LT48): a low pulse
+        # of at least T_RSTMIN resets the peripherals (Busy cleared), which
+        # then ignore strobes for periph_us; pulses in that time change
+        # nothing. mcu_reset(n) says whether the n-th effective pulse also
+        # resets the MCU, which is then busy until boot_us after the pulse:
+        # a strobe in that time keeps Busy high until then.
+        self.mcu_reset = lambda n: True
+        self.periph_us = 37000.0
+        self.boot_us = 326000.0
+        self.periph_until = -1e9
+        self.reset_pulses = 0
+        self.mcu_resets = 0
+        self.reset_low_at = None
+        self.boot_until = -1e9
+        self.lost_strobes = 0
 
     def attach(self, cpu):
         cpu.hw = self
@@ -162,8 +178,11 @@ class Hardware:
                                % (t - self.release_time))
         if new["backmux"] != old["backmux"]:
             self.backmux_changed = t
-        if not new["nreset"] and self.board_powered():
-            self.hazard("nReset driven low with the Driver Board powered")
+        if new["nreset"] != old["nreset"]:
+            if not new["nreset"]:
+                self.reset_low_at = t + T_FALL
+            elif self.reset_low_at is not None:
+                self.reset_pulse(self.reset_low_at, t + T_RISE)
         if new["pd0_driven"] and not new["pd0_level"] and not old["pd0_driven"]:
             self.checks += 1
         if not new["power"] and old["power"]:
@@ -177,6 +196,22 @@ class Hardware:
             self.powered_since = None
 
     # ---- the far side -----------------------------------------------------
+    def reset_pulse(self, low, high):
+        """An nReset low pulse at the LT48 from low to high (us)."""
+        if not (self.board_powered() and self.lt48_powered):
+            return
+        if high - low < T_RSTMIN:
+            self.violation("nReset low for only %.2f us" % (high - low))
+            return
+        if high < self.periph_until:
+            return                                      # still in reset
+        self.reset_pulses += 1
+        self.busy_from = self.busy_until = -1e9         # peripheral reset
+        self.periph_until = high + self.periph_us
+        if self.mcu_reset(self.reset_pulses):
+            self.mcu_resets += 1
+            self.boot_until = high + self.boot_us
+
     def advance(self):
         """Let the LT48 see the nStrobe edges that have reached it by now."""
         while self.edges:
@@ -201,6 +236,9 @@ class Hardware:
             if t_lt - self.command_changed < T_RISE + T_SETUP:
                 self.violation("nCommand changed %.2f us before the strobe's rising edge"
                                % (t_lt - self.command_changed))
+            if t_lt < self.periph_until:
+                self.lost_strobes += 1                  # peripherals in reset
+                continue
             if self.busy_from <= t_lt < self.busy_until:
                 self.violation("strobe while Busy is high")
             if t_lt >= self.busy_until:
@@ -208,7 +246,7 @@ class Hardware:
             byte, command = self.out["data"], 0 if self.out["ncommand"] else 1
             self.received.append((byte, self.out["ncommand"]))
             self.busy_from = t_lt + T_SEND / 2
-            self.busy_until = self.busy_from + self.busy_us
+            self.busy_until = max(self.busy_from + self.busy_us, self.boot_until)
             self.reply_before = self.reply
             self.next_reply = self.response(byte, command)
         if self.t >= self.busy_until:

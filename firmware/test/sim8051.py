@@ -48,6 +48,8 @@ USBCS = 0xE680
 GPIFIDLECTL = 0xE6C2
 USBCS_HSM = 0x80
 EP6FIFOBUF = 0xF800
+RESET_DIAG = 0x3F00          # extension: LT48_RESET diagnostics in XRAM
+RESET_DIAG_LEN = 8
 
 
 def load_hex(path):
@@ -201,6 +203,9 @@ class CPU:
         if self.dptr == GPIFIDLECTL and self.hw:
             self.hw.idlectl = v
             return
+        if RESET_DIAG <= self.dptr < RESET_DIAG + RESET_DIAG_LEN:
+            self.code[self.dptr] = v            # program/data RAM, read by the PC
+            return
         if not EP6FIFOBUF <= self.dptr < EP6FIFOBUF + 0x400:
             raise Exception("movx write to %04X" % self.dptr)
         self.xdata[self.dptr] = v
@@ -226,7 +231,9 @@ class CPU:
     SPECIAL_CYCLES = {
         0x22: 4,                                    # ret
         0x02: 4,                                    # ljmp (the hooks' way up)
+        0x12: 4,                                    # lcall (between code pages)
         0xB4: 4, 0xB5: 4,                           # cjne
+        0xB8: 4, 0xB9: 4, 0xBA: 4, 0xBB: 4, 0xBC: 4, 0xBD: 4, 0xBE: 4, 0xBF: 4,
         0x80: 3, 0x40: 3, 0x50: 3, 0x60: 3, 0x70: 3,    # sjmp jc jnc jz jnz
         0x20: 4, 0x30: 4,                           # jb jnb
         0xD5: 4,                                    # djnz direct
@@ -274,6 +281,11 @@ class CPU:
             return ((pc + 2) & 0xF800) | ((op >> 5) << 8) | b1
         if op == 0x02:                              # ljmp addr16
             return (b1 << 8) | b2
+        if op == 0x12:                              # lcall addr16
+            ret = pc + 3
+            self.push(ret & 0xFF)
+            self.push(ret >> 8)
+            return (b1 << 8) | b2
         if op == 0x22:                              # ret
             hi = self.pop()
             lo = self.pop()
@@ -298,6 +310,10 @@ class CPU:
         if op == 0xB4:                              # cjne A,#data,rel
             self.C = 1 if self.A < b1 else 0
             return self.rel(pc + 3, b2) if self.A != b1 else pc + 3
+        if 0xB8 <= op <= 0xBF:                      # cjne Rn,#data,rel
+            r = I[op - 0xB8]
+            self.C = 1 if r < b1 else 0
+            return self.rel(pc + 3, b2) if r != b1 else pc + 3
         if op == 0xD5:                              # djnz direct,rel
             I[b1] = (I[b1] - 1) & 0xFF
             return self.rel(pc + 3, b2) if I[b1] else pc + 3
@@ -394,6 +410,11 @@ class CPU:
         if op == 0xD0: I[b1] = self.pop(); return pc + 2                # pop direct
         if 0x28 <= op <= 0x2F:                                          # add A,Rn
             t = self.A + I[op - 0x28]
+            self.C = 1 if t > 255 else 0
+            self.A = t
+            return pc + 1
+        if 0x38 <= op <= 0x3F:                                          # addc A,Rn
+            t = self.A + I[op - 0x38] + self.C
             self.C = 1 if t > 255 else 0
             self.A = t
             return pc + 1

@@ -60,6 +60,8 @@
 ;             delays assemble (version 0.14). The code moved above the
 ;             stock firmware (2800h); in the vector area only the version
 ;             block, the hooks and the opcode hook's LJMP (version 0.15).
+;             LT48_RESET (mode bit 5): nReset pulsed, the restart of the
+;             LT48's MCU confirmed by Busy after a NOP (version 0.16).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -89,7 +91,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     000Fh   ; version 0.15 (high byte major, low byte minor)
+EXT_VERSION     EQU     0010h   ; version 0.16 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -102,6 +104,7 @@ RC_BAD_MODE     EQU     06h
 RC_NO_DRIVER_BOARD EQU  07h
 RC_LT48_UNPOWERED EQU   08h
 RC_EXTENSION_CORRUPT EQU 09h
+RC_LT48_RESET_FAILED EQU 0Ah
 
 ; Opcode ranges and fields (protocol spec, section 4.5)
 FIRST_CONFIG_OPCODE EQU 30h     ; 0011afff: configuration operations
@@ -129,12 +132,14 @@ MODE_DRIVER_POWER   EQU 02h     ; bit 1: Driver Board powered
 MODE_LOOPBACK       EQU 04h     ; bit 2: diagnostic loopback, no pins
 MODE_RECOVERY_RESYNC EQU 08h    ; bit 3: take this request's a bit
 MODE_CHECK_EXTENSION EQU 10h    ; bit 4: check the CRC first
-MODE_RESERVED_MASK  EQU 0E0h    ; bits 7..5 of the low byte must be 0
+MODE_LT48_RESET     EQU 20h     ; bit 5: hard-reset the LT48 (with bits 0, 1)
+MODE_RESERVED_MASK  EQU 0C0h    ; bits 7..6 of the low byte must be 0
 BIT_USB2LT48        EQU 0       ; bit numbers of the flags above
 BIT_DRIVER_POWER    EQU 1
 BIT_LOOPBACK        EQU 2
 BIT_RECOVERY_RESYNC EQU 3
 BIT_CHECK_EXTENSION EQU 4
+BIT_LT48_RESET      EQU 5
 
 ; CRC-16 over the extension's fixed bytes (CHECK_EXTENSION): CCITT
 ; polynomial, MSB first, initial value FFFFh, no final XOR. The build
@@ -184,7 +189,7 @@ LOOPBACK_BUSY_NEVER EQU 0FFFFh  ; LoopbackBusyDuration: Busy never clears
 ; nibble of the LT48's reply, selected by BackMux: measured on the LT48, pin
 ; 17 high selects bits 3..0 and low selects bits 7..4.
 PIN_NSTROBE     BIT     IOA.0   ; nStrobe, DB25 pin 1
-PIN_NRESET      BIT     IOA.1   ; nReset, pin 14: kept high, never used
+PIN_NRESET      BIT     IOA.1   ; nReset, pin 14: high except in lt48_reset
 PIN_NCOMMAND    BIT     IOA.2   ; nCommand, pin 16 (low = command byte;
                                 ; latched by Busy on the Driver Board)
 PIN_BACKMUX     BIT     IOA.3   ; BackMux, pin 17
@@ -334,6 +339,58 @@ MONITOR_SETTLE_LOOPS EQU 40     ; 122 cycles, 10 us for PD0 to come back high
 POWER_SETTLE_STEPS  EQU 33      ; timer steps: at least 32 x 64 us = 2 ms for
                                 ; the supply to settle or discharge
 MONITOR_INTERVAL_STEPS EQU 16   ; check the powered board every 16 x 64 us
+
+; LT48 hard reset (ChangeOperatingMode LT48_RESET; parallel interface spec,
+; section 5.3). nReset may reset the LT48's peripherals without its MCU, so
+; each attempt is confirmed: a NOP after the pulses must keep Busy high
+; while the MCU boots. Measured on the LT48 (docs/notes/usb2lpt-findings.md,
+; "Hard reset of the LT48"): a strobe in the first 33..41 ms after the
+; pulses is lost (the peripherals are still in reset; Busy stays low), and
+; Busy clears about 326 ms after the pulses. Each attempt's Busy time is
+; kept at RESET_DIAG for the PC to read.
+        IFDEF SET_RESET_ATTEMPTS        ; for experiments, as SET_RESET_PULSES
+RESET_ATTEMPTS      EQU SET_RESET_ATTEMPTS
+        ELSE
+RESET_ATTEMPTS      EQU 3
+        ENDIF
+        IFDEF SET_RESET_PULSES          ; for experiments: /DEFINE:SET_RESET_PULSES:n
+RESET_PULSES        EQU SET_RESET_PULSES
+        ELSE
+RESET_PULSES        EQU 4       ; nReset low/high pairs per attempt (1..65535)
+        ENDIF
+        IFDEF SET_RESET_PULSE_LOOPS
+RESET_PULSE_LOOPS   EQU SET_RESET_PULSE_LOOPS
+        ELSE
+RESET_PULSE_LOOPS   EQU 40      ; 122 cycles, 10 us per phase (T_rstmin
+        ENDIF                   ; 5.3 us; the rise through the pull-up
+                                ; takes about 1 us); 0 = 256 loops, 64 us
+        IFDEF SET_RESET_SETTLE
+RESET_SETTLE_UNITS  EQU SET_RESET_SETTLE
+        ELSE
+RESET_SETTLE_UNITS  EQU 16      ; after the last pulse, wait 16 x 4.1 ms
+        ENDIF                   ; = 66 ms for the LT48's peripherals to
+                                ; come out of reset (33..41 ms measured)
+                                ; before the NOP (1..255 units of 64 steps)
+RESET_IDLE_STEPS    EQU 16      ; then Busy must be low within 1 ms
+RESET_STROBE_LOOPS  EQU 8       ; 26 cycles, 2.2 us: the NOP's strobe low,
+                                ; and from its release to the first Busy
+                                ; sample and to the data going idle
+RESET_MIN_STEPS     EQU 2344    ; TENTATIVE: Busy at least 150 ms (261 ms
+        IFDEF SET_RESET_MAX     ; measured) and at most 450 ms, then given up
+RESET_MAX_STEPS     EQU SET_RESET_MAX
+        ELSE
+RESET_MAX_STEPS     EQU 7032
+        ENDIF
+LT48_OP_NOP         EQU 00h     ; LABTOOL_OP_00, sent with nCommand low
+; Diagnostics in XRAM, above the code and outside the CRC: written by every
+; LT48_RESET, read by the PC (IOCTL_VLPT_XramRead).
+RESET_DIAG          EQU 3F00h   ; +0 attempts made, +1 ReturnCode,
+                                ; +2.. a WORD per attempt (little-endian):
+                                ; Busy time in 64 us steps after the NOP
+                                ; (RESET_MAX_STEPS or more: gave up), or
+                                ; FFFFh: Busy was high before the NOP
+RESET_DIAG_LEN      EQU 2 + 2 * RESET_ATTEMPTS
+RESET_BUSY_BEFORE   EQU 0FFFFh
 
 ; Data transfer replies (protocol spec, section 4.7.2)
 REPLY_HEADER_SIZE   EQU 4       ; ReturnCode, SequenceNumber, PacketLength, StrobeCount
@@ -607,6 +664,13 @@ change_operating_mode:
         orl     A, high_word
         orl     A, high_word+1
         jnz     mode_bad_parameter
+        ; LT48_RESET needs USB2LT48_MODE and DRIVER_POWER (not LOOPBACK,
+        ; which excludes DRIVER_POWER).
+        mov     A, R2
+        jnb     ACC.BIT_LT48_RESET, mode_flags_valid
+        anl     A, #(MODE_USB2LT48 OR MODE_DRIVER_POWER)
+        cjne    A, #(MODE_USB2LT48 OR MODE_DRIVER_POWER), mode_bad_parameter
+mode_flags_valid:
 
         ; CHECK_EXTENSION: the CRC first, before anything is changed.
         mov     A, R2
@@ -755,12 +819,18 @@ pins_ready:
         mov     lt48_unpowered, #0
         mov     monitor_stamp, TH0
         mov     A, mode_flags
-        jb      ACC.BIT_DRIVER_POWER, pin_mode_ready    ; kept powered
+        jb      ACC.BIT_DRIVER_POWER, pin_mode_powered  ; kept powered
         mov     A, R2
         jnb     ACC.BIT_DRIVER_POWER, pin_mode_ready
-        ajmp    power_up                ; A = ReturnCode
+        acall   power_up                ; A = ReturnCode
+        jnz     pin_mode_done
+pin_mode_powered:
+        mov     A, R2
+        jnb     ACC.BIT_LT48_RESET, pin_mode_ready
+        ljmp    lt48_reset              ; A = ReturnCode (second page)
 pin_mode_ready:
         mov     A, #RC_SUCCESS
+pin_mode_done:
         ret
 
 ; -----------------------------------------------------------------------------
@@ -955,6 +1025,7 @@ power_down:
         anl     mode_flags, #(0FFh XOR MODE_DRIVER_POWER)
         mov     B, #POWER_SETTLE_STEPS
         ajmp    wait_timer_steps
+
 
 ; -----------------------------------------------------------------------------
 ; monitor_if_due - check the powered Driver Board if the last check was at
@@ -2176,6 +2247,192 @@ write_reply_byte:
         ret
 
 ; =============================================================================
+; Second code page (3000h..37FFh). ACALL/AJMP reach only within a 2 KB page,
+; so the first page (EXT_CODE_START..2FFFh) holds everything on the hot
+; paths and this one the rarely run LT48 reset. Calls between the pages
+; are LCALL/LJMP. The rest of the first page is filled, so the code (and
+; the CRC over it) stays one block.
+; =============================================================================
+first_page_end:
+        IF first_page_end > EXT_CODE_START + 0800h
+        $ERROR (the first code page is full: move a routine to the second)
+        ENDIF
+        REPT    EXT_CODE_START + 0800h - first_page_end
+        DB      0FFh
+        ENDM
+second_page:
+
+; -----------------------------------------------------------------------------
+; lt48_reset - hard-reset the LT48 and confirm that its MCU restarted
+; (protocol spec, section 4.4.1, "Resetting the LT48"; parallel interface
+; spec, section 5.3). An nReset pulse may reset the LT48's peripherals but
+; not its MCU, so each attempt pulses nReset RESET_PULSES times, sends a NOP
+; and times Busy: a restarted MCU leaves Busy high while it boots, one that
+; kept running clears it within microseconds. Up to RESET_ATTEMPTS
+; attempts; each attempt's Busy time goes to RESET_DIAG in XRAM.
+; In:  pin mode, Driver Board powered, signals idle
+; Out: A = ReturnCode: RC_SUCCESS, RC_LT48_RESET_FAILED (all attempts
+;      outside the window), RC_NO_DRIVER_BOARD (board gone: switched off) or
+;      RC_LT48_UNPOWERED (PD2 went low; board stays powered)
+; Uses: A, B, DPTR, R0, R1, R3, R4, R5
+; Time: 0.33 s when the first attempt is confirmed; at most RESET_ATTEMPTS x
+;       (66 ms + 450 ms), 1.6 s
+; -----------------------------------------------------------------------------
+lt48_reset:
+        mov     DPTR, #RESET_DIAG
+        clr     A
+        mov     R0, #RESET_DIAG_LEN
+reset_clear_diag:
+        movx    @DPTR, A
+        inc     DPTR
+        djnz    R0, reset_clear_diag
+        mov     R1, #0                  ; R1 = attempts made
+reset_attempt:
+        inc     R1
+        mov     R0, #LOW(RESET_PULSES)          ; double djnz count in R5:R0
+        mov     R5, #HIGH(RESET_PULSES - 1) + 1
+reset_pulse:
+        clr     PIN_NRESET
+        mov     R3, #LOW(RESET_PULSE_LOOPS)
+        djnz    R3, $
+        setb    PIN_NRESET
+        mov     R3, #LOW(RESET_PULSE_LOOPS)
+        djnz    R3, $
+        djnz    R0, reset_pulse
+        djnz    R5, reset_pulse
+        mov     R0, #RESET_SETTLE_UNITS ; let the peripherals come out of
+reset_settle:                           ; reset
+        mov     B, #65                  ; at least 64 steps, 4.1 ms
+        lcall   wait_timer_steps        ; in the first page
+        djnz    R0, reset_settle
+
+        ; The peripheral reset clears Busy. If it stays high, this attempt
+        ; failed before the NOP.
+        acall   reset_start_count
+reset_wait_idle:
+        jnb     PIN_BUSY, reset_send_nop
+        acall   reset_count_and_monitor
+        jnc     reset_idle_counted
+        ajmp    reset_done              ; A = ReturnCode
+reset_idle_counted:
+        mov     A, R5
+        jnz     reset_idle_failed
+        mov     A, R4
+        add     A, #(256 - RESET_IDLE_STEPS)    ; C = 1 when R4 >= IDLE
+        jnc     reset_wait_idle
+reset_idle_failed:
+        mov     R4, #LOW(RESET_BUSY_BEFORE)
+        mov     R5, #HIGH(RESET_BUSY_BEFORE)
+        sjmp    reset_attempt_failed
+
+        ; The NOP, a command byte: nCommand low, the byte out while nStrobe
+        ; is held low (as in the byte loops), then back to idle.
+reset_send_nop:
+        clr     PIN_NCOMMAND
+        clr     PIN_NSTROBE
+        mov     IOB, #LT48_OP_NOP
+        mov     R3, #RESET_STROBE_LOOPS
+        djnz    R3, $
+        setb    PIN_NSTROBE
+        mov     R3, #RESET_STROBE_LOOPS ; T_hold; T_rise_0 + T_send
+        djnz    R3, $
+        mov     IOB, #IDLE_DATA_BYTE
+        setb    PIN_NCOMMAND            ; the Driver Board's latch holds it
+                                        ; from the LT48 while Busy is high
+        acall   reset_start_count
+reset_wait_boot:
+        jnb     PIN_BUSY, reset_booted
+        acall   reset_count_and_monitor
+        jc      reset_done
+        clr     C
+        mov     A, R4
+        subb    A, #LOW(RESET_MAX_STEPS)
+        mov     A, R5
+        subb    A, #HIGH(RESET_MAX_STEPS)
+        jc      reset_wait_boot
+        sjmp    reset_attempt_failed    ; too long: given up
+reset_booted:
+        acall   reset_store_steps
+        clr     C
+        mov     A, R4
+        subb    A, #LOW(RESET_MIN_STEPS)
+        mov     A, R5
+        subb    A, #HIGH(RESET_MIN_STEPS)
+        jnc     reset_confirmed         ; long enough: the MCU booted
+        sjmp    reset_next_attempt
+reset_attempt_failed:
+        acall   reset_store_steps
+reset_next_attempt:
+        cjne    R1, #RESET_ATTEMPTS, reset_attempt
+        mov     A, #RC_LT48_RESET_FAILED
+        sjmp    reset_done
+reset_confirmed:
+        mov     A, #RC_SUCCESS
+reset_done:
+        mov     DPTR, #RESET_DIAG
+        xch     A, R1
+        movx    @DPTR, A                ; attempts made
+        inc     DPTR
+        xch     A, R1
+        movx    @DPTR, A                ; ReturnCode
+        ret
+
+; R5:R4 = 0 and the timer step noted: the start of a timed Busy wait.
+reset_start_count:
+        mov     R4, #0
+        mov     R5, #0
+        mov     last_timer_step, TH0
+        ret
+
+; Adds the timer steps passed since the last call to R5:R4 (TH0 wraps every
+; 16.4 ms; the callers poll far more often), then checks the powered board.
+; Out: C = 1 with A = ReturnCode if the board has gone or the LT48 is
+;      unpowered; else C = 0
+; Uses: A, B, R0
+reset_count_and_monitor:
+        mov     A, TH0
+        mov     B, A
+        clr     C
+        subb    A, last_timer_step
+        mov     last_timer_step, B
+        add     A, R4
+        mov     R4, A
+        clr     A
+        addc    A, R5
+        mov     R5, A
+        lcall   monitor_if_due          ; in the first page
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, reset_board_gone
+        mov     A, lt48_unpowered
+        jnz     reset_lt48_unpowered
+        clr     C
+        ret
+reset_board_gone:
+        mov     A, #RC_NO_DRIVER_BOARD
+        setb    C
+        ret
+reset_lt48_unpowered:
+        mov     A, #RC_LT48_UNPOWERED
+        setb    C
+        ret
+
+; Stores R5:R4 as the Busy time of attempt R1 (1..RESET_ATTEMPTS).
+; Uses: A, DPTR
+reset_store_steps:
+        mov     A, R1
+        dec     A
+        add     A, ACC                  ; 2 bytes per attempt
+        add     A, #LOW(RESET_DIAG + 2)
+        mov     DPL, A
+        mov     DPH, #HIGH(RESET_DIAG)
+        mov     A, R4
+        movx    @DPTR, A
+        inc     DPTR
+        mov     A, R5
+        movx    @DPTR, A
+        ret
+
+; =============================================================================
 ; The expected CRC: the last two bytes of the code, high byte first. Written
 ; by tools\add_crc.py after assembling; 0000h in the assembler's output.
 ; Nothing may follow it.
@@ -2187,8 +2444,8 @@ CHECKED_CODE_BYTES  EQU extension_crc + 2 - EXT_CODE_START
         IF extension_crc + 2 > EXT_CODE_END + 1
         $ERROR (the extension does not fit in the free code area)
         ENDIF
-        IF extension_crc + 1 > (EXT_CODE_START OR 07FFh)
-        $ERROR (the code runs past its 2 KB page: ACALL/AJMP would not reach)
+        IF extension_crc + 1 > (second_page OR 07FFh)
+        $ERROR (the code runs past its second 2 KB page: ACALL/AJMP would not reach)
         ENDIF
 
         END

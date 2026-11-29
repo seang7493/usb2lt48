@@ -820,6 +820,84 @@ t("repaired: power up with the check", config(CHANGE_MODE, 40, ENTER | POWER | C
 check("powered", hw.out["power"], 1)
 t("leave", config(CHANGE_MODE, 41, LEAVE), [SUCCESS, 41])
 check_stock_pins("after leaving")
+
+# -----------------------------------------------------------------------------
+# LT48_RESET (ChangeOperatingMode bit 5): nReset pulses, a wait for the
+# LT48's peripherals to come out of reset, then a NOP whose Busy time shows
+# whether the MCU restarted. The model (sim_hw.py) is as measured: strobes
+# lost for 37 ms after a pulse, Busy until 326 ms after it.
+RESET = 0x20
+LT48_RESET_FAILED = 0x0A
+RESET_DIAG = 0x3F00
+SETTLE_US = 16 * 65 * 64                 # RESET_SETTLE_UNITS x 65 timer steps, at most
+
+
+def reset_diag():
+    """Attempts made, ReturnCode, Busy time per attempt (64 us steps)."""
+    d = code[RESET_DIAG:RESET_DIAG + 8]
+    return d[0], d[1], [d[2 + 2 * i] | d[3 + 2 * i] << 8 for i in range(3)]
+
+
+def busy_after(us_since_first_pulse, steps, slack_us=6000):
+    """Busy time that ends at the MCU's boot end, the NOP sent some time after
+    the first effective pulse."""
+    expected = (hw.boot_us - us_since_first_pulse) / 64
+    return abs(steps - expected) <= slack_us / 64
+
+
+group("LT48_RESET: parameters")
+t("without DRIVER_POWER -> BAD_PARAMETER", config(CHANGE_MODE, 1, ENTER | RESET), [BAD_PARAMETER, 1])
+t("without USB2LT48_MODE -> BAD_PARAMETER", config(CHANGE_MODE, 2, POWER | RESET), [BAD_PARAMETER, 2])
+t("with LOOPBACK -> BAD_PARAMETER", config(CHANGE_MODE, 3, ENTER_LOOPBACK | RESET), [BAD_PARAMETER, 3])
+t("bit 6 is still reserved -> BAD_PARAMETER", config(CHANGE_MODE, 4, ENTER | 0x40), [BAD_PARAMETER, 4])
+check("still out of the mode", var("mode_flags"), 0)
+
+group("LT48_RESET: the MCU restarts at the first attempt", touches_pins=True)
+timed("enter, power up, reset", config(CHANGE_MODE, 1, ENTER | POWER | RESET), [SUCCESS, 1],
+      hw.boot_us, hw.boot_us + 10000)
+attempts, rc, steps = reset_diag()
+check("diagnostics: 1 attempt, SUCCESS", (attempts, rc), (1, SUCCESS))
+report(busy_after(SETTLE_US, steps[0]), "Busy until the boot is done", "%d steps" % steps[0])
+check("one effective pulse (the others fall in the reset), MCU reset", (hw.reset_pulses, hw.mcu_resets), (1, 1))
+check("the NOP reached the LT48: 00h as a command byte", (hw.lost_strobes, hw.received[-1]), (0, (0x00, 0)))
+check("powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
+check_idle_signals("after the reset")
+t("a byte after the reset", data(opcode(FINAL_WAIT), 2, 1, [0x10]), reply(SUCCESS, 2, 1))
+
+group("LT48_RESET: the first attempt resets only the peripherals", touches_pins=True)
+hw.mcu_reset = lambda n: n > 1           # the second attempt's pulses reset the MCU
+t("enter, power up, reset", config(CHANGE_MODE, 1, ENTER | POWER | RESET), [SUCCESS, 1])
+attempts, rc, steps = reset_diag()
+check("diagnostics: 2 attempts, SUCCESS", (attempts, rc), (2, SUCCESS))
+report(steps[0] < 2, "attempt 1: Busy cleared at once (MCU kept running)", "%d steps" % steps[0])
+report(busy_after(SETTLE_US, steps[1]), "attempt 2: Busy until the boot is done", "%d steps" % steps[1])
+
+group("LT48_RESET: the peripherals stay in reset longer than the wait", touches_pins=True)
+hw.periph_us = 80000.0                   # attempt 1's NOP is lost, attempt 2's pulses too
+t("enter, power up, reset", config(CHANGE_MODE, 1, ENTER | POWER | RESET), [SUCCESS, 1])
+attempts, rc, steps = reset_diag()
+check("diagnostics: 2 attempts, SUCCESS", (attempts, rc), (2, SUCCESS))
+check("attempt 1: the NOP was lost, Busy never rose", (hw.lost_strobes, steps[0]), (1, 0))
+report(busy_after(2 * SETTLE_US, steps[1], 10000), "attempt 2: Busy until the first pulse's boot is done",
+       "%d steps" % steps[1])
+check("one effective pulse", hw.reset_pulses, 1)
+
+group("LT48_RESET: the MCU never restarts", touches_pins=True)
+hw.mcu_reset = lambda n: False
+t("enter, power up, reset -> LT48_RESET_FAILED", config(CHANGE_MODE, 1, ENTER | POWER | RESET),
+  [LT48_RESET_FAILED, 1])
+attempts, rc, steps = reset_diag()
+check("diagnostics: 3 attempts, LT48_RESET_FAILED", (attempts, rc), (3, LT48_RESET_FAILED))
+report(max(steps) < 2, "every attempt: Busy cleared at once", str(steps))
+check("3 effective pulses, one per attempt", hw.reset_pulses, 3)
+check("still powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
+hw.mcu_reset = lambda n: True
+t("again with power kept (RECOVERY_RESYNC) -> SUCCESS",
+  config(CHANGE_MODE, 2, ENTER | POWER | RESET | RESYNC), [SUCCESS, 2])
+check("the board was not power-cycled", (hw.power_ons, hw.power_offs), (1, 0))
+check("diagnostics: 1 attempt", reset_diag()[:2], (1, SUCCESS))
+t("leave", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
+check_stock_pins("after leaving")
 check_hardware()
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
 sys.exit(0 if failures == 0 else 1)

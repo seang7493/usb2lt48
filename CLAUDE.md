@@ -289,6 +289,16 @@ can hang until the adapter is unplugged.
   replug". Unmasked, the adapter differed in exactly the expected bytes;
   the loader's self-test shows a changed byte is found. The
   EXTENSION_CORRUPT path is not exercised on hardware.
+- **Extension v0.16: LT48_RESET** (ChangeOperatingMode bit 5, needs bits 0
+  and 1; new ReturnCode 0Ah LT48_RESET_FAILED; shim spec 4.4.1): 4 nReset
+  pulses, 66 ms wait, NOP, Busy must last 150..450 ms (TENTATIVE), up to 3
+  attempts; result in XRAM 3F00h. Measured: a strobe within 33..41 ms of
+  the pulses is lost, Busy clears ~326 ms after them, DONE (FPGA load) low
+  87..117 ms; 330 resets all confirmed at the first attempt, resets during
+  the bootstrap harmless (findings, "Hard reset of the LT48"). One
+  unexplained hang (stuck in the bootstrap) before that. The code now has
+  a second 2 KB page (3000h, the reset; LCALL/LJMP between the pages). The
+  shim does not use LT48_RESET yet.
 
 ## Next steps
 

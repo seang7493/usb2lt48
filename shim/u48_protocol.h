@@ -19,6 +19,7 @@ typedef unsigned long  u32;
 #define RC_NO_DRIVER_BOARD  0x07
 #define RC_LT48_UNPOWERED   0x08
 #define RC_EXTENSION_CORRUPT 0x09
+#define RC_LT48_RESET_FAILED 0x0A
 
 /* Configuration opcodes 0011afff (section 4.5) */
 #define OP_CONFIG           0x30
@@ -37,6 +38,7 @@ typedef unsigned long  u32;
 #define MODE_LOOPBACK       0x0004
 #define MODE_RECOVERY_RESYNC 0x0008
 #define MODE_CHECK_EXTENSION 0x0010
+#define MODE_LT48_RESET     0x0020  /* with MODE_USB2LT48 | MODE_DRIVER_POWER */
 
 /* Data transfer opcodes: cc nn a rrr */
 #define CC_NOT_COMMAND      0x40    /* all bytes with nCommand high */

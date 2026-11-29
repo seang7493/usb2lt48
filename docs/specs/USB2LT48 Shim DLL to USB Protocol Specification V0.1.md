@@ -304,7 +304,10 @@ The **ChangeOperatingMode** configuration option prepares or undoes the hardware
 |       |               | '0' = the request obeys the normal **a** bit rule, and entering USB2LT48_MODE sets the expected **a** to '0'.
 |     4 | CHECK_EXTENSION | '1' = check the extension's code against its CRC first (see below); valid with any other bits.
 |       |               | '0' = no check.
-| 15..5 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
+|     5 | LT48_RESET    | '1' = hard-reset the LT48 through nReset and confirm that its MCU restarted (see below).
+|       |               | Only valid together with bit 0 = '1' and bit 1 = '1'. Done after the power-up.
+|       |               | '0' = no reset.
+| 15..6 | (reserved)    | Must be '0'. Any '1' here is rejected with BAD_PARAMETER and nothing is changed.
 | 31..16 | (reserved)   | Upper flag bits, given with a preceding **HighOrderWordForNext** (zero if none). Must be '0', as above.
 ```
 
@@ -342,6 +345,15 @@ Leaving USB2LT48_MODE (bit 0 = '0'), or clearing bit 1:
 
 **Checking the extension (bit 4 = '1').** Before anything else in the request is done, the FX2 computes a CRC-16 (CCITT polynomial 0x1021, initial value 0xFFFF) over the parts of the extension that never change: the version block, the hook jumps (0x002F, 0x0026 and 0x0036) and the code, which ends with the expected CRC, stored by the build. Variables are not included. If the CRC does not match, the request fails with **EXTENSION_CORRUPT**: a powered Driver Board is switched off at once (PD1 low, signals idle, as when the Driver Board is gone), and nothing else in the request is done. The routines that would leave the mode are part of the damaged code and are not run. The shim DLL then reloads the extension. The check takes some tens of milliseconds, during which the monitoring of a powered Driver Board pauses. It is meant for opening a session and for reconnecting after a USB fault, not for every request.
 
+**Resetting the LT48 (bit 5 = '1').** An nReset pulse may reset the LT48's peripherals without its MCU (LabTool-48 parallel interface specification, section 5.3), so each attempt is confirmed by the MCU's boot time:
+
+1. Pulse nReset low several times (TENTATIVE: 4 pulses, each about 10us low and 10us high; T_rstmin is 5.3us).
+2. Wait for the LT48's peripherals to come out of reset (TENTATIVE: 66ms). A strobe in this time is lost.
+3. Busy must be low (the peripheral reset clears it); if it is still high 1ms later, the attempt has failed.
+4. Send LABTOOL_OP_00 (NOP, a command byte) and time Busy. A restarted MCU keeps it high while it boots; an MCU that kept running clears it within microseconds. The attempt is confirmed if Busy stays high for 150ms to 450ms (TENTATIVE). Waiting stops at 450ms.
+
+Up to 3 attempts are made. If none is confirmed, the request fails with **LT48_RESET_FAILED**; the Driver Board stays powered and the FX2 stays in USB2LT48_MODE. The monitoring of the Driver Board goes on during the waits (NO_DRIVER_BOARD, LT48_UNPOWERED as in a data transfer). A confirmed reset takes about 0.33s; the request can take up to about 1.6s, so the shim DLL must allow for that when waiting for its reply. After a confirmed reset the LT48's command interpreter has taken the NOP and waits for an opcode.
+
 Loopback (bit 2 = '1'). A diagnostic setting for testing the USB transport and the FX2's protocol handling without the Driver Board or the LT48 (see `docs/notes/test-plan.md`, section 7.1). Data transfer operations are executed as usual, except:
 
 - No port pin is driven or read. Command Mode selection and strobes have no effect outside the FX2.
@@ -357,6 +369,7 @@ Corner cases:
 - Leaving USB2LT48_MODE while not in it does nothing and returns **SUCCESS**. With CHECK_EXTENSION this is a pure check.
 - Bit 1 = '1' with bit 0 = '0' is rejected with **BAD_PARAMETER**.
 - Bit 2 = '1' with bit 0 = '0', or with bit 1 = '1', is rejected with **BAD_PARAMETER**.
+- Bit 5 = '1' without bit 0 = '1' and bit 1 = '1' (which excludes bit 2) is rejected with **BAD_PARAMETER**. With a Driver Board that is already powered and kept powered, the reset is done without power-cycling the board.
 - Switching between normal USB2LT48_MODE and loopback (re-entering with bit 2 changed) first performs the steps for leaving USB2LT48_MODE, so the Driver Board is powered down and the pins are released before loopback starts.
 - Any USB2LT48 opcode other than ChangeOperatingMode and HighOrderWordForNext (i.e. any other configuration opcode, or any opcode >= 0x40) received while NOT in USB2LT48_MODE is rejected with **BAD_MODE** and nothing is changed or driven. As for any error, the remainder of the USB packet is discarded; there is no expected **a** to toggle outside USB2LT48_MODE.
 
@@ -490,6 +503,7 @@ There are various ways the PC deals with incomming bytes. A new byte potentially
 | 0x07 | NO_DRIVER_BOARD | Driver Board not detected (PD0 does not follow nStrobe): at power-up by ChangeOperatingMode, or later by the monitoring (section 4.4.1). Power left off, or switched off.
 | 0x08 | LT48_UNPOWERED  | Driver Board present but no powered LT48 detected (PD2 low): at power-up by ChangeOperatingMode (power left off), or later by the monitoring (section 4.4.1; Driver Board stays powered).
 | 0x09 | EXTENSION_CORRUPT | ChangeOperatingMode with CHECK_EXTENSION: the CRC over the extension's code does not match (section 4.4.1). The Driver Board has been switched off; nothing else was done.
+| 0x0A | LT48_RESET_FAILED | ChangeOperatingMode with LT48_RESET: no attempt was confirmed by the LT48's boot time (section 4.4.1). The Driver Board stays powered.
 ```
 
 ### 4.7. The USB2LT48 packet formats

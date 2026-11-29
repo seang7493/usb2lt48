@@ -1086,6 +1086,55 @@ nCommand (v0.10, v0.12). Per strobe it was 2-3% slower than the v0.11
 run (echo38 11.37 against 11.04 us), in line with v0.12's later first
 Busy sample.
 
+## Hard reset of the LT48 (2026-11-29, extension v0.16)
+
+ChangeOperatingMode bit 5 (LT48_RESET, shim spec 4.4.1): nReset pulses, a
+wait, then a NOP whose Busy time shows whether the LT48's MCU restarted.
+Each request writes its result to XRAM 3F00h (attempts, ReturnCode, Busy
+time per attempt in 64 us steps). Measured with a scratch tool and
+experiment builds (`/DEFINE:SET_RESET_PULSES`, `SET_RESET_PULSE_LOOPS`,
+`SET_RESET_SETTLE`, `SET_RESET_ATTEMPTS`, `SET_RESET_MAX`), 1.8 m cable,
+ZIF socket empty.
+
+- **The NOP right after the pulses is lost.** With the NOP 10 us after the
+  last pulse, Busy cleared at once on every attempt, for 4, 64, 1,000 and
+  10,000 pulses of 10 us and 1,000 of 64 us: it looked as if the MCU never
+  reset. Waiting before the NOP (owner's suggestion) changed that:
+
+  | Wait after the pulses | Confirmed at attempt | Busy after the NOP | Pulses to Busy low |
+  |---|---|---|---|
+  | 0.01..16 ms | none, or 2..3 | 0 | - |
+  | 25 ms, 33 ms | 2 | 277 / 260 ms | about 327 ms |
+  | 41 ms | 1 | 285 ms | about 326 ms |
+  | 49 ms | 1 | 277 ms | about 326 ms |
+  | 66 ms | 1 | 261 ms | about 326 ms |
+  | 98 ms | 1 | 227 ms | about 326 ms |
+  | 164 ms | 1 | 161 ms | about 325 ms |
+
+  So a strobe in the first 33..41 ms after the pulses is lost (Busy never
+  rises), and Busy clears about 326 ms after the pulses whatever the wait.
+  Pulses sent while the LT48 is still in reset do not restart it (with
+  short waits, the later attempts still ended at 326..327 ms after the
+  first pulses). Shipped: 4 pulses, 66 ms wait, window 150..450 ms.
+- **Scope** (CH1 the CPLD's DONE input inside the LT48, which the MCU's
+  bootstrap pulses while it loads the FPGA; CH2 Busy at the LT48
+  connector; times from the pulses): NOP and Busy rising at 66 ms, DONE low
+  from 87 to 117 ms, Busy low at 326 ms. The scope's time axis at 50 ms/div
+  came out 2x short against the FX2's timer and the PC's request time
+  (329 ms); the times here use the FX2's.
+- **Soak:** 30 and then 300 resets in a row, every one confirmed at the
+  first attempt, Busy 4,066..4,188 steps (260..268 ms); `test_shim_hw`
+  passed afterwards.
+- **Resets during the bootstrap:** builds with 2 attempts and a short Busy
+  limit put the second pulses at 75, 87, 97, 112, 147, 247 and 317 ms after
+  the first (before, during and after DONE low). The LT48 came up every
+  time (`test_shim_hw` passed after each).
+- **One hang, cause unknown.** Once, between two runs, the LT48 stopped
+  answering: every reset attempt timed out with Busy high (450 ms), DONE
+  stayed low (stuck in the bootstrap), and nReset did not get it out. It
+  came up again later. Repeating the steps before it (experiment builds,
+  loading with the self-test, resets) did not reproduce it.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

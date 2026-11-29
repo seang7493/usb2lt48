@@ -173,6 +173,14 @@ When the **nReset** is applied, a capacitor internal to the LT48 starts charging
 
 One strategy to check for MCU reset is to measure the delay in processing command bytes while the firmware bootstrap runs. E.g. send a **LABTOOL_OP_00** to the LT48 immediately after reset. The **Busy** signal should remain high for approximately **T_boot** after the reset and then return low. As an extra precaution, the **LABTOOL_OP_50** soft reset command could be sent after the command interpreter is running again.
 
+Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2lpt-findings.md`, "Hard reset of the LT48"), times from the nReset pulses:
+
+- A strobe in the first 33..41 ms is lost: **Busy** does not rise. The PC must wait longer than that before sending the **LABTOOL_OP_00**.
+- A **LABTOOL_OP_00** sent later keeps **Busy** high until about 326 ms after the pulses. **Busy** then returns low and the command interpreter runs.
+- Every reset with 4 pulses (about 10 us low, 10 us high) and **LABTOOL_OP_00** sent 66 ms after them kept **Busy** high for 260..268 ms (330 resets, in two runs). The bootstrap ran each time it was watched: the FPGA's DONE line, low from about 87 to 117 ms.
+- More nReset pulses while the LT48 is still in reset, or while it boots (at 75..317 ms), did not stop it from coming up.
+- Once, the LT48 stayed in its bootstrap (DONE low, **Busy** high) and nReset did not restart it; it came up again later. The cause is not known.
+
 It is noteworthy that the vendor-supplied application did not seem to use this function.
 
 ## 6. FPGA data streaming
