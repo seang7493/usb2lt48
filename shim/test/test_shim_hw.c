@@ -21,6 +21,12 @@
 #define IOCTL_1A_KP_OPEN           WINDRVR_IOCTL(0x1A)
 #define IOCTL_1B_KP_CLOSE          WINDRVR_IOCTL(0x1B)
 #define IOCTL_1C_KP_CALL           WINDRVR_IOCTL(0x1C)
+#define IOCTL_02_INOUT_PORT        WINDRVR_IOCTL(0x02)
+#define IOCTL_26_SLEEP             WINDRVR_IOCTL(0x26)
+#define WP_BYTE 0x0D
+
+typedef struct { DWORD cmdTrans, dwPort, dwBytes, fAutoinc, dwOptions, Data; } WD_TRANSFER;
+typedef struct { DWORD dwMicroSeconds, dwOptions; } WD_SLEEP;
 
 /* Padding bytes: D0h, as the vendor's application (parallel interface spec,
    5.1). Taken as an opcode it is 50h, the soft reset, which only acts with
@@ -105,13 +111,19 @@ int main(void)
     sprintf(detail, "%lu \"%s\"", (unsigned long)version.dwVer, version.cVer);
     check(version.dwVer >= 505, "WinDriver version >= 505", detail);
 
+    QueryPerformanceFrequency(&f);
     memset(&kp, 0, sizeof kp);
     kp.pcDriverName = "LTKP1";
     kp.pOpenData = &port;
+    QueryPerformanceCounter(&t0);
     u48_DeviceIoControl(drv, IOCTL_1A_KP_OPEN, &kp, sizeof kp, NULL, 0, &n, NULL);
+    QueryPerformanceCounter(&t1);
     plugin = kp.hKernelPlugIn;
-    check(plugin != 0, "KP_OPEN LTKP1 (adapter found, Driver Board powered)", NULL);
+    sprintf(detail, "%.0f ms", (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart);
+    check(plugin != 0, "KP_OPEN LTKP1 (adapter found, Driver Board powered)", detail);
     if (!plugin) return 1;
+    check((t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart >= 300,
+          "KP_OPEN took the LT48 reset's time (LT48_RESET, >= 300 ms)", detail);
 
     memset(&t, 0, sizeof t);
     t.VersionInfoPtr = &version;
@@ -121,6 +133,24 @@ int main(void)
 
     check(fixed(0x1D, 0x00, 0, 0, 0, NULL) == 1, "TT 1D: NOP", NULL);
     check(fixed(0x1E, 0x40, 0x07, 0, 0, NULL) == 1, "TT 1E: Set LEDs, all on", NULL);
+
+    /* The application's own LT48 reset: nReset asserted through the
+       control register (base + 2, bit 1), a sleep, then released. The
+       shim resets the LT48 when it is released (about 0.33 s). */
+    {
+        WD_TRANSFER io = { WP_BYTE, 0x378 + 2, 1, 0, 0, 0x0C | 0x02 };
+        WD_SLEEP sl = { 100000, 0 };
+        u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
+        u48_DeviceIoControl(drv, IOCTL_26_SLEEP, &sl, sizeof sl, NULL, 0, &n, NULL);
+        io.Data = 0x0C;
+        QueryPerformanceCounter(&t0);
+        u48_DeviceIoControl(drv, IOCTL_02_INOUT_PORT, &io, sizeof io, NULL, 0, &n, NULL);
+        QueryPerformanceCounter(&t1);
+        sprintf(detail, "%.0f ms", (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart);
+        check((t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart >= 300,
+              "IOCTL_02: nReset asserted, IOCTL_26 sleep, released -> LT48 reset (>= 300 ms)", detail);
+        check(fixed(0x1D, 0x00, 0, 0, 0, NULL) == 1, "TT 1D: NOP after the reset", NULL);
+    }
 
     /* Echo Single Byte: 4C, Di, padding; Do is read after the third strobe */
     {

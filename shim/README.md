@@ -119,7 +119,7 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   position in the vector.
 - Configuration TTs (2A, 2B, 2F) are handled in the DLL.
 
-## Decisions taken here (shim spec 5.7 lists them as T.B.D.)
+## Decisions taken here (shim spec 5.8 lists them as T.B.D.)
 
 - Export prefix `U48_`; hook installer `U48_InstallHooks` (also usable as a
   thread start routine for the launcher).
@@ -157,7 +157,11 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   WD_CARD_REGISTER layout; the application gives up without one
   (`docs/notes/usb2lpt-findings.md`). Nothing is locked.
 - IOCTL_02/03 (port I/O for the port mode and PC speaker beeps) are
-  accepted and do nothing; reads return 0.
+  accepted and do nothing; reads return 0. Except: releasing nReset
+  (control register bit 1 from 1 to 0) resets the LT48 (shim spec 5.7).
+- Opening a session (the first KP_OPEN) also hard-resets the LT48
+  (LT48_RESET, about 0.33 s; shim spec 5.7). If the reset is not
+  confirmed, a message box says so and the session goes on.
 
 ## Known difference from the old driver
 

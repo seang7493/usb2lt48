@@ -625,7 +625,16 @@ Some transfer types of [1] return a status register image ("O5" or "5B": transfe
 
 Transfer types 12/2E (receive bytes) do not load the data bus: [1] expects the outgoing data register to have been loaded by a previous transfer. Every USB2LT48 data transfer operation carries at least one OutByte, so for these transfer types the shim DLL sends the last byte it put on the data bus, which it keeps for this purpose. In normal operation this rewrites the value already there and changes nothing. Even if it does cause transitions on the data lines, they have no effect until the next strobe, when the expected value is in place.
 
-### 5.7. To be defined
+### 5.7. Resetting the LT48
+
+The shim DLL hard-resets the LT48 with ChangeOperatingMode **LT48_RESET** (section 4.4.1), keeping a powered Driver Board powered:
+
+- **When a session opens** (the first KP_OPEN), with the entry into USB2LT48_MODE, so a session does not depend on the state an earlier program left the LT48 in. Re-entering the mode after a fault (a lost reply, a USB fault, EXTENSION_CORRUPT) does not reset the LT48 again.
+- **When the application resets it.** [1] drives nReset through bit 1 of the printer port's control register (base + 2; bit 1 = '1' drives the pin low), with IOCTL_26_SLEEP to time the pulse. The shim DLL keeps the last byte written to the control register with IOCTL_02/03 (WP_BYTE). When bit 1 goes from '1' to '0' (nReset released), it resets the LT48; the length of the application's pulse does not matter. The base address is taken from TT 0E/2A, or else from KP_OPEN's LTPortSpec_t, or else from the card lock (IOCTL_55). The application is not known to use this; it would appear as these IOCTL calls.
+
+If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in a message box that the LT48 did not restart and may need to be switched off and on, and carries on in USB2LT48_MODE.
+
+### 5.8. To be defined
 
 - Name of the hook-installation export, and the export prefix.
 - What happens at open and close: adapter discovery (section 2), extension version check, ChangeOperatingMode on and off.

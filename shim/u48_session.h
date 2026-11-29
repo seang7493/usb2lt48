@@ -34,6 +34,7 @@ typedef struct {
     U48Transport *t;
     u16 mode;               /* ChangeOperatingMode flags to (re-)enter with */
     int need_init;          /* enter the mode before the next transfer */
+    int reset_pending;      /* the next entry also resets the LT48 (LT48_RESET) */
     u8 seq;                 /* next SequenceNumber */
     u8 a;                   /* the a bit in use: 0 or ABORT_BIT */
     u8 bus_byte;            /* the byte on the LT48's data lines */
@@ -55,6 +56,15 @@ void u48_session_init(U48Session *s, U48Transport *t, u16 mode, u32 timeout);
    RC_EXTENSION_CORRUPT, ...), or -1 if the
    FX2 did not answer. */
 int u48_session_enter(U48Session *s);
+
+/* Hard-resets the LT48 (ChangeOperatingMode LT48_RESET, shim spec 4.4.1):
+   enters the mode again with LT48_RESET, keeping a powered Driver Board
+   powered; about 0.33 s. Only with MODE_DRIVER_POWER (not in loopback).
+   u48_session_request_reset makes the next entry do it instead. Returns
+   the ReturnCode (RC_SUCCESS, RC_LT48_RESET_FAILED, ...), or -1. After
+   RC_LT48_RESET_FAILED the session goes on in the mode without a reset. */
+int u48_session_reset(U48Session *s);
+void u48_session_request_reset(U48Session *s);
 
 /* Leaves USB2LT48_MODE (Driver Board off, pins back to the stock
    firmware). Returns the ReturnCode or -1. */

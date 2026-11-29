@@ -112,6 +112,7 @@ typedef struct {
     DWORD Data;
 } WD_TRANSFER;
 #define RP_BYTE 0x0A
+#define WP_BYTE 0x0D
 
 typedef struct {
     DWORD ConfigTimeout_BaseAddr;
@@ -151,6 +152,14 @@ static U48Session session;
 static int plugins_open;
 static int in_transfer;             /* a transfer is running on this session */
 static DWORD default_timeout = 20000;
+/* The application's printer-port base address (TT 0E/2A, or its card
+   lock) and the last byte it wrote to the control register (base + 2):
+   bit 1 set drives nReset (pin 14) low (parallel spec, section 3). */
+static DWORD port_base;
+static int port_base_from_tt;
+static DWORD control_written;
+#define CONTROL_REGISTER    2
+#define CONTROL_NRESET      0x02
 
 static FILE *log_file;
 
@@ -307,11 +316,19 @@ static int ask_retry(const char *text)
     return retry;
 }
 
+static const char RESET_FAILED_TEXT[] =
+    "The LabTool-48 did not restart when it was reset through the USB2LT48 Driver Board. "
+    "It may not work correctly; if it does not, switch it off and on again.";
+
 static void kp_open(WD_KERNEL_PLUGIN *kp)
 {
     char why[300];
     DWORD timeout = default_timeout;
-    if (kp->pOpenData) timeout = ((LTPortSpec_t *)kp->pOpenData)->PortInitialTimeout;
+    if (kp->pOpenData) {
+        timeout = ((LTPortSpec_t *)kp->pOpenData)->PortInitialTimeout;
+        if (!port_base_from_tt && ((LTPortSpec_t *)kp->pOpenData)->PortIoBaseAddress)
+            port_base = ((LTPortSpec_t *)kp->pOpenData)->PortIoBaseAddress;
+    }
     log_printf("KP_OPEN %s, timeout %lu\n", kp->pcDriverName ? kp->pcDriverName : "(null)",
                (unsigned long)timeout);
     if (!usb) {
@@ -322,8 +339,15 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             return;
         }
         u48_session_init(&session, u48_usb_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, timeout);
+        /* A new session starts with a confirmed hard reset of the LT48
+           (shim spec 4.4.1, LT48_RESET; about 0.33 s), so it does not
+           depend on the state an earlier program left it in. */
+        u48_session_request_reset(&session);
         switch (u48_session_enter(&session)) {
         case RC_SUCCESS: break;
+        case RC_LT48_RESET_FAILED:
+            show_problem(RESET_FAILED_TEXT);
+            break;
         case RC_NO_DRIVER_BOARD:
             show_problem("The USB2LT48 Driver Board was not found on the USB2LPT adapter. "
                          "The board stays unpowered; the next transfer tries again.");
@@ -358,7 +382,9 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
     if (!t) { call->dwResult = TT_UNDEFINED_RESULT; return; }
     request_size_in = t->RequestSize;
     switch (tt) {
-    case 0x0E: case 0x2A:                       /* base address: nothing to do */
+    case 0x0E: case 0x2A:                       /* base address: kept, to recognise */
+        port_base = t->ConfigTimeout_BaseAddr;  /* the control register (nReset) */
+        port_base_from_tt = 1;
         call->dwResult = 1;
         break;
     case 0x0F: case 0x2B:                       /* timeout */
@@ -438,12 +464,32 @@ static void card_lock(void *in, DWORD in_size)
     items = reg->Card.dwItems < WD_CARD_ITEMS ? reg->Card.dwItems : WD_CARD_ITEMS;
     for (i = 0; i < items; i++) {
         const WD_ITEMS *item = &reg->Card.Item[i];
-        if (item->item == ITEM_IO)
+        if (item->item == ITEM_IO) {
             log_printf("  I/O %lX, %lu byte(s)%s\n", (unsigned long)item->I.IO.pAddr,
                        (unsigned long)item->I.IO.dwBytes, item->fNotSharable ? ", exclusive" : "");
-        else
+            if (!port_base_from_tt && !port_base) port_base = (DWORD)item->I.IO.pAddr;
+        } else
             log_printf("  item type %lu\n", (unsigned long)item->item);
     }
+}
+
+/* The application writes the printer port's control register. nReset
+   released (bit 1 from 1 to 0) after being asserted: reset the LT48. Its
+   own pulse timing (IOCTL_26_SLEEP) does not matter; the FX2 makes the
+   pulses and confirms the restart. */
+static void control_write(DWORD value)
+{
+    int was_asserted = (control_written & CONTROL_NRESET) != 0;
+    control_written = value;
+    if (!was_asserted || (value & CONTROL_NRESET)) return;
+    if (!usb || in_transfer || !u48_usb_ready(usb)) {
+        log_printf("nReset released: LT48 reset not done (no session)\n");
+        return;
+    }
+    log_printf("nReset released: resetting the LT48\n");
+    in_transfer = 1;
+    if (u48_session_reset(&session) == RC_LT48_RESET_FAILED) show_problem(RESET_FAILED_TEXT);
+    in_transfer = 0;
 }
 
 BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, LPVOID out,
@@ -491,13 +537,17 @@ BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, 
     case IOCTL_02_INOUT_PORT:
     case IOCTL_03_INOUT_PORT_MACRO: {
         /* Port mode settings and PC speaker beeps: not emulated (driver
-           spec 3.9). Reads return 0. */
+           spec 3.9). Reads return 0. A write to the control register that
+           releases nReset after asserting it is the application resetting
+           the LT48: done as a confirmed hard reset (shim spec 5.7). */
         WD_TRANSFER *tr = in;
         DWORD n = in ? in_size / sizeof *tr : 0, i;
         for (i = 0; i < n; i++) {
             log_printf("INOUT_PORT cmd %02lX port %lX data %02lX\n", (unsigned long)tr[i].cmdTrans,
                        (unsigned long)tr[i].dwPort, (unsigned long)tr[i].Data);
             if (tr[i].cmdTrans == RP_BYTE) tr[i].Data = 0;
+            else if (tr[i].cmdTrans == WP_BYTE && port_base && tr[i].dwPort == port_base + CONTROL_REGISTER)
+                control_write((DWORD)(tr[i].Data & 0xFF));
         }
         break;
     }

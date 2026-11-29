@@ -189,7 +189,7 @@ can hang until the adapter is unplugged.
   equal. One known difference: CheckBitsActual after a 2D timeout.
   `test_shim_hw` passes on the real LT48 (version string, echo, 500-strobe
   Echo Many in 9.6 ms, a real timeout with code 6 and its resume).
-  Decisions for shim spec 5.7 (T.B.D. there) are listed in the README.
+  Decisions for shim spec 5.8 (T.B.D. there) are listed in the README.
 - **The application runs through the shim** (DataMan-48, the owner's
   copy; LabTool-48 installer still to be found): it finds the programmer
   and shows the LT48 firmware ID, every transfer succeeds. Needed: a
@@ -298,8 +298,12 @@ can hang until the adapter is unplugged.
   the bootstrap harmless (findings, "Hard reset of the LT48"). One hang
   (stuck in the bootstrap), most likely the DONE probe (owner): watch for
   it in future runs. The code now has
-  a second 2 KB page (3000h, the reset; LCALL/LJMP between the pages). The
-  shim does not use LT48_RESET yet.
+  a second 2 KB page (3000h, the reset; LCALL/LJMP between the pages).
+- **The shim resets the LT48** (shim spec 5.7): with LT48_RESET at session
+  open (KP_OPEN about 0.6 s now), and when the application releases
+  nReset through the control register (IOCTL_02 WP_BYTE to base + 2, bit
+  1 from 1 to 0; the application is not known to do this).
+  `test_shim_hw` checks both.
 
 ## Next steps
 

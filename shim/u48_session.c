@@ -203,11 +203,14 @@ static int enter_once(U48Session *s)
 {
     Packet p;
     int rc;
+    u16 flags;
     memset(&p, 0, sizeof p);
     s->a = 0;                       /* RECOVERY_RESYNC: expected a := 0 */
     /* Entering happens only when a session opens and after a fault, so the
        extension's code is checked every time (about 20 ms). */
-    add_config(s, &p, OPT_CHANGE_MODE, (u16)(s->mode | MODE_RECOVERY_RESYNC | MODE_CHECK_EXTENSION), NULL);
+    flags = (u16)(s->mode | MODE_RECOVERY_RESYNC | MODE_CHECK_EXTENSION);
+    if (s->reset_pending && (s->mode & MODE_DRIVER_POWER)) flags |= MODE_LT48_RESET;
+    add_config(s, &p, OPT_CHANGE_MODE, flags, NULL);
     /* the defaults after entering (shim spec 4.4) */
     s->timeout_known = 1;
     s->timeout_sent = 20000;
@@ -216,7 +219,16 @@ static int enter_once(U48Session *s)
     s->bus_byte = 0xFF;
     rc = session_packet(s, &p);
     s->need_init = rc != RC_SUCCESS;
-    LOG(("u48: entering USB2LT48_MODE (flags %04X): %d\n", s->mode, rc));
+    LOG(("u48: entering USB2LT48_MODE (flags %04X): %d\n", flags, rc));
+    if (flags & MODE_LT48_RESET) {
+        /* Done or given up: a failed reset is not repeated at every entry.
+           The FX2 is then in the mode with the board powered, as asked. */
+        if (rc == RC_SUCCESS || rc == RC_LT48_RESET_FAILED) s->reset_pending = 0;
+        if (rc == RC_LT48_RESET_FAILED) {
+            LOG(("u48: the LT48 did not restart (LT48_RESET_FAILED)\n"));
+            s->need_init = 0;
+        }
+    }
     return rc;
 }
 
@@ -232,6 +244,17 @@ int u48_session_enter(U48Session *s)
         if (s->t->reload(s->t->ctx)) rc = enter_once(s);
     }
     return rc;
+}
+
+void u48_session_request_reset(U48Session *s)
+{
+    s->reset_pending = 1;
+}
+
+int u48_session_reset(U48Session *s)
+{
+    s->reset_pending = 1;
+    return u48_session_enter(s);
 }
 
 int u48_session_leave(U48Session *s)
