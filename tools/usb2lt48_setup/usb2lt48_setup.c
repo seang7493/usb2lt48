@@ -16,6 +16,10 @@
  *       and an entry in Add/Remove Programs for this user. No
  *       administrator rights needed; nothing outside these places is
  *       changed, and the original drivers are not installed.
+ *   usb2lt48_setup --check-driver
+ *       Only the USB2LPT driver check that install starts with: says
+ *       whether the driver is installed and an adapter is ready (exit 0
+ *       when ready, or when the user chooses to go on).
  *   ... --quiet (last argument, with any of these)
  *       No dialogs: the defaults are taken (install, no desktop shortcut,
  *       do not start the program); messages go to stderr. For tests and
@@ -37,6 +41,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "is3_archive.h"
 #include "setup_resources.h"
+#include "usb2lpt_dev.h"
 #include <shlobj.h>
 #include <commdlg.h>
 #include <stdarg.h>
@@ -419,6 +424,50 @@ static int copy_setup(const char *folder)
 }
 
 /*
+ * driver_ok_to_continue - tell the user when the USB2LPT driver or the
+ * adapter is not ready. The software can still be installed (the driver
+ * can come later), so this only warns.
+ * Returns 0 if the user chose to stop.
+ */
+static int driver_ok_to_continue(Usb2lptDriverState state)
+{
+    static const char continue_text[] =
+        "\n\nYou can install the LT48 software now anyway and the driver later.";
+    const char *text;
+
+    switch (state) {
+    case USB2LPT_DRIVER_READY:
+        return 1;
+    case USB2LPT_DRIVER_NO_ADAPTER:
+        message(MB_ICONINFORMATION, "The USB2LPT driver is installed. No USB2LPT adapter "
+                "is plugged in at the moment; plug it in before you start the software.");
+        return 1;
+    case USB2LPT_DRIVER_UNSUPPORTED_ADAPTER:
+        text = "A USB2LPT adapter is plugged in, but not the version USB2LT48 works "
+               "with (the high-speed one with the Cypress FX2 chip, CY7C68013A).";
+        break;
+    case USB2LPT_DRIVER_ADAPTER_NOT_WORKING:
+        text = "A USB2LPT adapter is plugged in and has its driver, but Windows reports "
+               "that it is not working. Look at it in Device Manager, or unplug it and "
+               "plug it in again.";
+        break;
+    case USB2LPT_DRIVER_NOT_FOR_ADAPTER:
+        text = "A USB2LPT adapter is plugged in, but its driver is not installed (Device "
+               "Manager shows it without a driver, or with another one).\n\nInstall the "
+               "USB2LPT driver (usb2lpt.inf, from the adapter's maker, haftmann#software) "
+               "for it.";
+        break;
+    default:
+        text = "The USB2LPT driver does not seem to be installed on this computer, and no "
+               "USB2LPT adapter is plugged in.\n\nThe LT48 software reaches the programmer "
+               "through that driver. Install it (usb2lpt.inf, from the adapter's maker, "
+               "haftmann#software) and plug in the adapter.";
+        break;
+    }
+    return message(MB_ICONWARNING | MB_OKCANCEL, "%s%s", text, continue_text) == IDOK;
+}
+
+/*
  * install - the whole install. Returns the process exit code.
  */
 static int install(const char *installer_given)
@@ -432,6 +481,7 @@ static int install(const char *installer_given)
     DWORD dll_size, launcher_size, total = 0;
     int i, desktop;
     const char *name;
+    Usb2lptDriverState driver;
 
     dll = embedded(IDR_SHIM_DLL, &dll_size);
     launcher = embedded(IDR_LAUNCHER, &launcher_size);
@@ -441,19 +491,24 @@ static int install(const char *installer_given)
         return 1;
     }
 
-    if (installer_given) {
-        if (!GetFullPathNameA(installer_given, MAX_PATH, installer, NULL)) return 1;
-    } else if (quiet) {
+    if (!installer_given && quiet) {
         message(MB_ICONERROR, "--quiet needs --installer FILE");
         return 2;
-    } else {
+    }
+    if (!installer_given)
         message(MB_ICONINFORMATION,
                 "This installs the LT48 programmer software (LabTool-48 or DataMan-48) "
                 "with USB2LT48, so that it works through a USB2LPT adapter.\n\n"
                 "You need the original installer of the software. Its files are taken "
                 "out of it; it is not run, and its old drivers are not installed.\n\n"
-                "Select the installer in the next window.");
-        if (!choose_installer(installer)) return 1;
+                "Select the installer in a moment.");
+    usb2lpt_accept_hwids_from_environment();
+    driver = usb2lpt_driver_state();
+    if (!driver_ok_to_continue(driver)) return 1;
+    if (installer_given) {
+        if (!GetFullPathNameA(installer_given, MAX_PATH, installer, NULL)) return 1;
+    } else if (!choose_installer(installer)) {
+        return 1;
     }
     if (!unpack_application(installer, &set)) {
         free_install_set(&set);
@@ -522,8 +577,11 @@ static int install(const char *installer_given)
     free_install_set(&set);
 
     if (message(MB_ICONINFORMATION | MB_YESNO,
-                "%s is installed. Start it from the Start menu (" VENDOR_FOLDER ")%s.\n\n"
-                "Start it now?", name, desktop ? " or the desktop" : "") == IDYES) {
+                "%s is installed. Start it from the Start menu (" VENDOR_FOLDER ")%s.\n\n%s"
+                "Start it now?", name, desktop ? " or the desktop" : "",
+                driver == USB2LPT_DRIVER_READY ? ""
+                : "Install the USB2LPT driver and plug in the adapter before you start it.\n\n")
+        == IDYES) {
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         memset(&si, 0, sizeof si);
@@ -714,8 +772,13 @@ int main(int argc, char **argv)
     if (argc == 4 && strcmp(argv[1], "--uninstall-from") == 0)
         return uninstall_finish(argv[2], (DWORD)strtoul(argv[3], NULL, 10));
     if (argc == 3 && strcmp(argv[1], "--installer") == 0) return install(argv[2]);
+    if (argc == 2 && strcmp(argv[1], "--check-driver") == 0) {
+        usb2lpt_accept_hwids_from_environment();
+        return driver_ok_to_continue(usb2lpt_driver_state()) ? 0 : 1;
+    }
     if (argc == 1) return install(NULL);
     message(MB_ICONERROR, "usage: usb2lt48_setup [--installer FILE] [--quiet]\n"
-            "       usb2lt48_setup --uninstall [--quiet]");
+            "       usb2lt48_setup --uninstall [--quiet]\n"
+            "       usb2lt48_setup --check-driver [--quiet]");
     return 2;
 }

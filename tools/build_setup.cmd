@@ -16,6 +16,6 @@ set CL_FLAGS=/nologo /W4 /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I tools\common /I to
 copy /y build\usb2lt48.dll build\setup\usb2lt48.dll >nul || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\setup\usb2lt48_launch.exe shim\launcher\usb2lt48_run.c user32.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
 call tools\msvc.cmd x86 rc /nologo /I build\setup /I tools\usb2lt48_setup /fo build\setup\usb2lt48_setup.res tools\usb2lt48_setup\usb2lt48_setup.rc || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\usb2lt48_setup.exe tools\usb2lt48_setup\usb2lt48_setup.c tools\common\is3_archive.c build\setup\usb2lt48_setup.res user32.lib shell32.lib ole32.lib uuid.lib comdlg32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
+call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\usb2lt48_setup.exe tools\usb2lt48_setup\usb2lt48_setup.c tools\common\is3_archive.c tools\common\usb2lpt_dev.c build\setup\usb2lt48_setup.res setupapi.lib user32.lib shell32.lib ole32.lib uuid.lib comdlg32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
 echo build\usb2lt48_setup.exe
 exit /b 0

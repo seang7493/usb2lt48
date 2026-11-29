@@ -27,16 +27,31 @@ installer, ask for elevation and install for the wrong user.
 
 ## What it does
 
-1. A file-open dialog for the original installer (`--installer FILE` skips it).
-2. Finds the InstallShield 3 archives (`tools/common/is3_archive.c`, the same
+1. Checks the USB2LPT driver (`usb2lpt_driver_state` in
+   `tools/common/usb2lpt_dev.c`; reads only, no administrator rights):
+
+   | Found | Message |
+   |---|---|
+   | the driver serves a supported (FX2) adapter | none |
+   | driver installed (service `usb2lpt`), no adapter plugged in | note: plug it in before starting |
+   | adapter plugged in, but without the `usb2lpt` driver | warning: install the driver for it |
+   | adapter has the driver, but no device interface | warning: not working, see Device Manager |
+   | only USB2LPTs on another chip | warning: not the FX2 version |
+   | no driver, no adapter | warning: install the USB2LPT driver |
+
+   A warning offers to go on (the driver can be installed later) or stop;
+   the final message then repeats the reminder. `--check-driver` runs only
+   this check.
+2. A file-open dialog for the original installer (`--installer FILE` skips it).
+3. Finds the InstallShield 3 archives (`tools/common/is3_archive.c`, the same
    code as `lt48_extract`) and in directory `Group1` the application:
    `LT48WDR.exe` (named LabTool-48) or `DatamanWDR.exe` (DataMan-48).
    Anything else stops with a message saying what was found; then run
    `lt48_extract --probe` / `--list` on the file.
-3. Unpacks all of Group1 in memory and checks each file's size before
+4. Unpacks all of Group1 in memory and checks each file's size before
    writing anything. The old drivers (Groups 3 and 4), the uninstaller
    stubs and the runtime DLLs are not installed (`tools/lt48_extract/README.md`).
-4. Installs for the current user, no administrator rights needed:
+5. Installs for the current user, no administrator rights needed:
 
    | Where | What |
    |---|---|
@@ -46,7 +61,7 @@ installer, ask for elevation and install for the wrong user.
    | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\USB2LT48 <Name>` | the Add/Remove Programs entry |
 
    Running setup again over an installation replaces its files.
-5. Offers to start the application.
+6. Offers to start the application.
 
 The launcher is `shim/launcher/usb2lt48_run.c` built without a console.
 Started without arguments it finds `LT48WDR.exe` or `DatamanWDR.exe` in its
@@ -73,6 +88,7 @@ deletes itself.
 | `--installer FILE` | no file-open dialog |
 | `--quiet` (last) | no dialogs: install, no desktop shortcut, do not start; messages to stderr. For tests and scripted installs; installing needs `--installer` |
 | `--uninstall` | what Add/Remove Programs runs |
+| `--check-driver` | only the USB2LPT driver check |
 
 ## Tested
 
@@ -83,6 +99,9 @@ deletes itself.
 - The owner's DataMan-48 installer through the dialogs on Windows 10
   (2026-11-29): installed, and the application starts from the Start menu
   like any other program.
+- Driver check, Windows 10: with the FX2 adapter plugged in and its driver
+  installed, no message (ready); unplugged, the "driver installed, plug in
+  the adapter" note (owner). The other cases are not tried yet.
 - Antivirus: on the first start (from setup's "Start it now?") AVG held the
   launcher back until it had checked it, then let it run. The launcher is a
   new, unsigned program that writes into another process (that is how it

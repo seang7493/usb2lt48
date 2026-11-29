@@ -362,7 +362,9 @@ can hang until the adapter is unplugged.
   from a manifest. Quiet install/uninstall tried with a synthetic
   installer; the owner installed DataMan-48 with it and starts it from the
   Start menu (AVG held the launcher's first start while it checked it).
-  Not tried on XP.
+  Not tried on XP. Setup first checks the USB2LPT driver
+  (`usb2lpt_driver_state`: service key, present devices by hardware ID,
+  device interface) and warns if it is missing or no adapter is ready.
 
 ## Next steps
 

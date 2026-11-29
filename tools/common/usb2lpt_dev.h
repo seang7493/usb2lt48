@@ -54,6 +54,19 @@ void usb2lpt_accept_hwids_from_environment(void);
    found (may exceed max), or -1 if the SetupAPI query failed. */
 int usb2lpt_find_adapters(Usb2lptAdapter *list, int max);
 
+/* Whether the USB2LPT driver is installed and serves an adapter (for
+   installers; reads only, no administrator rights needed). */
+typedef enum {
+    USB2LPT_DRIVER_READY,               /* serves a supported adapter now */
+    USB2LPT_DRIVER_NO_ADAPTER,          /* installed; no adapter plugged in */
+    USB2LPT_DRIVER_UNSUPPORTED_ADAPTER, /* serves only USB2LPTs on another chip */
+    USB2LPT_DRIVER_ADAPTER_NOT_WORKING, /* adapter has the driver but no device
+                                           interface (problem in Device Manager) */
+    USB2LPT_DRIVER_NOT_FOR_ADAPTER,     /* a USB2LPT is plugged in without it */
+    USB2LPT_DRIVER_MISSING              /* not installed, no adapter seen */
+} Usb2lptDriverState;
+Usb2lptDriverState usb2lpt_driver_state(void);
+
 /* Prints one adapter of the list, with its hardware IDs and the verdict. */
 void usb2lpt_print_adapter(int index, const Usb2lptAdapter *a);
 

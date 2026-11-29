@@ -171,6 +171,74 @@ int usb2lpt_find_adapters(Usb2lptAdapter *list, int max)
     return found;
 }
 
+/* Is any of our known or accepted USB2LPT IDs in the hardware ID list? */
+static int is_usb2lpt_hwid_list(const WCHAR *list)
+{
+    size_t k;
+    int e;
+    for (k = 0; k < sizeof accepted_hwids / sizeof accepted_hwids[0]; k++)
+        if (has_hwid(list, accepted_hwids[k])) return 1;
+    for (e = 0; e < extra_count; e++)
+        if (has_hwid(list, extra_hwids[e])) return 1;
+    for (k = 0; k < sizeof other_hwids / sizeof other_hwids[0]; k++)
+        if (has_hwid(list, other_hwids[k].id)) return 1;
+    return 0;
+}
+
+/*
+ * Looks at the present devices whose hardware IDs are a USB2LPT's.
+ * Out: *without_driver set if one has another service than usb2lpt (or
+ * none: no driver installed for it), *with_driver if one has usb2lpt.
+ */
+static void scan_present_usb2lpt_devices(int *without_driver, int *with_driver)
+{
+    HDEVINFO set;
+    SP_DEVINFO_DATA dev;
+    DWORD i;
+    WCHAR hwids[USB2LPT_HWIDS_CHARS], service[64];
+
+    *without_driver = *with_driver = 0;
+    set = SetupDiGetClassDevsW(NULL, L"USB", NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) return;
+    dev.cbSize = sizeof dev;
+    for (i = 0; SetupDiEnumDeviceInfo(set, i, &dev); i++) {
+        device_property(set, &dev, SPDRP_HARDWAREID, hwids, sizeof hwids);
+        if (!is_usb2lpt_hwid_list(hwids)) continue;
+        device_property(set, &dev, SPDRP_SERVICE, service, sizeof service);
+        if (_wcsicmp(service, USB2LPT_SERVICE) == 0) *with_driver = 1;
+        else *without_driver = 1;
+    }
+    SetupDiDestroyDeviceInfoList(set);
+}
+
+/*
+ * usb2lpt_driver_state - is the USB2LPT driver installed, and does it
+ * serve a supported adapter now? Reads only (SetupAPI and the service's
+ * registry key); needs no administrator rights.
+ */
+Usb2lptDriverState usb2lpt_driver_state(void)
+{
+    Usb2lptAdapter list[8];
+    int found, i, without_driver, with_driver;
+    HKEY key;
+
+    found = usb2lpt_find_adapters(list, 8);
+    for (i = 0; i < found && i < 8; i++)
+        if (list[i].supported) return USB2LPT_DRIVER_READY;
+    if (found > 0) return USB2LPT_DRIVER_UNSUPPORTED_ADAPTER;
+
+    scan_present_usb2lpt_devices(&without_driver, &with_driver);
+    if (without_driver) return USB2LPT_DRIVER_NOT_FOR_ADAPTER;
+    if (with_driver) return USB2LPT_DRIVER_ADAPTER_NOT_WORKING;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\" USB2LPT_SERVICE,
+                      0, KEY_READ, &key) == ERROR_SUCCESS) {
+        RegCloseKey(key);
+        return USB2LPT_DRIVER_NO_ADAPTER;
+    }
+    return USB2LPT_DRIVER_MISSING;
+}
+
 void usb2lpt_print_adapter(int index, const Usb2lptAdapter *a)
 {
     const WCHAR *id;
