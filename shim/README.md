@@ -12,7 +12,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the a bit, settings already sent. Plain C, behind a transport |
 | `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: loads it, finds the adapter again after a disconnect |
 | `u48_notice.c/.h` | The Retry / Ignore box shown while the adapter is disconnected |
-| `u48_windriver.c/.h` | `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
+| `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
 | `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
 | `usb2lt48.def` | Exports |
 | `launcher/usb2lt48_run.c` | Starts `LT48WDR.exe` suspended, injects the DLL, installs the hooks |

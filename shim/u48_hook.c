@@ -7,7 +7,7 @@
  * calls U48_InstallHooks afterwards (in a thread of its own, not in
  * DllMain).
  */
-#include "u48_windriver.h"
+#include "u48_driver_if.h"
 
 #include <string.h>
 
@@ -41,7 +41,7 @@ DWORD WINAPI U48_InstallHooks(LPVOID unused)
     DWORD patched = 0;
     (void)unused;
 
-    u48_windriver_init();
+    u48_driver_if_init();
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
     nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
     dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
@@ -81,10 +81,10 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
     (void)instance; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
-        u48_windriver_init();
+        u48_driver_if_init();
     } else if (reason == DLL_PROCESS_DETACH) {
         /* reserved != NULL: the process is ending (not FreeLibrary) */
-        u48_windriver_shutdown(reserved != NULL);
+        u48_driver_if_shutdown(reserved != NULL);
     }
     return TRUE;
 }

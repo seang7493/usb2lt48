@@ -182,7 +182,7 @@ can hang until the adapter is unplugged.
   timing violations.
 - **Shim DLL written** (`shim/README.md`): core (TT to operations and
   back), session (packing, 3 packets in flight, a bit, settings cache), USB
-  transport, WinDriver layer with the `U48_` exports, import-table hooks
+  transport, driver interface (`u48_driver_if.c`) with the `U48_` exports, import-table hooks
   and launcher. `test_shim` compares it with a reference model of the old
   driver written from the driver spec's phase table and pseudo-code (all
   TTs, hangs, resumes, sequences on one session): 270,000 transfers, all

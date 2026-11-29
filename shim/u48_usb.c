@@ -28,7 +28,7 @@
  * is picked up when it is plugged back in. The transfer that hit the fault
  * always fails: how much of it reached the LT48 is not known.
  *
- * While no transfer runs, the WinDriver layer's watcher thread calls
+ * While no transfer runs, the driver interface's watcher thread calls
  * u48_usb_idle: an adapter that goes then is closed quietly, and connected
  * again as soon as it is back; nothing was in flight, so nothing is shown.
  * A transfer that finds it still gone looks for it and asks as above, but

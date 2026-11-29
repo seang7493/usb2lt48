@@ -19,7 +19,7 @@ py -I tools\embed_hex.py build\usb2lt48.hex build\shim\u48_bundled.h || exit /b 
 set CL_FLAGS=/nologo /W4 /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I tools\common /I build\shim /Fo:build\shim\
 set CORE=shim\u48_core.c shim\u48_session.c
 
-call tools\msvc.cmd x86 cl %CL_FLAGS% /LD /Fe:build\usb2lt48.dll %CORE% shim\u48_usb.c shim\u48_notice.c shim\u48_windriver.c shim\u48_hook.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c /link /DEF:shim\usb2lt48.def setupapi.lib user32.lib || exit /b 1
+call tools\msvc.cmd x86 cl %CL_FLAGS% /LD /Fe:build\usb2lt48.dll %CORE% shim\u48_usb.c shim\u48_notice.c shim\u48_driver_if.c shim\u48_hook.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c /link /DEF:shim\usb2lt48.def setupapi.lib user32.lib || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim.exe shim\test\test_shim.c %CORE% || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_hw.exe shim\test\test_shim_hw.c || exit /b 1
 call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_stress.exe shim\test\test_shim_stress.c || exit /b 1

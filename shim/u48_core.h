@@ -24,13 +24,13 @@
 
 /* Transfer types handled here (second-generation numbers; the first
    generation's are 1Ch lower). Configuration TTs (2Ah, 2Bh, 2Fh) and
-   undefined ones are handled by the WinDriver layer. */
+   undefined ones are handled by the driver interface. */
 #define TT_GEN2_FIRST       0x1D
 #define TT_GEN1_TO_GEN2     0x1C
 #define TT_UNDEFINED_RESULT 0x1000
 
 /* The fields of LtTransfer_t a transfer type reads or writes, with
-   BufferPtr as a pointer. The WinDriver layer copies them in and out. */
+   BufferPtr as a pointer. The driver interface copies them in and out. */
 typedef struct {
     u32 return_data;        /* ReturnData_ResumeData */
     u8  padding_byte;       /* PaddingByte */

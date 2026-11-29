@@ -81,7 +81,7 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x);
 /* BusyDurationTimeout for the following transfers (TT 0F/2B). */
 void u48_session_set_timeout(U48Session *s, u32 timeout);
 
-/* Optional log, set by the WinDriver layer: printf-like, NULL = none. */
+/* Optional log, set by the driver interface: printf-like, NULL = none. */
 extern void (*u48_log)(const char *format, ...);
 
 #endif

@@ -1,5 +1,6 @@
 /*
- * u48_windriver.c - the WinDriver device as the LT48 application sees it
+ * u48_driver_if.c - the driver interface: the old driver's device
+ * (\\.\WINDRVR, a WinDriver device) as the LT48 application sees it
  * (driver interface spec, sections 2 and 3), on top of the USB2LT48
  * session. Exports the Windows calls the application makes on the old
  * driver, with identical signatures (shim spec 5.2, "Normal-DLL mode"):
@@ -14,7 +15,7 @@
  * Logging: set the environment variable USB2LT48_LOG to a file name to
  * record every call, transfer type and result.
  */
-#include "u48_windriver.h"
+#include "u48_driver_if.h"
 #include "u48_usb.h"
 #include "u48_notice.h"
 
@@ -175,7 +176,7 @@ static void log_printf(const char *format, ...)
     fflush(log_file);
 }
 
-void u48_windriver_init(void)
+void u48_driver_if_init(void)
 {
     char path[MAX_PATH];
     if (lock_ready) return;
@@ -215,7 +216,7 @@ static HANDLE open_windrvr(void)
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, FALSE };       /* not inheritable */
     HANDLE h;
     int i;
-    u48_windriver_init();
+    u48_driver_if_init();
     h = CreateFileA("\\\\.\\NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                     &sa, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) return h;
@@ -321,7 +322,7 @@ static void close_session(void)
     stop_watcher(!in_detach);
 }
 
-void u48_windriver_shutdown(int process_exit)
+void u48_driver_if_shutdown(int process_exit)
 {
     int locked;
     if (!lock_ready) return;
