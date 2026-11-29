@@ -1335,6 +1335,37 @@ trace's offset, taken off below.
   Right after LABTOOL_OP_49, before any `dac vccp`, it gave 1.05 V. The
   scope is good to a few percent only: a calibration needs a meter.
 - The pull-up DAC (0..15) did not move pin 40 with nothing routed to it.
+- **VHH2 on pin 40** (`connect vhh2 40`, then `dac vhh2`; CH1 at 5 V/div,
+  so one ADC count is 0.2 V, plus the scope's few percent):
+
+  | Code (nominal) | Pin 40 | Below nominal |
+  |---|---|---|
+  | 20 (2 V) | 0.7 V | 1.3 V |
+  | 50 (5 V) | 3.3 V | 1.7 V |
+  | 100 (10 V) | 7.9 V | 2.1 V |
+  | 150 (15 V) | 12.8 V | 2.2 V |
+  | 200 (20 V) | 17.7 V | 2.3 V |
+  | 250 (25 V) | 21.3 V | 3.7 V: limited |
+
+  So the level at a pin is about 2.2 V below the DAC's nominal value
+  (VCCP, through its relay, showed no such drop).
+- **VHH1B on pin 40: nothing.** From the safe state, with Vn 1 and Vn 2
+  both at code 100, LABTOOL_OP_21 with 4Fh left pin 40 at 0 V, and the
+  copies of the VHH shift registers in internal RAM (28h..2Fh) stayed all
+  00 after it. Not understood yet.
+- **VHH1A on pin 39** (CH1 moved; VHH2 at code 100 gave 8.2 V there, so
+  the probe was on it): from the safe state, LABTOOL_OP_20 with 4Dh, with
+  Vn 2 or Vn 1 at code 100, left pin 39 at 0 V and RAM 28h..2Fh at 00; so
+  did writing the VHH1A shift register directly (LABTOOL_OP_44 FF FF FF
+  FF, Vn 2 at 5 V). After LABTOOL_OP_56 with 0Fh, 01h (over-current DAC
+  15, "and enable"), LABTOOL_OP_20 4Dh set bit 0 of RAM 2Ch (listed as
+  VHH1B[31:24] in spec 9.3), but pin 39 stayed at 0 V with Vn 1 and Vn 2
+  at 5 V; LABTOOL_OP_49 cleared it. Not understood yet.
+
+The scope's accuracy: 8-bit samples, 25 counts per division (0.08 V at
+2 V/div, 0.2 V at 5 V/div), a 0.3 V offset at 0 V on CH1 (taken off
+above), and a gain checked only against a 3.3 V line ("The scope over
+USB"): good to a few percent, not a calibration.
 
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 

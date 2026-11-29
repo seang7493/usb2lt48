@@ -101,6 +101,14 @@ afterwards). A second run starts without a reset (about 0.4 s).
 
 With the scope on pin 40: `connect vccp 40` and `dac vccp` 2.00, 5.00,
 8.00, 10.00 V gave 2.02, 5.05, 8.09, 10.11 V; 12.00 V gave only 10.60 V
-(the rail is limited there); `disconnect vccp 40` took it off. Use a meter
-for a calibration: the scope is good to a few percent. VHH1A, VHH1B and
-VHH2 are not measured yet.
+(the rail is limited there); `disconnect vccp 40` took it off. These are
+scope readings (no accurate meter is available): good to a few percent,
+0.08 V per ADC count at 2 V/div.
+
+VHH2 on pin 40: about 2.2 V below the DAC's nominal value from 10 to 20 V
+(7.9 V at 10 V, 17.7 V at 20 V), 21.3 V at 25 V (limited). **VHH1A and VHH1B
+did not reach a pin** (`connect vhh1a` on pin 39, `connect vhh1b` on pin
+40, and `shift vhh1a FF FF FF FF`), and only after `ilimit 15 1` did a
+routing command change the shift-register copies in internal RAM 28h..2Fh:
+not understood yet (findings). The figures are from the scope: good to a few percent, 0.2 V per ADC
+count at 5 V/div (findings, "The LT48 debugging tool").
