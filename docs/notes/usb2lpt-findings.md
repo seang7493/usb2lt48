@@ -1245,6 +1245,44 @@ The two captures agree within 0.03 V. Times from the falling edge:
   after 450 ms, 3 attempts. Nothing in the LT48's reset circuit can be
   changed from outside; the NOP Busy check is what detects a miss.
 
+### LT48 power-on and the power-good hold (2026-11-29, extension v0.18)
+
+v0.18 keeps an LT48 that was switched on again "unpowered" (LT48_UNPOWERED)
+until PD2 has been high at every monitor check for 521 checks (at least
+500 ms; shim spec 4.4.1): a strobe in its first ~40 ms would be lost
+without Busy rising, which the FX2 would take as accepted. Emulator: the
+checks come about 1.1 ms apart; a low reading starts the hold again.
+
+On the LT48: a scratch loop sent a NOP (command byte 00h, FinalWait) every
+20 ms in USB2LT48_MODE with DRIVER_POWER while the owner switched the LT48
+off for about 3 s and on again. Scope (peak detect, 400 us per sample):
+CH1 the LT48's 5 V, CH2 the reset capacitor (the MCU's RST node), CH3
+DONE, CH4 nStrobe. Times from the 5 V crossing 2.5 V:
+
+| Signal | |
+|---|---|
+| 5 V | up to 5.1 V in about 7 ms |
+| RST node | rises with the supply to 4.56 V, then an RC decay: 1.92 V at +86 ms, 1.24 V at +138 ms (time constant about 91 ms) |
+| DONE | first low at +137 ms |
+| nStrobe | high with the 5 V (the LT48's pull-up, seen on PD2); first NOP strobe at +545 ms, then one every ~33 ms (the loop's pace) |
+
+- **The hold works:** nothing was strobed for 545 ms after PD2 could see
+  the LT48 (521 checks at about 1.05 ms), and the NOPs then kept the
+  loop's pace, so none met a booting LT48. (The loop's own log of
+  ReturnCodes was lost to an output filter.)
+- **The power-on boot is the nReset boot** (owner's expectation): DONE at
+  +137 ms against 87..117 ms after an nReset edge. The difference fits the
+  RST node starting from the full rail (4.56 V) rather than the 3.37 V
+  peak of an nReset: 100 ms x ln(4.56 / 3.12), about 38 ms later. Ready
+  therefore roughly 390 ms after power-on (Busy was not probed); the hold
+  leaves about 150 ms.
+- One sample about 200 ms before the 5 V rise showed +7 V / -2 V on all
+  four channels at once (the capacitor channel too): most likely the
+  power switch's bounce picked up by the probes, not a signal.
+- Before this run, the adapter dropped off USB 9.9 s into a first NOP loop
+  while probes were being moved (Win32 error 433, then 1617); replugged,
+  extension loaded again, self-test passed.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

@@ -64,6 +64,8 @@
 ;             LT48's MCU confirmed by Busy after a NOP (version 0.16).
 ;             One nReset pulse per attempt: the reset starts on the
 ;             falling edge, more pulses add nothing (version 0.17).
+;             An LT48 switched on again counts as unpowered until PD2
+;             has been high for 500 ms (version 0.18).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -93,7 +95,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0011h   ; version 0.17 (high byte major, low byte minor)
+EXT_VERSION     EQU     0012h   ; version 0.18 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -341,6 +343,17 @@ MONITOR_SETTLE_LOOPS EQU 40     ; 122 cycles, 10 us for PD0 to come back high
 POWER_SETTLE_STEPS  EQU 33      ; timer steps: at least 32 x 64 us = 2 ms for
                                 ; the supply to settle or discharge
 MONITOR_INTERVAL_STEPS EQU 16   ; check the powered board every 16 x 64 us
+; After PD2 comes back high (the LT48 switched on again), the LT48 still
+; counts as unpowered until PD2 has been high at every check for at least
+; 500 ms (TENTATIVE; protocol spec 4.4.1): strobes in its first ~40 ms are
+; lost without Busy rising, and it boots for ~0.3 s after that (parallel
+; interface spec, section 5.3). Checks come at least 15 timer steps
+; (960 us) apart, so 521 checks are at least 500 ms.
+        IFDEF SET_POWER_GOOD_CHECKS     ; for experiments
+POWER_GOOD_CHECKS   EQU SET_POWER_GOOD_CHECKS
+        ELSE
+POWER_GOOD_CHECKS   EQU 521
+        ENDIF
 
 ; LT48 hard reset (ChangeOperatingMode LT48_RESET; parallel interface spec,
 ; section 5.3). nReset may reset the LT48's peripherals without its MCU, so
@@ -465,7 +478,10 @@ saved_iod:          DS  1
 saved_oed:          DS  1
 saved_idle_ctl:     DS  1       ; GPIFIDLECTL
 monitor_stamp:      DS  1       ; TH0 at the last Driver Board check
-lt48_unpowered:     DS  1       ; 1 = PD2 was low at the last check
+lt48_unpowered:     DS  1       ; 1 = PD2 was low at the last check, or
+                                ; has not been high for the hold yet
+lt48_power_hold:    DS  2       ; checks left before a re-powered LT48
+                                ; counts as powered (LSB, MSB)
 command_rest:       DS  1       ; nCommand level for the strobes after the
                                 ; first one (0 = command byte)
 more_variables_end:             ; must stay at or below 80h
@@ -823,6 +839,8 @@ pins_ready:
         mov     mode_flags, A
         acall   start_mode              ; steps 6 and 7
         mov     lt48_unpowered, #0
+        mov     lt48_power_hold, #0
+        mov     lt48_power_hold+1, #0
         mov     monitor_stamp, TH0
         mov     A, mode_flags
         jb      ACC.BIT_DRIVER_POWER, pin_mode_powered  ; kept powered
@@ -1040,7 +1058,8 @@ power_down:
 ; Only called while the board is powered and nStrobe rests high: from the
 ; main loop, before a data transfer on the pins, and while waiting for Busy.
 ; Out: if the board has gone: switched off, signals idle, DRIVER_POWER
-;      cleared in mode_flags. lt48_unpowered = 1 if PD2 is low, else 0.
+;      cleared in mode_flags. lt48_unpowered = 1 if PD2 is low, and stays 1
+;      until PD2 has been high for POWER_GOOD_CHECKS checks; else 0.
 ; Uses: A, R0
 ; Time: 13 cycles plus the return if no check is due; a check takes 12 us.
 ; -----------------------------------------------------------------------------
@@ -1062,11 +1081,24 @@ monitor_check:
         djnz    R0, $
         jnb     PIN_DETECT, driver_board_gone
         ; The LT48's power on PD2: only reported, nothing is endangered.
-        mov     C, PIN_LT48_POWER
-        cpl     C
-        clr     A
-        rlc     A
-        mov     lt48_unpowered, A
+        ; Once it is back, it counts as powered only after the hold.
+        jb      PIN_LT48_POWER, lt48_power_seen
+        mov     lt48_unpowered, #1
+        mov     lt48_power_hold, #LOW(POWER_GOOD_CHECKS)
+        mov     lt48_power_hold+1, #HIGH(POWER_GOOD_CHECKS)
+        ret
+lt48_power_seen:
+        mov     A, lt48_power_hold
+        orl     A, lt48_power_hold+1
+        jz      lt48_power_good
+        mov     A, lt48_power_hold      ; one check less (16-bit)
+        jnz     lt48_hold_low
+        dec     lt48_power_hold+1
+lt48_hold_low:
+        dec     lt48_power_hold
+        ret                             ; still counts as unpowered
+lt48_power_good:
+        mov     lt48_unpowered, #0
         ret
 driver_board_gone:
         ; Another device may hold pin 22 (PD1) at ground: off at once.

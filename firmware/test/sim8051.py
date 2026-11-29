@@ -67,11 +67,11 @@ def load_hex(path):
 
 
 def load_symbols(lst_path):
-    """DATA and CODE symbols from the ASEM-51 listing's symbol table:
-    {NAME: address}."""
+    """DATA, CODE and NUMBER (EQU) symbols from the ASEM-51 listing's
+    symbol table: {NAME: address or value}."""
     symbols = {}
     for line in open(lst_path):
-        m = re.match(r'^(\w+)\s+(?:DATA|CODE)\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
+        m = re.match(r'^(\w+)\s+(?:DATA|CODE|NUMBER)\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
         if m:
             symbols[m.group(1)] = int(m.group(2), 16)
     return symbols
@@ -368,6 +368,7 @@ class CPU:
         if 0x08 <= op <= 0x0F: I[op - 0x08] = (I[op - 0x08] + 1) & 0xFF; return pc + 1   # inc Rn
         if 0x18 <= op <= 0x1F: I[op - 0x18] = (I[op - 0x18] - 1) & 0xFF; return pc + 1   # dec Rn
         if op == 0x05: I[b1] = (I[b1] + 1) & 0xFF; return pc + 2        # inc direct
+        if op == 0x15: I[b1] = (I[b1] - 1) & 0xFF; return pc + 2        # dec direct
         if op == 0xA3: self.dptr = self.dptr + 1; return pc + 1         # inc DPTR
         if op in (0x24, 0x25, 0x34, 0x35):          # add/addc A,#data / A,direct
             t = self.A + (b1 if op & 1 == 0 else I[b1]) + (self.C if op >= 0x34 else 0)

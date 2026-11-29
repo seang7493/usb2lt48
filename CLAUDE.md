@@ -317,6 +317,14 @@ can hang until the adapter is unplugged.
   nReset or nStrobe"): entering and leaving the mode (board on and off)
   never dipped nReset or nStrobe below 4.0 V (hardware trigger, 10 cycles
   each) and started no LT48 reset.
+- **Extension v0.18: power-good hold** (shim spec 4.4.1, "LT48
+  unpowered"): after the monitor sees PD2 high again, the LT48 counts as
+  unpowered (LT48_UNPOWERED) until PD2 has been high for 500 ms
+  (TENTATIVE; 521 checks): strobes in its first ~40 ms would be lost
+  silently, then it boots. On the LT48 (findings, "LT48 power-on and the
+  power-good hold"): first NOP 545 ms after power-on, taken at once;
+  power-on boot = nReset boot (DONE +137 ms). The shim's idle watcher
+  thread (USB) is still not written.
 - **The shim resets the LT48** (shim spec 5.7): with LT48_RESET when the
   first session of the process opens (KP_OPEN about 0.6 s; a reopen in
   the same process does not reset, ~0.3 s), and when the application asserts

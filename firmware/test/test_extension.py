@@ -759,9 +759,35 @@ hw.received.clear()
 t("data transfer -> LT48_UNPOWERED, nothing strobed", data(opcode(FINAL_READ), 6, 1, [1]),
   reply(LT48_UNPOWERED, 6, 0))
 check("nothing strobed", hw.received, [])
+check("hold set while unpowered", var("lt48_power_hold", 2), sym["POWER_GOOD_CHECKS"])
 hw.lt48_powered = True
 main_loop_for(1100)
-t("LT48 back on: works again", data(opcode(FINAL_READ, a=1), 7, 1, [7]), reply(SUCCESS, 7, 1, [8]))
+hw.received.clear()
+t("LT48 back on: still LT48_UNPOWERED during the hold", data(opcode(FINAL_READ, a=1), 7, 1, [1]),
+  reply(LT48_UNPOWERED, 7, 0))
+check("nothing strobed during the hold", hw.received, [])
+held = var("lt48_power_hold", 2)
+main_loop_for(10000)
+report(9 <= held - var("lt48_power_hold", 2) <= 11, "the hold counts about one check per ms",
+       "%d checks in 10 ms" % (held - var("lt48_power_hold", 2)))
+check("still unpowered", var("lt48_unpowered"), 1)
+report(sym["POWER_GOOD_CHECKS"] * 15 * 64 >= 500000, "the hold is at least 500 ms",
+       "%d checks x 960 us" % sym["POWER_GOOD_CHECKS"])
+# The rest of the hold, shortened: two checks left.
+cpu.iram[sym["LT48_POWER_HOLD"]:sym["LT48_POWER_HOLD"] + 2] = bytes([2, 0])
+main_loop_for(4000)
+check("hold over: powered", (var("lt48_unpowered"), var("lt48_power_hold", 2)), (0, 0))
+# (each error reply flips the expected a bit; a success keeps it)
+t("LT48 back on: works again", data(opcode(FINAL_READ), 0x17, 1, [7]), reply(SUCCESS, 0x17, 1, [8]))
+hw.lt48_powered = False
+main_loop_for(1100)
+hw.lt48_powered = True
+main_loop_for(1100)
+check("switched off again: the hold starts again", var("lt48_unpowered"), 1)
+t("during the new hold: LT48_UNPOWERED", data(opcode(FINAL_READ), 0x18, 1, [1]), reply(LT48_UNPOWERED, 0x18, 0))
+cpu.iram[sym["LT48_POWER_HOLD"]:sym["LT48_POWER_HOLD"] + 2] = bytes([1, 0])
+main_loop_for(3000)
+check("a hold over after one more check", var("lt48_unpowered"), 0)
 hw.busy_us = 20000
 hw.at.append((cpu.cycles / 12 + 3000, lambda: setattr(hw, "board", "shorted")))
 timed("board replaced during a long Busy wait: NO_DRIVER_BOARD within ~1 ms",
