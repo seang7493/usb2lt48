@@ -321,6 +321,8 @@ Opcode **LABTOOL_OP_77** executes code at XRAM address 0x4700.
 
 On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffers. This ensures that **LABTOOL_OP_70**..**LABTOOL_OP_77** are do-nothing operations by default.
 
+A soft opcode is called as a subroutine and returns with RET. It must preserve the register bank selection (PSW bits RS1 and RS0); the interpreter makes no other assumptions about register contents on return.
+
 ### 9.2. LT48 MCU IO Port Connections
 
 | Pin|   Label    | U43 - IS80C32-40W Application

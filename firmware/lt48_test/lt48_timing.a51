@@ -34,7 +34,9 @@
 ;   79h      which handler ran: 71h or 72h
 ;   7Ah..7Eh the five parameters as received
 ;
-; All registers used are saved and restored. The code only reads and writes
+; All registers used are saved and restored. The interpreter needs only the
+; register bank selection kept (owner, 2026-11-29); the full save is a
+; harmless precaution. The code only reads and writes
 ; the parallel port data register (C800h) and internal RAM 70h..7Eh.
 ;
 ; Times are 80C32 machine cycles: 12 clocks, 0.5 us at 24 MHz.
@@ -69,6 +71,7 @@ TIMEOUT_ROUNDS  EQU 2           ; x 65536 polls of 4 cycles: 131 ms each
 ; -----------------------------------------------------------------------------
 ; SAVE_REGISTERS / RESTORE_REGISTERS - keep the interpreter's state: PSW,
 ; A, B, DPTR and R0..R7 of bank 0 (the handlers switch to bank 0).
+; Only PSW's bank bits (RS1, RS0) must survive; the rest is a precaution.
 ; -----------------------------------------------------------------------------
 SAVE_REGISTERS MACRO
         push    PSW
