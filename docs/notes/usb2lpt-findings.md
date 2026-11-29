@@ -1179,6 +1179,50 @@ for 47.0 ms and DONE at +115 ms from its fall.)
   with 4 pulses too, against 260..268 ms in the earlier soaks; why is not
   known (the LT48 had been switched off and on in between).
 
+### The reset capacitor's level (2026-11-29, extension v0.17)
+
+CH4 moved from DONE to the reset capacitor (the node the transistor
+drives; the MCU's RST pin is on it, parallel spec 9.2). One nReset pulse
+(v0.17) and, as an experiment, eight (`/DEFINE:SET_RESET_PULSES:8`:
+falling edges also at 84, 105, 126 and 147 us, after the transistor has
+turned off). Both resets confirmed at the first attempt, Busy 287.5 ms.
+The two captures agree within 0.03 V. Times from the falling edge:
+
+| Time | Capacitor node | |
+|---|---|---|
+| before | 0.52 V | idle |
+| +5.4 us .. +8 us | step to 0.94 V | transistor on |
+| +8 .. +73 us | nearly linear ramp, ~40 mV/us easing to ~28 mV/us | |
+| +73.3 us | 3.22 V | the CPLD's Schmitt trigger switches (CH1) |
+| +78.3 us | 3.37 V, the peak | transistor off (CH2) |
+| after | drops ~0.2 V at once, then 3.12 V and decaying slowly | |
+
+- **Later edges add nothing.** With eight pulses the base switched at the
+  same samples as with one (on +5.4 us, off +78.6 us); the edges after the
+  turn-off did not turn the transistor on again, and the peak was the same.
+- **The margin for the MCU is the last ~0.15 V.** After the CPLD's Schmitt
+  trigger switches, the node rises only to 3.37 V before the transistor
+  turns off, and settles at about 3.1 V. The steps at turn-on (0.4 V) and
+  turn-off (0.2 V) look like the current through a small series
+  resistance; the ramp like a nearly constant current of roughly 0.3..0.4 A
+  into the 10 uF.
+- **Against the MCU (IS80C32, parallel spec 9.1):** 80C51-family
+  datasheets give the RST input high level (VIH1) as at least 0.7 Vcc,
+  about 3.5..3.6 V at the 5.1 V logic levels seen here (Atmel 80C32E,
+  an IC80C32 clone with a Schmitt RST input, 0.7 Vcc / 0.3 Vcc; an Analog
+  Devices note: 3.5 V); the ISSI table itself was not read (T.B.C.). The
+  peak is below that guarantee: the MCU resets on this LT48 because its
+  actual threshold is lower. The node reaches the same level on every
+  attempt (it is set by the CPLD's threshold, not by where the discharge
+  starts), so an LT48 whose MCU does not reset is likely to fail on every
+  attempt, unit by unit rather than attempt by attempt.
+- A hung MCU that was not reset never fetches the NOP: Busy stays high, and
+  the attempt fails at the 450 ms limit. Three such attempts take about
+  1.55 s before LT48_RESET_FAILED.
+- **Design kept (owner):** one 10 us pulse, ~66 ms before the NOP, give up
+  after 450 ms, 3 attempts. Nothing in the LT48's reset circuit can be
+  changed from outside; the NOP Busy check is what detects a miss.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

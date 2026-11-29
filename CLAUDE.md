@@ -306,6 +306,13 @@ can hang until the adapter is unplugged.
   low; the capacitor's Schmitt trigger is low for 47 ms. Pulse count and
   length do not matter. **Extension v0.17** sends one pulse per attempt
   (30 resets confirmed at the first attempt, Busy ~289 ms).
+- **Reset capacitor on the scope** (findings, "The reset capacitor's
+  level"): it peaks at 3.37 V when the transistor turns off, below the
+  80C51 RST VIH1 of 0.7 Vcc (~3.5 V; T.B.C. for the IS80C32): the MCU
+  resets here only because its real threshold is lower. Edges after the
+  turn-off add nothing. Failure would be per unit, not per attempt; a hung
+  MCU keeps Busy high after the NOP (450 ms limit, 1.55 s for 3 attempts).
+  Design kept (owner): one 10 us pulse, 66 ms, 450 ms, 3 attempts.
 - **The shim resets the LT48** (shim spec 5.7): with LT48_RESET at session
   open (KP_OPEN about 0.6 s now), and when the application asserts
   nReset through the control register (IOCTL_02 WP_BYTE to base + 2, bit
