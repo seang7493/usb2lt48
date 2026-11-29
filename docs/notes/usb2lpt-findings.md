@@ -1133,7 +1133,9 @@ ZIF socket empty.
   answering: every reset attempt timed out with Busy high (450 ms), DONE
   stayed low (stuck in the bootstrap), and nReset did not get it out. It
   came up again later. Repeating the steps before it (experiment builds,
-  loading with the self-test, resets) did not reproduce it.
+  loading with the self-test, resets) did not reproduce it. Owner: most
+  likely the DONE probe inside the LT48 touched something it should not
+  have; not an LT48 or reset behaviour. Watch for it in future runs.
 
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 

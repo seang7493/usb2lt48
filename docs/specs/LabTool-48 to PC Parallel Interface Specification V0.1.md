@@ -179,7 +179,6 @@ Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2l
 - A **LABTOOL_OP_00** sent later keeps **Busy** high until about 326 ms after the pulses. **Busy** then returns low and the command interpreter runs.
 - Every reset with 4 pulses (about 10 us low, 10 us high) and **LABTOOL_OP_00** sent 66 ms after them kept **Busy** high for 260..268 ms (330 resets, in two runs). The bootstrap ran each time it was watched: the FPGA's DONE line, low from about 87 to 117 ms.
 - More nReset pulses while the LT48 is still in reset, or while it boots (at 75..317 ms), did not stop it from coming up.
-- Once, the LT48 stayed in its bootstrap (DONE low, **Busy** high) and nReset did not restart it; it came up again later. The cause is not known.
 
 It is noteworthy that the vendor-supplied application did not seem to use this function.
 

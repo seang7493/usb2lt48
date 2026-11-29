@@ -295,8 +295,9 @@ can hang until the adapter is unplugged.
   attempts; result in XRAM 3F00h. Measured: a strobe within 33..41 ms of
   the pulses is lost, Busy clears ~326 ms after them, DONE (FPGA load) low
   87..117 ms; 330 resets all confirmed at the first attempt, resets during
-  the bootstrap harmless (findings, "Hard reset of the LT48"). One
-  unexplained hang (stuck in the bootstrap) before that. The code now has
+  the bootstrap harmless (findings, "Hard reset of the LT48"). One hang
+  (stuck in the bootstrap), most likely the DONE probe (owner): watch for
+  it in future runs. The code now has
   a second 2 KB page (3000h, the reset; LCALL/LJMP between the pages). The
   shim does not use LT48_RESET yet.
 
