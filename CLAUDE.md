@@ -313,8 +313,13 @@ can hang until the adapter is unplugged.
   turn-off add nothing. Failure would be per unit, not per attempt; a hung
   MCU keeps Busy high after the NOP (450 ms limit, 1.55 s for 3 attempts).
   Design kept (owner): one 10 us pulse, 66 ms, 450 ms, 3 attempts.
-- **The shim resets the LT48** (shim spec 5.7): with LT48_RESET at session
-  open (KP_OPEN about 0.6 s now), and when the application asserts
+- **Driver Board power and the LT48 inputs** (findings, "No glitches on
+  nReset or nStrobe"): entering and leaving the mode (board on and off)
+  never dipped nReset or nStrobe below 4.0 V (hardware trigger, 10 cycles
+  each) and started no LT48 reset.
+- **The shim resets the LT48** (shim spec 5.7): with LT48_RESET when the
+  first session of the process opens (KP_OPEN about 0.6 s; a reopen in
+  the same process does not reset, ~0.3 s), and when the application asserts
   nReset through the control register (IOCTL_02 WP_BYTE to base + 2, bit
   1 from 0 to 1: the pin's falling edge, as on the LT48; the application
   is not known to do this).

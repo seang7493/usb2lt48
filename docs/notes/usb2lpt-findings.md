@@ -546,7 +546,29 @@ and left (`31 02 00 00`), each a single-shot capture at 2 us per sample.
   a large margin as well.
 - PD0's own edges are fast (a few us): that was the "90 % in 5 us" seen
   in OWON's program, not GluePwr.
-- Not yet measured: glitches on the LT48 inputs while GluePwr ramps.
+- Glitches on the LT48 inputs while GluePwr ramps: none (next item).
+
+**No glitches on nReset or nStrobe (2026-11-29, extension v0.17).** CH1
+GluePwr (FX2 connector pin 22), CH2 the base of the LT48's reset
+transistor (inside the LT48; it goes low whenever the LT48 starts a
+reset), CH3 nReset (pin 14), CH4 nStrobe (pin 1), all at the LT48 end
+of the 1.8 m cable; LT48 powered, ZIF socket empty. Mode entered with
+DRIVER_POWER (`31 nn 0B 00`: detection checks, then power-up) and left
+(`31 nn 08 00`: power-down, then the pins back to the stock firmware).
+
+- Single captures triggered on GluePwr, rising and falling, over 1 ms
+  (100 ns per sample) and 10 ms (1 us per sample): nReset, nStrobe and the
+  base moved only by noise (about 0.15 V), on both edges.
+- Hardware trigger on nStrobe falling below 4.0 V, then on nReset, each
+  over 10 enter/leave cycles: it never fired. The same trigger fired at
+  once on a real strobe (the NOP of an LT48_RESET, about 3.1 us low), so it
+  works at that level and catches pulses narrower than a sample.
+- So switching the Driver Board on and off neither resets the LT48 nor
+  strobes it. This matters since a KP_OPEN after KP_CLOSE in the same
+  process powers the board down and up without an LT48 reset. Not covered:
+  a dip narrower than a sample that stays above 4.0 V, far above the
+  74HC14's input thresholds; on nReset the 5.4 us debounce would also
+  filter out very short glitches.
 
 **Driver Board check (monitoring), PD0's return.** One probe, CH1 on
 pin 21 of the FX2 connector (PD0), board powered, trigger PD0 falling,

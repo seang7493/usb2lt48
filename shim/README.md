@@ -160,8 +160,10 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   accepted and do nothing; reads return 0. Except: asserting nReset
   (control register bit 1 from 0 to 1, the pin's falling edge, as on the
   LT48 itself) resets the LT48 (shim spec 5.7).
-- Opening a session (the first KP_OPEN) also hard-resets the LT48
-  (LT48_RESET, about 0.36 s; shim spec 5.7). If the reset is not
+- The first session of a process (the first KP_OPEN) also hard-resets
+  the LT48 (LT48_RESET, about 0.36 s; shim spec 5.7). Later sessions of
+  the same process (KP_OPEN after the last KP_CLOSE, as DataMan-48 does)
+  do not, so what the application loaded into the LT48 survives. If the reset is not
   confirmed, a message box says so and the session goes on.
 
 ## Known difference from the old driver

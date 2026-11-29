@@ -134,6 +134,26 @@ int main(void)
     check(fixed(0x1D, 0x00, 0, 0, 0, NULL) == 1, "TT 1D: NOP", NULL);
     check(fixed(0x1E, 0x40, 0x07, 0, 0, NULL) == 1, "TT 1E: Set LEDs, all on", NULL);
 
+    /* Closing and opening again (DataMan-48 does) is a new session but not
+       a new process: the LT48 is not reset again, so what the application
+       loaded into it survives. The reopen is quicker than the first open
+       by about the reset's time. */
+    {
+        double first = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart, again;
+        u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
+        kp.hKernelPlugIn = 0;
+        QueryPerformanceCounter(&t0);
+        u48_DeviceIoControl(drv, IOCTL_1A_KP_OPEN, &kp, sizeof kp, NULL, 0, &n, NULL);
+        QueryPerformanceCounter(&t1);
+        plugin = kp.hKernelPlugIn;
+        again = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+        sprintf(detail, "%.0f ms (first open %.0f ms)", again, first);
+        check(plugin != 0 && again < first - 200,
+              "KP_CLOSE, KP_OPEN again: no LT48 reset (>= 200 ms quicker)", detail);
+        if (!plugin) return 1;
+        check(fixed(0x1D, 0x00, 0, 0, 0, NULL) == 1, "TT 1D: NOP after reopening", NULL);
+    }
+
     /* The application's own LT48 reset: nReset asserted through the
        control register (base + 2, bit 1), a sleep, then released. The
        shim resets the LT48 when it is asserted (the pin's falling edge,

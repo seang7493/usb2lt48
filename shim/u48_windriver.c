@@ -158,6 +158,8 @@ static DWORD default_timeout = 20000;
 static DWORD port_base;
 static int port_base_from_tt;
 static DWORD control_written;
+static int process_reset_done;  /* the LT48 was reset (or the reset given
+                                   up) in an earlier session of this process */
 #define CONTROL_REGISTER    2
 #define CONTROL_NRESET      0x02
 
@@ -248,6 +250,9 @@ HANDLE WINAPI U48_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURIT
 static void close_session(void)
 {
     if (!usb) return;
+    /* The reset was done or given up (not still waiting for the Driver
+       Board): later sessions of this process do not reset again. */
+    if (!session.reset_pending) process_reset_done = 1;
     u48_session_leave(&session);
     log_printf("Session closed: %lu transfers, %lu with errors\n",
                (unsigned long)session.transfers, (unsigned long)session.errors);
@@ -339,10 +344,14 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             return;
         }
         u48_session_init(&session, u48_usb_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, timeout);
-        /* A new session starts with a confirmed hard reset of the LT48
-           (shim spec 4.4.1, LT48_RESET; about 0.33 s), so it does not
-           depend on the state an earlier program left it in. */
-        u48_session_request_reset(&session);
+        /* The first session of the process starts with a confirmed hard
+           reset of the LT48 (shim spec 5.7, LT48_RESET; about 0.36 s), so
+           it does not depend on the state an earlier program left it in.
+           Later sessions of the same process do not: the old driver never
+           touched the LT48 at KP_OPEN, and what the application loaded
+           into it (soft opcodes, an FPGA configuration) must survive a
+           KP_CLOSE and KP_OPEN. */
+        if (!process_reset_done) u48_session_request_reset(&session);
         switch (u48_session_enter(&session)) {
         case RC_SUCCESS: break;
         case RC_LT48_RESET_FAILED:
