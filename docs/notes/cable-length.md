@@ -31,8 +31,10 @@ LT48 cycle, and drive only the falling bits while nStrobe is held low
 ## Lengths tried (measured)
 
 Standard printer cables between the Driver Board and the LT48, ZIF
-socket empty (findings, "0.3 m and 1.2 m cables" and "10 m cable: does
-not work"). Longer lengths were made by joining cables.
+socket empty; 2.1 m and 3 m were made by joining cables. Every length
+up to 3 m worked, including 0.3 m and 1.2 m; only 10 m failed. Details
+in the findings: the passes under "0.3 m and 1.2 m cables" (which also
+covers 2.1 m and 3 m), the failure under "10 m cable: does not work".
 
 | Cable | Build | Timing sweep | Stress test | Result |
 |---|---|---|---|---|
