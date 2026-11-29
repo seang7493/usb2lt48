@@ -60,6 +60,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | `tools/usb2lt48_stress/` | USB transport stress test in loopback (test plan section 7.1) |
 | `tools/usb2lt48_send/` | Sends packets given in hex and prints the replies, for bringing things up by hand |
 | `tools/lt48_debug/` | LT48 hardware debugging tool: DACs, supply routing, shift registers, memory (through the shim DLL) |
+| `tools/lt48_extract/` | Takes the application's files out of its old InstallShield 3 installer without running it |
 | `tools/common/` | Adapter discovery and access shared by the tools |
 | `tools/msvc.cmd` | Runs a command with the Visual Studio C/C++ build environment set up |
 | `third_party/` | Local copies of third-party sources and tools, **not committed** (see below) |
