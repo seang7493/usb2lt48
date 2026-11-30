@@ -53,6 +53,8 @@ The FX2 reads the EEPROM only at power-up.
 - The **USB2LPT driver** (`usb2lpt.inf` and `usb2lpt.sys` from the
   author's `usb2lpt.zip`, linked from the
   [USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm)).
+  The driver is signed: it installed on 64-bit Windows 10 without
+  issue.
 
 The page's German words:
 
