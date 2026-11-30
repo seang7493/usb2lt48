@@ -69,7 +69,8 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 
 The USB2LPT 1.7 (left, the CY7C68013A is the large chip) plugged into the
 Driver Board ("LabTool-48 to USB2LPT 1V0"), with the cable to the LT48 on
-the right:
+the right. This adapter has the FX2 (CY7C68013A) in the SSOP package;
+boards with the FX2 in the QFN package are equally acceptable.
 
 ![USB2LPT 1.7 and Driver Board, component side](docs/images/usb2lpt-driver-board-component-side.jpg)
 
