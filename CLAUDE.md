@@ -50,8 +50,11 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
   instructions; our own `fx2.inc` with Cypress register names.
 - **Windows XP (32-bit) is the minimum target.** Link only functions that
   exist on XP; look up newer ones at run time with a fallback. Use SetupAPI,
-  not the Vista `DEVPKEY` Configuration Manager calls. XP builds need an
-  XP-capable toolset (MSVC v141_xp or MinGW with msvcrt).
+  not the Vista `DEVPKEY` Configuration Manager calls. The XP build:
+  `tools\build_xp.cmd` (VS Build Tools 2022 with the WinXP component,
+  v141 tools, Windows 7.1A SDK, UCRT 10.0.10240; `tools/check_xp.py`
+  checks every image; a new import must be confirmed for XP SP3 and added
+  to its list).
 - **Hardware IDs are compared as whole strings**, never parsed. Device
   instance IDs are opaque. Extra IDs via env var `USB2LT48_ACCEPT_HWID`.
 - **Git:** the owner commits and pushes. Use the GitHub noreply e-mail
@@ -115,6 +118,8 @@ tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common 
 build\lt48_extract.exe --extract SETUP.EXE DIR   the application's files out of its InstallShield 3
                                               installer, not run (--probe, --list, --all, --group;
                                               output stays out of the repo, e.g. third_party\)
+tools\build_xp.cmd                            everything for Windows XP into build\xp\, then
+                                              tools\check_xp.py checks the images (headers, imports)
 tools\build_setup.cmd [--no-shim]              build\usb2lt48_setup.exe: installs the application from
                                               its original installer with the shim, per user
                                               (Start menu, Add/Remove Programs; --quiet for tests)
@@ -364,6 +369,18 @@ can hang until the adapter is unplugged.
   all confirmed at the first attempt, soft Busy 239.0 ms; a reset takes
   ~0.57 s (KP_OPEN 848 ms). The shim allows 3 s more for that reply.
 
+- **XP build** (2026-11-30): VS Build Tools 2022 side by side with 2026
+  (VS 2026 has no WinXP component). `tools/msvc_xp.cmd`: v141 (14.16),
+  the 7.1A SDK first, the UCRT of SDK 10.0.10240 (newer static UCRTs import
+  FlsAlloc and InitializeCriticalSectionEx), `_WIN32_WINNT` 0x0501,
+  `/SUBSYSTEM:...,5.01`, the command line passed whole (`%*`: a comma
+  splits batch arguments). `build_shim.cmd` / `build_setup.cmd` take
+  `--xp`. `tools/check_xp.py`: OS/subsystem version <= 5.01, and every
+  import in a reviewed XP SP3 list (the 7.1A headers declare some Vista
+  functions even for XP, so they cannot decide). 16 images pass; minimum
+  XP SP3 (DecodePointer is SP2). The XP build passes test_shim, the loader
+  self-test, test_shim_hw and a 60 s stress run on Windows 10.
+
 - **Installer helper** (`tools/lt48_extract`, 2026-11-29): takes the
   application's files out of its InstallShield 3 installer without running
   it (DCL explode written from the public format). The DataMan-48
@@ -386,7 +403,8 @@ can hang until the adapter is unplugged.
    7.2/7.3: done (cable checks, 12 h stress run on v0.14 over 1.8 m).
    Hub, other USB traffic and CPU load: not run (owner: outside our
    control). More of the application
-   through the shim (owner runs it): programming a device. The XP build.
+   through the shim (owner runs it): programming a device. The XP build
+   is made and checked (2026-11-30), not yet run on XP.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: a USB fault looks to the application like a
    pulled parallel cable (timeout at the first unconfirmed wait); the

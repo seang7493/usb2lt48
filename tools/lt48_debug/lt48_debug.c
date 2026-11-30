@@ -461,7 +461,7 @@ static int cmd_connect(int argc, char **argv)
     const Supply *s;
     int pin;
     if (argc != 3) return -1;
-    if (!(s = find_supply(argv[1]))) { printf("  unknown supply: %s\n", argv[1]); return 0; }
+    if ((s = find_supply(argv[1])) == NULL) { printf("  unknown supply: %s\n", argv[1]); return 0; }
     if (!parse_pin(argv[2], &pin)) return 0;
     if (!reaches(s, pin)) {
         printf("  %s cannot be routed to pin %d.\n", s->what, pin);
@@ -477,7 +477,7 @@ static int cmd_disconnect(int argc, char **argv)
     const Supply *s = NULL;
     if (argc != 3) return -1;
     all = !_stricmp(argv[1], "all");
-    if (!all && !(s = find_supply(argv[1]))) { printf("  unknown supply: %s\n", argv[1]); return 0; }
+    if (!all && (s = find_supply(argv[1])) == NULL) { printf("  unknown supply: %s\n", argv[1]); return 0; }
     if (!parse_pin(argv[2], &pin)) return 0;
     if (s && !reaches(s, pin)) { printf("  %s cannot be routed to pin %d\n", s->what, pin); return 0; }
     for (i = 0; i < SUPPLIES; i++) {

@@ -157,7 +157,7 @@ int u48_ext_read_file(U48Extension *e, const char *path, char *why, int why_size
     fseek(f, 0, SEEK_END);
     size = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (size < 0 || size > 1000000 || !(text = malloc((size_t)size + 1))) {
+    if (size < 0 || size > 1000000 || (text = malloc((size_t)size + 1)) == NULL) {
         fclose(f);
         say(why, why_size, "%s: cannot read it", path);
         return 0;

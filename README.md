@@ -8,7 +8,7 @@ adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 > Status: working with the real LT48. The application runs through the
 > shim (DataMan-48 so far). Programming a device has not been tried yet:
 > that needs beta testers with devices to program. The Windows XP build
-> is still to come.
+> is made and checked, but not yet tried on XP.
 > Private until ready; planned for release into the public domain.
 
 ## How it works
@@ -106,8 +106,21 @@ boards with the FX2 in the QFN package are equally acceptable.
 
 - **C tools and the DLL:** Visual Studio Build Tools (MSVC). From VS Code,
   the build task in `.vscode/tasks.json` runs the compiler through
-  `tools/msvc.cmd`. Windows XP builds need an XP-capable toolset (MSVC
-  v141_xp, or MinGW with msvcrt).
+  `tools/msvc.cmd`.
+- **Windows XP build:** `tools\build_xp.cmd` builds everything into
+  `build\xp\` with `tools/msvc_xp.cmd`, then checks every image with
+  `tools/check_xp.py` (XP-compatible header, only functions XP SP3 has).
+  It needs Visual Studio Build Tools 2022 with the v141 compiler and "C++
+  Windows XP Support for VS 2017 (v141) tools", which brings the Windows
+  7.1A SDK and an XP-capable C runtime. Visual Studio 2026 no longer
+  offers that component, but the two install side by side:
+
+  ```
+  vs_buildtools.exe --installPath "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools" --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add Microsoft.VisualStudio.Component.WinXP --passive --norestart --wait
+  ```
+
+  (`vs_buildtools.exe` from https://aka.ms/vs/17/release/vs_buildtools.exe.)
+  The XP build needs Windows XP SP3 and runs on later Windows too.
 - **Firmware:** ASEM-51 v1.3. Put the Windows version in
   `third_party/asem51/` and use `ASEMW.EXE`, the 32-bit console build
   (`ASEM.EXE` and `ASEMX.EXE` are DOS programs).

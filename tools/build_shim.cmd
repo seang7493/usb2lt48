@@ -13,19 +13,30 @@ rem                      (tools\timing_sweep.py)
 rem   lt48_debug.exe     LT48 hardware debugging tool (DACs, supply routing)
 rem The DLL carries the firmware extension: build\usb2lt48.hex (assembled
 rem first if missing) becomes build\shim\u48_bundled.h.
+rem
+rem build_shim.cmd --xp: the same for Windows XP (tools\msvc_xp.cmd: v141
+rem tools, Windows 7.1A SDK), output in build\xp\.
 setlocal
-if not exist build\shim mkdir build\shim
+set "OUT=build"
+set "MSVC=tools\msvc.cmd x86"
+set "SUBSYS_WIN=/SUBSYSTEM:WINDOWS"
+if "%~1"=="--xp" (
+    set "OUT=build\xp"
+    set "MSVC=tools\msvc_xp.cmd"
+    set "SUBSYS_WIN=/SUBSYSTEM:WINDOWS,5.01"
+)
+if not exist %OUT%\shim mkdir %OUT%\shim
 if not exist build\usb2lt48.hex call tools\build_firmware.cmd || exit /b 1
-py -I tools\embed_hex.py build\usb2lt48.hex build\shim\u48_bundled.h || exit /b 1
-set CL_FLAGS=/nologo /W4 /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I tools\common /I build\shim /Fo:build\shim\
+py -I tools\embed_hex.py build\usb2lt48.hex %OUT%\shim\u48_bundled.h || exit /b 1
+set CL_FLAGS=/nologo /W4 /O2 /MT /D_CRT_SECURE_NO_WARNINGS /I tools\common /I %OUT%\shim /Fo:%OUT%\shim\
 set CORE=shim\u48_core.c shim\u48_session.c
 
-call tools\msvc.cmd x86 cl %CL_FLAGS% /LD /Fe:build\usb2lt48.dll %CORE% shim\u48_usb.c shim\u48_notice.c shim\u48_driver_if.c shim\u48_hook.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c /link /DEF:shim\usb2lt48.def setupapi.lib user32.lib || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim.exe shim\test\test_shim.c %CORE% || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_hw.exe shim\test\test_shim_hw.c || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_stress.exe shim\test\test_shim_stress.c || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_shim_fpga.exe shim\test\test_shim_fpga.c || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\test_timing.exe shim\test\test_timing.c || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\lt48_debug.exe tools\lt48_debug\lt48_debug.c || exit /b 1
-call tools\msvc.cmd x86 cl %CL_FLAGS% /Fe:build\usb2lt48_run.exe shim\launcher\usb2lt48_run.c user32.lib || exit /b 1
+call %MSVC% cl %CL_FLAGS% /LD /Fe:%OUT%\usb2lt48.dll %CORE% shim\u48_usb.c shim\u48_notice.c shim\u48_driver_if.c shim\u48_hook.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c /link /DEF:shim\usb2lt48.def %SUBSYS_WIN% setupapi.lib user32.lib || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim.exe shim\test\test_shim.c %CORE% || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_hw.exe shim\test\test_shim_hw.c || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_stress.exe shim\test\test_shim_stress.c || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_fpga.exe shim\test\test_shim_fpga.c || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_timing.exe shim\test\test_timing.c || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\lt48_debug.exe tools\lt48_debug\lt48_debug.c || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\usb2lt48_run.exe shim\launcher\usb2lt48_run.c user32.lib || exit /b 1
 exit /b 0

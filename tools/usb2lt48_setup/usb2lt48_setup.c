@@ -402,7 +402,7 @@ static int write_manifest(const char *folder, const InstallSet *set, int desktop
     char path[MAX_PATH];
     FILE *out;
     int i;
-    if (!join_path(path, folder, MANIFEST_NAME) || !(out = fopen(path, "w"))) return 0;
+    if (!join_path(path, folder, MANIFEST_NAME) || (out = fopen(path, "w")) == NULL) return 0;
     fprintf(out, "%s\nname=%s\nprogram=%s\ndesktop=%d\n", MANIFEST_HEADER,
             set->application->name, set->application->program, desktop);
     for (i = 0; i < set->count; i++) fprintf(out, "file=%s\n", set->files[i].name);
@@ -619,7 +619,7 @@ static int read_manifest(const char *folder, Manifest *m)
     int ok = 0;
 
     memset(m, 0, sizeof *m);
-    if (!join_path(path, folder, MANIFEST_NAME) || !(in = fopen(path, "r"))) return 0;
+    if (!join_path(path, folder, MANIFEST_NAME) || (in = fopen(path, "r")) == NULL) return 0;
     if (fgets(line, sizeof line, in) && strncmp(line, MANIFEST_HEADER,
                                                 strlen(MANIFEST_HEADER)) == 0) {
         ok = 1;

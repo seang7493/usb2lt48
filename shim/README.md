@@ -195,7 +195,9 @@ return reads that pass. After success and after a failed test it is exact.
 
 ## Not done yet
 
-- Windows XP build (needs the v141_xp toolset; this build uses the default).
+- Windows XP build: made (`tools\build_xp.cmd`, output in `build\xp\`) and
+  checked with `tools/check_xp.py`; it passes the tests on Windows 10, but
+  has not been run on XP.
 - Loading the extension from the DLL itself when it is missing.
 - Tested with `LT48WDR.exe` itself. DataMan-48 runs through the shim: it
   finds the programmer and shows the LT48 firmware ID. Not yet tried:
