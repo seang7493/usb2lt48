@@ -78,9 +78,16 @@ and round-2 reviews and from `usb2lpt-findings.md`.
   selects bits 7..4 (`usb2lpt-findings.md`). v0.5 reads the low nibble
   with BackMux at its idle high level, then the high one, and leaves it
   high.
-- Reading IOx returns the pins; read-modify-write instructions (`setb`,
-  `clr`, `anl`, `orl` on IOx) work on the output latch. So a snapshot of
-  the stock port state taken with `mov` holds pin levels for input pins;
+- Reading IOx returns the pins, and so do read-modify-write instructions
+  (`setb`, `clr`, `cpl`, `anl`, `orl`, `mov bit,C` on IOx): unlike the
+  8051, the FX2 writes the PIN level of every input of the port back into
+  its latch (measured 2026-11-30, `usb2lpt-findings.md`, "The adapter's
+  LEDs"). An input pin's latch therefore cannot hold a level: set a pin's
+  latch bit explicitly (`setb`/`clr` of that bit, or `anl`/`orl` with it
+  in the mask) in the instruction right before making it an output. An
+  output reads its own driven level, so it keeps its latch, as long as
+  the pin is not pulled across the input threshold. A snapshot of the
+  stock port state taken with `mov` holds pin levels for input pins;
   restoring it changes only latches of inputs, which has no effect.
 - Use `setb`/`clr IOA.n`: one 2-cycle bit instruction per edge. The stock
   firmware drives these lines from GPIF CTL0–2 via `GPIFIDLECTL` (a MOVX
@@ -101,6 +108,28 @@ and round-2 reviews and from `usb2lpt-findings.md`.
   cleared), never output high (3.3 V leaves ~1.7 V across the LED). The
   stock firmware does drive them high (`setb Led`), so they may glow faintly
   under stock firmware.
+- LEDs in the pin mode (v0.20): the stock firmware only writes IOA.4/IOA.5
+  levels (seven bit instructions, `usb2lpt_stock.inc`), so with the pins
+  made inputs it went on blinking into nothing and the LEDs stayed dark.
+  `leds_take` gives those instructions the bit operands of LED_SHADOW and
+  LED2_SHADOW (2Fh.0/.1, a bit-addressable byte the stock firmware does not
+  use), holds IOA.4/5 at 0 and lets `show_leds` (main-loop hook) set
+  OEA.4/5 = NOT shadow: open drain, never high. Changing the operands is
+  what the stock firmware does itself for revision-2 boards (`PatchCode`),
+  and the EEPROM comparison already skips them. Taken only when all seven
+  opcodes and operands are the known ones (or already the shadow ones,
+  after a reload in the mode); `leds_give` restores them when the pins go
+  back. During a transfer the main loop does not run, so the LEDs hold.
+  The routines are in the second code page (the first was full); a
+  main-loop pass costs 18 cycles more. `show_leds` clears the IOA.4/5
+  latches every time, right before setting the enables: the first v0.20
+  cleared them only once, and the next `orl IOA` (idle levels) wrote the
+  high pin level of the off LED back into its latch, so PA4 drove high.
+  For the same reason `leds_give` writes both LED levels with one plain
+  `mov IOA, A` (two bit writes would each reset the other input's latch),
+  and with the LEDs not taken restores them from `saved_ioa`. The
+  emulator now models read-modify-write as reading the pins; it reports
+  the first v0.20 as "an LED pin drives high".
 - Stock opcode 11h (IN status) forces bits 2..0 to 1 unless DirectIo is
   set, so the extension reads port D itself for the driver-board detect.
 

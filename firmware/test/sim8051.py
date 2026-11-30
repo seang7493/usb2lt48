@@ -13,8 +13,10 @@ for the bulk path.
 
 Port pins: with a sim_hw.Hardware attached (cpu.hw), ports A, B and D have
 an output latch and pins. An instruction that reads a port sees the pins
-(the latch where the bit is an output); read-modify-write instructions see
-the latch, as on the 8051. The model sees every change of the outputs.
+(the latch where the bit is an output). So do read-modify-write
+instructions: unlike the 8051, the FX2 writes the pin level of an input
+back into its latch (measured: v0.20 drove an LED pin high this way). The
+model sees every change of the outputs.
 
 Time: every instruction adds its FX2 cycle count (4 clocks = 83.3 ns at
 48 MHz) to cpu.cycles, and timer 0 counts in mode 1 when TR0 is set, from
@@ -67,11 +69,11 @@ def load_hex(path):
 
 
 def load_symbols(lst_path):
-    """DATA, CODE and NUMBER (EQU) symbols from the ASEM-51 listing's
+    """DATA, CODE, BIT and NUMBER (EQU) symbols from the ASEM-51 listing's
     symbol table: {NAME: address or value}."""
     symbols = {}
     for line in open(lst_path):
-        m = re.match(r'^(\w+)\s+(?:DATA|CODE|NUMBER)\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
+        m = re.match(r'^(\w+)\s+(?:DATA|CODE|BIT|NUMBER)\s+([0-9A-F]+)\s+\d+\s*$', line.strip())
         if m:
             symbols[m.group(1)] = int(m.group(2), 16)
     return symbols
@@ -90,6 +92,8 @@ class CPU:
         self.cycles = 0
         self.timer_cycles = 0           # cycles not yet counted by timer 0
         self.hw = None                  # sim_hw.Hardware, if the pins are modelled
+        self.writable_code = set()      # program RAM bytes the extension may write
+                                        # besides RESET_DIAG (the stock LED operands)
 
     @property
     def A(self):
@@ -203,19 +207,18 @@ class CPU:
         if self.dptr == GPIFIDLECTL and self.hw:
             self.hw.idlectl = v
             return
-        if RESET_DIAG <= self.dptr < RESET_DIAG + RESET_DIAG_LEN:
-            self.code[self.dptr] = v            # program/data RAM, read by the PC
+        if RESET_DIAG <= self.dptr < RESET_DIAG + RESET_DIAG_LEN or self.dptr in self.writable_code:
+            self.code[self.dptr] = v            # program/data RAM
             return
         if not EP6FIFOBUF <= self.dptr < EP6FIFOBUF + 0x400:
             raise Exception("movx write to %04X" % self.dptr)
         self.xdata[self.dptr] = v
 
     # Instructions that write a direct byte (its address from the operands),
-    # and the read-modify-write ones among them, which read a port's latch
+    # and the read-modify-write ones among them
     WRITES_DIRECT = {0x75, 0xF5, 0x53, 0x43, 0x63, 0x52, 0x42, 0x62, 0x05, 0x15, 0xD5,
                      0xC5} | set(range(0x88, 0x90))
     WRITES_BIT = {0xD2, 0xC2, 0xB2, 0x92, 0x10}
-    READ_MODIFY_WRITE = {0x53, 0x43, 0x63, 0x52, 0x42, 0x62, 0x05, 0x15, 0xD5} | WRITES_BIT
 
     def destination(self, op, b1, b2):
         if op in self.WRITES_DIRECT:
@@ -249,9 +252,8 @@ class CPU:
             b1, b2 = self.code[pc + 1], self.code[pc + 2]
             dest = self.destination(op, b1, b2)
             hw.before(self, op in (0x20, 0x30, 0xA2, 0x10) and b1 == PIN_BUSY_BIT)
-            for port in PORTS:
-                rmw = op in self.READ_MODIFY_WRITE and dest == port
-                self.iram[port] = hw.latch[port] if rmw else hw.view(self, port)
+            for port in PORTS:                      # pins, also for read-modify-write
+                self.iram[port] = hw.view(self, port)
         next_pc = self.execute(pc)
         if hw and dest in PORTS:
             hw.latch[dest] = self.iram[dest]

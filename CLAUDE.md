@@ -369,6 +369,21 @@ can hang until the adapter is unplugged.
   all confirmed at the first attempt, soft Busy 239.0 ms; a reset takes
   ~0.57 s (KP_OPEN 848 ms). The shim allows 3 s more for that reply.
 
+- **Extension v0.20: the adapter's LEDs in the pin mode** (2026-11-30,
+  owner): the stock firmware only writes PA4/PA5 levels and drives an LED
+  that is off high. Entering the pin mode now points its seven LED bit
+  instructions at shadow bits (internal RAM 2Fh.0/.1, unused by the stock
+  firmware), holds PA4/PA5 at 0 and sets their output enables from the
+  shadow bits in the main-loop hook: the LEDs work, open drain, never
+  high. Only if all seven are exactly the known build's
+  (`usb2lpt_stock.inc`); restored on leaving. Shim spec 4.4.1 step 4;
+  `docs/notes/extension-notes.md`. Code in the second page (the first is
+  full). Found on the scope (owner's probes on both LEDs): **on the FX2 a
+  read-modify-write of IOx (setb/clr/anl/orl/mov bit) writes the PIN level
+  of inputs into their latches**, so an input's latch cannot hold a level;
+  set the latch bit right before enabling the output. The emulator models
+  this now. Findings, "The adapter's LEDs in the pin mode".
+
 - **XP build** (2026-11-30): VS Build Tools 2022 side by side with 2026
   (VS 2026 has no WinXP component). `tools/msvc_xp.cmd`: v141 (14.16),
   the 7.1A SDK first, the UCRT of SDK 10.0.10240 (newer static UCRTs import

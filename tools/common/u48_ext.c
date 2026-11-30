@@ -273,7 +273,8 @@ static int verify(HANDLE h, const U48Extension *e, char *why, int why_size)
      11EAh..11EBh  PatchR: the same for reads (also the HID report descriptor)
      1839h 1867h 186Fh 19ADh 19FCh  LED bit addresses (setb/cpl/clr Led),
      1875h 19E0h                    and of Led2: changed at start-up on
-                                    revision-2 boards only */
+                                    revision-2 boards, and by the extension
+                                    while it has the pins (v0.20) */
 static const WORD stock_volatile[] = {
     0x11CB, 0x11CC, 0x11EA, 0x11EB,
     0x1839, 0x1867, 0x186F, 0x19AD, 0x19FC, 0x1875, 0x19E0

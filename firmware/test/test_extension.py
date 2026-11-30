@@ -54,13 +54,32 @@ def check_hardware():
         report(same, "pins untouched")
 
 
+# The stock firmware's seven LED instructions (usb2lpt_stock.inc): address of
+# the opcode, opcode, operand (IOA.4 = 84h for Led, IOA.5 = 85h for Led2).
+STOCK_LED_INSTRUCTIONS = [
+    (sym["LED_AT_1"], 0xD2, 0x84), (sym["LED_AT_2"], 0xB2, 0x84), (sym["LED_AT_3"], 0xC2, 0x84),
+    (sym["LED2_AT_1"], 0x92, 0x85), (sym["LED_AT_4"], 0xC2, 0x84), (sym["LED2_AT_2"], 0xD2, 0x85),
+    (sym["LED_AT_5"], 0xD2, 0x84)]
+
+
+def led_operands():
+    return [cpu.code[a + 1] for a, _, _ in STOCK_LED_INSTRUCTIONS]
+
+
 def group(title, board="present", lt48_powered=True, touches_pins=False):
-    """Start a group with a fresh CPU and a fresh Driver Board and LT48."""
+    """Start a group with a fresh CPU and a fresh Driver Board and LT48, and
+    the stock firmware's LED instructions as in the known build (written
+    again for every group, so a group that changes them does not affect the
+    next)."""
     global cpu, hw, pins_untouched
     check_hardware()
     print("--", title)
-    cpu = CPU(code)
+    cpu = CPU(code)                # shares code: groups that damage it change it here
+    for a, opcode_, operand in STOCK_LED_INSTRUCTIONS:
+        cpu.code[a], cpu.code[a + 1] = opcode_, operand
+    cpu.writable_code = {a + 1 for a, _, _ in STOCK_LED_INSTRUCTIONS}
     hw = Hardware(board, lt48_powered)
+    hw.leds_taken_bit = sym["LEDS_TAKEN"]
     hw.attach(cpu)
     pins_untouched = not touches_pins
 
@@ -553,7 +572,8 @@ group("The pin mode with the Driver Board unpowered", touches_pins=True)
 t("enter on the pins", config(CHANGE_MODE, 1, ENTER), [SUCCESS, 1])
 check("mode flags", var("mode_flags"), ENTER)
 check("configuration defaults", (var("busy_timeout", 4), var("check_period", 2)), (20000, 1))
-check("PA0..PA3 outputs, LEDs off (inputs)", cpu.iram[OEA] & 0x3F, 0x0F)
+check("PA0..PA3 outputs; LEDs as the stock set them: Led on (driving low), Led2 off (input)",
+      (cpu.iram[OEA] & 0x3F, hw.latch[IOA] & 0x30), (0x1F, 0))
 check("CTL0..CTL2 off", hw.idlectl & 0x70, 0)
 check("data lines driven", cpu.iram[OEB], 0xFF)
 check("port D all inputs", cpu.iram[OED], 0)
@@ -807,6 +827,76 @@ import add_crc                                                   # noqa: E402
 crc_end = sym["EXTENSION_CRC"] + 2
 checked = (bytes(code[0x0008:0x000B]) + bytes(code[0x002F:0x0031]) + bytes(code[0x0026:0x0029])
            + bytes(code[0x0036:0x0039]) + bytes(code[0x2800:crc_end]))
+
+# -----------------------------------------------------------------------------
+# The adapter's LEDs. The stock state of the model: Led (PA4) on, Led2 (PA5)
+# off, both outputs.
+LED_SHADOW, LED2_SHADOW = sym["LED_SHADOW"], sym["LED2_SHADOW"]
+SHADOW_OPERANDS = [LED_SHADOW if op == 0x84 else LED2_SHADOW for _, _, op in STOCK_LED_INSTRUCTIONS]
+STOCK_OPERANDS = [op for _, _, op in STOCK_LED_INSTRUCTIONS]
+
+
+def led_pins():
+    """(Led on, Led2 on) as the pins show them: driving low = on."""
+    oea, latch = cpu.iram[OEA], hw.latch[IOA]
+    return tuple(int(bool(oea & m) and not latch & m) for m in (0x10, 0x20))
+
+
+group("The adapter's LEDs in the pin mode", touches_pins=True)
+t("enter on the pins", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+check("the stock LED instructions point at the shadow bits", led_operands(), SHADOW_OPERANDS)
+check("their opcodes untouched", [cpu.code[a] for a, _, _ in STOCK_LED_INSTRUCTIONS],
+      [o for _, o, _ in STOCK_LED_INSTRUCTIONS])
+check("shadow bits = the stock levels (Led on, Led2 off)", (cpu.bit(LED_SHADOW), cpu.bit(LED2_SHADOW)), (0, 1))
+check("LEDs as before: Led on, Led2 off", led_pins(), (1, 0))
+check("neither LED pin drives high", cpu.iram[OEA] & hw.latch[IOA] & 0x30, 0)
+for led, led2 in ((1, 0), (0, 1), (1, 1), (0, 0)):
+    cpu.set_bit(LED_SHADOW, led)            # what the stock instructions do
+    cpu.set_bit(LED2_SHADOW, led2)
+    main_loop_pass(cpu)
+    check("stock writes Led=%d Led2=%d: shown after one main-loop pass" % (led, led2),
+          led_pins(), (1 - led, 1 - led2))
+cpu.set_bit(LED_SHADOW, 0)
+cpu.set_bit(LED2_SHADOW, 1)
+main_loop_pass(cpu)
+t("data transfer on the pins", data(opcode(FINAL_READ), 2, 3, [1, 2, 3]), reply(SUCCESS, 2, 3, [4]))
+check("LEDs unchanged by a transfer", led_pins(), (1, 0))
+t("re-enter on the pins (stays powered)", config(CHANGE_MODE, 3, ENTER | POWER), [SUCCESS, 3])
+check("still taken, still shown", (var("mode_flags"), led_operands(), led_pins()), (ENTER | POWER, SHADOW_OPERANDS, (1, 0)))
+cpu.set_bit(LED_SHADOW, 1)                  # Led off, Led2 on at the hand-back
+cpu.set_bit(LED2_SHADOW, 0)
+t("leave", config(CHANGE_MODE, 4, LEAVE), [SUCCESS, 4])
+check("stock operands back", led_operands(), STOCK_OPERANDS)
+check("stock output enables back, levels as the stock last set them (Led off = high, Led2 on = low)",
+      (cpu.iram[OEA] & 0x30, hw.latch[IOA] & 0x30), (0x30, 0x10))
+t("enter loopback", config(CHANGE_MODE, 5, ENTER_LOOPBACK), [SUCCESS, 5])
+check("loopback: operands not touched", led_operands(), STOCK_OPERANDS)
+t("pins again, then loopback", config(CHANGE_MODE, 6, ENTER) + config(CHANGE_MODE, 7, ENTER_LOOPBACK),
+  [SUCCESS, 6, SUCCESS, 7])
+check("operands back after the pins", led_operands(), STOCK_OPERANDS)
+t("leave", config(CHANGE_MODE, 8, LEAVE), [SUCCESS, 8])
+
+group("The adapter's LEDs with an unknown firmware", touches_pins=True)
+cpu.code[STOCK_LED_INSTRUCTIONS[3][0]] = 0xA2   # one instruction differs
+before = bytes(cpu.code)
+t("enter on the pins", config(CHANGE_MODE, 1, ENTER), [SUCCESS, 1])
+check("nothing written", bytes(cpu.code[0x1000:0x2000]) == before[0x1000:0x2000], True)
+check("LEDs off (inputs), not taken", (cpu.iram[OEA] & 0x30, cpu.bit(sym["LEDS_TAKEN"])), (0, 0))
+main_loop_for(2000)
+check("the main loop leaves them off", cpu.iram[OEA] & 0x30, 0)
+t("leave", config(CHANGE_MODE, 2, LEAVE), [SUCCESS, 2])
+check("nothing written", bytes(cpu.code[0x1000:0x2000]) == before[0x1000:0x2000], True)
+check_stock_pins("after leaving")
+
+group("The adapter's LEDs already taken (extension reloaded in the pin mode)", touches_pins=True)
+for (a, _, _), op in zip(STOCK_LED_INSTRUCTIONS, SHADOW_OPERANDS):
+    cpu.code[a + 1] = op
+cpu.set_bit(LED_SHADOW, 1)
+cpu.set_bit(LED2_SHADOW, 0)
+t("enter on the pins", config(CHANGE_MODE, 1, ENTER), [SUCCESS, 1])
+check("taken; the shadow bits kept (Led off, Led2 on)", (cpu.bit(sym["LEDS_TAKEN"]), led_pins()), (1, (0, 1)))
+t("leave", config(CHANGE_MODE, 2, LEAVE), [SUCCESS, 2])
+check("stock operands", led_operands(), STOCK_OPERANDS)
 
 group("CHECK_EXTENSION outside the mode")
 check("the hex file carries the CRC (CRC over everything = 0)", add_crc.crc16(checked), 0)

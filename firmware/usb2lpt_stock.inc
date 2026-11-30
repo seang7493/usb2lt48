@@ -63,3 +63,30 @@ ep2lh           DATA    05Dh
 ;   C = 1 : discard the rest of the packet
 ; The stock firmware sends the reply bytes written so far when the packet
 ; has been processed.
+
+; ---- The stock firmware's LED instructions ----------------------------------------
+; The stock firmware switches its two LEDs by writing port A output levels
+; (PA4 yellow, PA5 blue; low = on) with single bit instructions, and leaves
+; the pins as outputs: an LED that is off is driven high. Seven instructions
+; in this build do it; the stock firmware itself rewrites their bit
+; operands at start-up on revision-2 boards (other pins). Addresses of the
+; opcode bytes; the bit operand follows each one.
+STOCK_LED_BIT   EQU     84h     ; IOA.4: the operand on Release 1.7 boards
+STOCK_LED2_BIT  EQU     85h     ; IOA.5
+STOCK_LED_INSTRUCTIONS EQU 7
+LED_AT_1        EQU     1838h   ; setb Led   (StartLed: off while accessed)
+LED_AT_2        EQU     1866h   ; cpl  Led   (1 ms tick: blinking)
+LED_AT_3        EQU     186Eh   ; clr  Led   (1 ms tick: blinking over, on)
+LED2_AT_1       EQU     1874h   ; mov  Led2, C (1 ms tick: blue state)
+LED_AT_4        EQU     19ACh   ; clr  Led   (start-up)
+LED2_AT_2       EQU     19DFh   ; setb Led2  (every SOF with DarkBlue)
+LED_AT_5        EQU     19FBh   ; setb Led   (USB reset)
+OPC_SETB_BIT    EQU     0D2h
+OPC_CLR_BIT     EQU     0C2h
+OPC_CPL_BIT     EQU     0B2h
+OPC_MOV_BIT_C   EQU     92h
+
+; ---- Internal RAM ----------------------------------------------------------------
+; The stock firmware's variables: 20h..29h (bit-addressable) and 30h..5Fh;
+; its stack starts at 80h (SP = 7Fh). It clears 01h..7Fh at power-up.
+; 2Ah..2Fh (bit-addressable) are unused by it.

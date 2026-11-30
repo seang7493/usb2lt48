@@ -55,6 +55,7 @@ class Hardware:
         self.power_ons = 0              # times PD1 started powering the board
         self.power_offs = 0
         self.checks = 0                 # PD0 pulses of the monitoring
+        self.leds_taken_bit = None      # bit address of the extension's LEDS_TAKEN
         # Stock firmware port state (USB2LPT rev. 3+ with the open-collector
         # emulation on, as on the development adapter)
         self.latch = {IOA: 0x24, IOB: 0x00, IOD: 0x00}
@@ -122,6 +123,8 @@ class Hardware:
                 return (ctl_lv >> ctl) & 1
             return 1                    # pull-up
         oeb, oed, latch_d = I[OEB], I[OED], self.latch[IOD]
+        if self.leds_taken_bit is not None and cpu.bit(self.leds_taken_bit) and oea & latch_a & 0x30:
+            self.hazard("an LED pin drives high while the extension has the LEDs")
         return {
             "nstrobe": line(0, 0), "nreset": line(1, 1),
             "ncommand": line(2, None), "backmux": line(3, 2),

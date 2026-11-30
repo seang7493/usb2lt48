@@ -1531,3 +1531,35 @@ Consequence: the FPGA stress test (`shim/test/test_shim_fpga.c`) was
 written for the spec's model (reply = level xor bias) and is not run; its
 probe and rounds have to follow the behaviour above. 00h as FPGA data
 does drive pin 0 low, at the next FPGA strobe.
+
+## The adapter's LEDs in the pin mode (2026-11-30, extension v0.20)
+
+Owner's probes on the junctions between each LED and its resistor (the
+LEDs go to 5 V), CH1 the green LED (Led2, PA5: high speed), CH2 the yellow
+one (Led, PA4: USB activity); levels read by script, 10 ms windows.
+
+| State | Yellow node |
+|---|---|
+| LED on (driven low) | 3.00..3.12 V (5 V minus the LED) |
+| Off, driven high by the stock firmware | 3.52..3.60 V |
+| Off, pin an input (fixed v0.20, during traffic) | 3.44..3.52 V |
+
+- The two "off" levels are close: at almost no current the LED still
+  holds about 1.5 V, so an input does not float to 5 V. Only the
+  difference tells them apart.
+- First v0.20: in the pin mode without power or strobes, yellow stayed at
+  3.52..3.60 V (off, driven high) and never came on; leaving the mode
+  brought it back. The extension had cleared the PA4 latch once, then its
+  own `orl IOA, #0Fh` (idle levels, on entering) read PA4 (input, off,
+  high) and wrote that 1 back into the latch; when the stock firmware
+  switched the LED on, PA4 drove high. So **read-modify-write instructions
+  on the FX2's IOx read the pins, also for inputs, and write those levels
+  into the latches**, unlike the 8051. Nothing else in the extension
+  depended on an input's latch.
+- Fixed: `show_leds` clears the PA4/PA5 latches right before it sets their
+  output enables, on every main-loop pass. Then yellow is on (3.04 V) in the
+  idle pin mode and goes off as an input (3.44..3.52 V) during
+  `test_shim_hw`, which passes. During a 12 s `test_shim_stress` run it
+  blinks (3.0 V on, off up to 3.56 V; the resolution, 0.04 V, cannot tell
+  that last step from driven high, the emulator's pin model can: no LED
+  pin drives high). Stress run clean, all 914 planted failures reported.

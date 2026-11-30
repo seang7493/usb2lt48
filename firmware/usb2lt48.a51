@@ -95,7 +95,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0013h   ; version 0.19 (high byte major, low byte minor)
+EXT_VERSION     EQU     0014h   ; version 0.20 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -207,6 +207,8 @@ OEA_CONTROL_LINES  EQU  0Fh     ; PA0..PA3: nStrobe, nReset, nCommand, BackMux
 OEA_SHARED_WITH_CTL EQU 0Bh     ; PA0, PA1, PA3: the same pins as CTL0..CTL2
 OEA_NCOMMAND       EQU  04h     ; PA2
 OEA_LEDS           EQU  30h     ; PA4, PA5: LEDs; off = input, never high
+OEA_LED            EQU  10h     ; PA4: the stock firmware's Led
+OEA_LED2           EQU  20h     ; PA5: its Led2
 OED_DETECT         EQU  01h     ; PD0
 OED_DRIVER_POWER   EQU  02h     ; PD1
 IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
@@ -510,6 +512,18 @@ more_variables_end:             ; must stay at or below 80h
         $ERROR (variables overflow into the stock firmware's stack)
         ENDIF
 
+; Bits in internal RAM 2Fh (bit-addressable, unused by the stock firmware;
+; usb2lpt_stock.inc). In the pin mode the stock firmware's LED instructions
+; are pointed at LED_SHADOW and LED2_SHADOW instead of PA4 and PA5 (see
+; leds_take), so it blinks into RAM and show_leds puts the result on the
+; pins without ever driving them high. Like the variables, these survive
+; reloading the extension.
+LED_SHADOW_BYTE EQU     2Fh
+LED_SHADOW      BIT     2Fh.0   ; the stock Led level: 0 = on
+LED2_SHADOW     BIT     2Fh.1   ; the stock Led2 level: 0 = on
+LEDS_TAKEN      BIT     2Fh.2   ; 1 = the LED instructions point at the
+                                ; shadow bits and show_leds drives the LEDs
+
 ; =============================================================================
 ; Version block, read by the shim to see whether the extension is loaded
 ; =============================================================================
@@ -580,13 +594,17 @@ special_function:
 
 ; -----------------------------------------------------------------------------
 ; on_main_loop - entry from the stock firmware's main loop, on every pass.
-; Checks the powered Driver Board about once a millisecond (protocol spec,
-; section 4.4.1, "Monitoring while powered").
+; In the pin mode puts the stock firmware's LED states on the pins, and checks
+; the powered Driver Board about once a millisecond (protocol spec, section
+; 4.4.1, "Monitoring while powered").
 ; Uses: A, R0
-; Time: 6 cycles plus the return while the board is unpowered, 13 more
-; while no check is due; a check takes about 12 us.
+; Time: 9 cycles plus the return outside the pin mode, 18 more for the LEDs,
+; 13 more while no check is due; a check takes about 12 us.
 ; -----------------------------------------------------------------------------
 on_main_loop:
+        jnb     LEDS_TAKEN, main_loop_board
+        lcall   show_leds               ; in the second page
+main_loop_board:
         mov     A, mode_flags
         jnb     ACC.BIT_DRIVER_POWER, main_loop_done
         ajmp    monitor_if_due
@@ -850,12 +868,13 @@ take_over_pins:
         acall   take_pins               ; steps 1 to 5
 pins_ready:
         ; Steps 1, 2 and 4 again, for a re-entry: signals idle, port D all
-        ; inputs except PD1 while it powers the board, LEDs off.
+        ; inputs except PD1 while it powers the board, the LEDs as the
+        ; stock firmware wants them (off if they could not be taken).
         acall   set_idle_levels
+        lcall   show_leds               ; in the second page
         mov     A, mode_flags
         anl     A, #MODE_DRIVER_POWER
         mov     OED, A                  ; OED_DRIVER_POWER if still powered
-        anl     OEA, #(0FFh XOR OEA_LEDS)
         orl     A, #MODE_USB2LT48
         mov     mode_flags, A
         acall   start_mode              ; steps 6 and 7
@@ -903,7 +922,7 @@ set_expected_a:
 ; USB2LT48_MODE"). From the pins: signals idle, the Driver Board powered
 ; down (2 ms), the pins handed back to the stock firmware. Does nothing if
 ; not in USB2LT48_MODE. Timer 0 is stopped, as the stock firmware left it.
-; Uses: A, B, DPTR
+; Uses: A, B, DPTR, R0, R1
 ; -----------------------------------------------------------------------------
 leave_mode:
         mov     A, mode_flags
@@ -935,7 +954,7 @@ start_timer:
 ; take_pins - take the pins over from the stock firmware (protocol spec,
 ; section 4.4.1, entering, steps 1 to 5). Keeps the stock port state for
 ; release_pins.
-; Uses: A, DPTR
+; Uses: A, B, DPTR, R0, R1
 ; -----------------------------------------------------------------------------
 take_pins:
         mov     saved_ioa, IOA
@@ -961,9 +980,12 @@ take_pins:
         mov     A, #IDLECTL_LEVELS      ; output enables off
         movx    @DPTR, A
         orl     OEA, #OEA_SHARED_WITH_CTL
-        ; Steps 4 and 5: LEDs off; data lines and nCommand push-pull (the
-        ; stock open-collector emulation would only drive them low).
+        ; Step 4: LEDs off (inputs), then taken over: open drain, following
+        ; the stock firmware's LED states (leds_take).
         anl     OEA, #(0FFh XOR OEA_LEDS)
+        lcall   leds_take               ; in the second page
+        ; Step 5: data lines and nCommand push-pull (the stock open-collector
+        ; emulation would only drive them low).
         orl     OEA, #OEA_NCOMMAND
         mov     OEB, #0FFh
         ret
@@ -971,7 +993,7 @@ take_pins:
 ; -----------------------------------------------------------------------------
 ; release_pins - hand the pins back to the stock firmware (protocol spec,
 ; section 4.4.1, leaving, steps 1 to 4).
-; Uses: A, B, DPTR
+; Uses: A, B, DPTR, R0, R1
 ; -----------------------------------------------------------------------------
 release_pins:
         acall   set_idle_levels         ; step 1
@@ -998,6 +1020,7 @@ release_control_lines:
         mov     A, saved_ioa
         orl     A, #(0FFh XOR OEA_CONTROL_LINES)
         anl     IOA, A
+        lcall   leds_give               ; LED levels as the stock wants them
         mov     OEA, saved_oea
         mov     IOD, saved_iod
         mov     OED, saved_oed
@@ -2308,7 +2331,7 @@ write_reply_byte:
 ; =============================================================================
 ; Second code page (3000h..37FFh). ACALL/AJMP reach only within a 2 KB page,
 ; so the first page (EXT_CODE_START..2FFFh) holds everything on the hot
-; paths and this one the rarely run LT48 reset. Calls between the pages
+; paths and this one the rarely run LT48 reset and the LEDs. Calls between the pages
 ; are LCALL/LJMP. The rest of the first page is filled, so the code (and
 ; the CRC over it) stays one block.
 ; =============================================================================
@@ -2320,6 +2343,212 @@ first_page_end:
         DB      0FFh
         ENDM
 second_page:
+
+; -----------------------------------------------------------------------------
+; The adapter's LEDs in the pin mode. The stock firmware switches them by
+; writing PA4/PA5 levels and drives an LED that is off high, which the pin
+; mode never does (hardware description, footnote 1). So on taking the pins
+; its seven LED instructions get the shadow bits as their operand: it goes
+; on blinking, into RAM, and show_leds turns the shadow bits into output
+; enables with the levels held at 0 (open drain: on = driving low, off =
+; input). On handing the pins back the operands are restored. Nothing is
+; changed unless every instruction is exactly as in the known stock build
+; (usb2lpt_stock.inc), so an unknown firmware (--force-firmware) only gets
+; its LEDs switched off, as before.
+;
+; led_instructions: per instruction the address of its opcode, the opcode,
+; the stock operand and the shadow operand.
+LED_ENTRY       EQU     5       ; bytes per entry
+LED_COL_OPCODE  EQU     2
+LED_COL_STOCK   EQU     3
+LED_COL_SHADOW  EQU     4
+led_instructions:
+        DB      HIGH(LED_AT_1), LOW(LED_AT_1), OPC_SETB_BIT, STOCK_LED_BIT, LED_SHADOW
+        DB      HIGH(LED_AT_2), LOW(LED_AT_2), OPC_CPL_BIT, STOCK_LED_BIT, LED_SHADOW
+        DB      HIGH(LED_AT_3), LOW(LED_AT_3), OPC_CLR_BIT, STOCK_LED_BIT, LED_SHADOW
+        DB      HIGH(LED2_AT_1), LOW(LED2_AT_1), OPC_MOV_BIT_C, STOCK_LED2_BIT, LED2_SHADOW
+        DB      HIGH(LED_AT_4), LOW(LED_AT_4), OPC_CLR_BIT, STOCK_LED_BIT, LED_SHADOW
+        DB      HIGH(LED2_AT_2), LOW(LED2_AT_2), OPC_SETB_BIT, STOCK_LED2_BIT, LED2_SHADOW
+        DB      HIGH(LED_AT_5), LOW(LED_AT_5), OPC_SETB_BIT, STOCK_LED_BIT, LED_SHADOW
+led_instructions_end:
+        IF led_instructions_end - led_instructions <> STOCK_LED_INSTRUCTIONS * LED_ENTRY
+        $ERROR (led_instructions must list every stock LED instruction)
+        ENDIF
+
+; -----------------------------------------------------------------------------
+; leds_take - point the stock LED instructions at the shadow bits and drive
+; the LEDs open drain (see above). Pin mode, from take_pins, with the LED
+; pins inputs and saved_ioa holding the stock levels.
+; Out: LEDS_TAKEN = 1 and the LEDs showing the stock states, or
+;      LEDS_TAKEN = 0 and the LEDs off if the instructions are not the
+;      known ones
+; Uses: A, B, DPTR, R0, R1
+; -----------------------------------------------------------------------------
+leds_take:
+        clr     LEDS_TAKEN
+        mov     R1, #LED_COL_STOCK
+        acall   leds_check
+        jnc     leds_redirect
+        ; Already pointing at the shadow bits: the extension was reloaded
+        ; or lost while in the pin mode. The shadow bits are still current.
+        mov     R1, #LED_COL_SHADOW
+        acall   leds_check
+        jc      leds_take_done          ; unknown: the LEDs stay off
+        sjmp    leds_in_place
+leds_redirect:
+        mov     A, saved_ioa            ; the levels the stock firmware set
+        mov     C, ACC.4
+        mov     LED_SHADOW, C
+        mov     C, ACC.5
+        mov     LED2_SHADOW, C
+        mov     R1, #LED_COL_SHADOW
+        acall   leds_write
+leds_in_place:
+        anl     IOA, #(0FFh XOR OEA_LEDS)       ; levels 0: only ever low
+        setb    LEDS_TAKEN
+        acall   show_leds
+leds_take_done:
+        ret
+
+; -----------------------------------------------------------------------------
+; leds_give - hand the LEDs back: the stock operands restored and the stock
+; levels on PA4/PA5, with both pins inputs (release_pins then restores the
+; stock output enables). If the LEDs were not taken, the levels from when
+; the pins were taken (saved_ioa): read-modify-writes of IOA in the mode
+; have put the inputs' pin levels into those latches since.
+; Uses: A, B, DPTR, R0, R1
+; -----------------------------------------------------------------------------
+leds_give:
+        jb      LEDS_TAKEN, leds_give_taken
+        mov     A, saved_ioa
+        anl     A, #OEA_LEDS
+        mov     B, A
+        mov     A, IOA                  ; outputs read back their own levels
+        anl     A, #(0FFh XOR OEA_LEDS)
+        orl     A, B
+        mov     IOA, A                  ; one plain write
+        ret
+leds_give_taken:
+        clr     LEDS_TAKEN
+        anl     OEA, #(0FFh XOR OEA_LEDS)       ; inputs before any level rises
+        mov     R1, #LED_COL_SHADOW
+        acall   leds_check
+        jc      leds_give_levels        ; changed by someone else: left alone
+        mov     R1, #LED_COL_STOCK
+        acall   leds_write
+leds_give_levels:
+        ; Both levels in one plain write: a bit write is a read-modify-write
+        ; and would put the other LED pin's (input) level into its latch.
+        mov     A, IOA                  ; outputs read back their own levels
+        mov     C, LED_SHADOW
+        mov     ACC.4, C
+        mov     C, LED2_SHADOW
+        mov     ACC.5, C
+        mov     IOA, A
+        ret
+
+; -----------------------------------------------------------------------------
+; leds_check - do all stock LED instructions have their opcode and the
+; operand of column R1?
+; In:  R1 = LED_COL_STOCK or LED_COL_SHADOW
+; Out: C = 0 if all do, C = 1 if any does not
+; Uses: A, B, DPTR, R0
+; -----------------------------------------------------------------------------
+leds_check:
+        mov     R0, #0
+leds_check_next:
+        mov     A, #LED_COL_OPCODE
+        acall   led_table_byte
+        mov     B, A                    ; B = the opcode
+        acall   led_address             ; DPTR = the instruction
+        movx    A, @DPTR
+        cjne    A, B, leds_check_failed
+        mov     A, R1
+        acall   led_table_byte
+        mov     B, A                    ; B = the operand
+        acall   led_address
+        inc     DPTR
+        movx    A, @DPTR
+        cjne    A, B, leds_check_failed
+        mov     A, R0
+        add     A, #LED_ENTRY
+        mov     R0, A
+        cjne    R0, #(STOCK_LED_INSTRUCTIONS * LED_ENTRY), leds_check_next
+        clr     C
+        ret
+leds_check_failed:
+        setb    C
+        ret
+
+; -----------------------------------------------------------------------------
+; leds_write - give all stock LED instructions the operand of column R1.
+; In:  R1 = LED_COL_STOCK or LED_COL_SHADOW
+; Uses: A, B, DPTR, R0
+; -----------------------------------------------------------------------------
+leds_write:
+        mov     R0, #0
+leds_write_next:
+        mov     A, R1
+        acall   led_table_byte
+        mov     B, A
+        acall   led_address
+        inc     DPTR
+        mov     A, B
+        movx    @DPTR, A
+        mov     A, R0
+        add     A, #LED_ENTRY
+        mov     R0, A
+        cjne    R0, #(STOCK_LED_INSTRUCTIONS * LED_ENTRY), leds_write_next
+        ret
+
+; led_table_byte - A = byte A of the led_instructions entry at offset R0.
+; Uses: A, DPTR
+led_table_byte:
+        add     A, R0
+        mov     DPTR, #led_instructions
+        movc    A, @A+DPTR
+        ret
+
+; led_address - DPTR = the address in the led_instructions entry at offset R0.
+; Uses: A, DPTR
+led_address:
+        mov     A, R0
+        mov     DPTR, #led_instructions
+        movc    A, @A+DPTR
+        push    ACC
+        mov     A, R0
+        inc     A
+        movc    A, @A+DPTR
+        mov     DPL, A
+        pop     DPH
+        ret
+
+; -----------------------------------------------------------------------------
+; show_leds - the LED output enables from the shadow bits: an LED that is on
+; drives low, one that is off is an input. Both off (inputs) if the LEDs are
+; not taken.
+; The PA4/PA5 output latches are cleared every time, just before the
+; enables are set: on the FX2 a read-modify-write of IOA (setb, clr, orl, anl
+; on any of its bits) writes the PIN level of an input back into its latch,
+; and an LED pin that is off reads high (pulled up through the LED). Found on
+; the adapter (v0.20 drove PA4 high); see extension-notes.md. This routine is
+; the only place an LED pin becomes an output, so neither ever drives high.
+; Uses: A
+; Time: 18 cycles plus the call
+; -----------------------------------------------------------------------------
+show_leds:
+        mov     A, OEA
+        anl     A, #(0FFh XOR OEA_LEDS)
+        jnb     LEDS_TAKEN, show_leds_set
+        anl     IOA, #(0FFh XOR OEA_LEDS)       ; levels 0 (see above)
+        jb      LED_SHADOW, show_led2
+        orl     A, #OEA_LED
+show_led2:
+        jb      LED2_SHADOW, show_leds_set
+        orl     A, #OEA_LED2
+show_leds_set:
+        mov     OEA, A
+        ret
 
 ; -----------------------------------------------------------------------------
 ; lt48_reset - hard-reset the LT48 and confirm that its MCU restarted
