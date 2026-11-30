@@ -115,17 +115,17 @@ Therefore if Both PD0 and PD2 are logic inputs reading high, it is safe to make 
 
 ### 5.1. Power-up and settling time
 
-The Driver Board supply (GluePwr, DB25 pin 22) is fed directly from the FX2 pin PD1. It carries one 100nF decoupling capacitor per IC (C1, C2, C3) plus a 1uF bulk capacitor (C4): 1.3uF in total. When PD1 is switched high, this capacitance is charged through the FX2 output driver, which is current-limited. At the FX2's specified 4mA output current, charging 1.3uF to 3.3V takes about 1.1ms (1.3uF x 3.3V / 4mA). The real driver will usually source more current and be faster, but software should assume the worst case.
+The Driver Board supply (GluePwr, DB25 pin 22) is fed directly from the FX2 pin PD1. It carries one 100nF decoupling capacitor per IC (C1, C2, C3) plus a 1uF bulk capacitor (C4): 1.3uF in total. When PD1 is switched high, this capacitance is charged through the FX2 output driver, which is current-limited. At the FX2's specified 4mA output current, charging 1.3uF to 3.3V takes about 1.1ms (1.3uF x 3.3V / 4mA). The real driver sources more current and is faster, but software should assume the worst case. Measured (LT48 connected and powered, no cable): GluePwr is settled at about 3.45V some 300us after PD1 is switched high, and falls to 0V within about 120us after it is switched low.
 
 Power-up sequence:
 
 1. Run the detection checks above with PD0, PD1 and PD2 as inputs.
 2. Put every signal going to the Driver Board in its idle state BEFORE applying power: nStrobe, nReset, nCommand, BackMux and Data 1-8 all logic high. With high inputs, the open-collector outputs stay off, so nothing reaches the LT48 while the supply is ramping.
 3. Make PD1 a logic high output.
-4. Wait at least 2ms for the supply to settle.
+4. Wait at least 2ms for the supply to settle (about 7 times the measured settling time).
 5. Optionally verify the buffers work: pulse nStrobe low. PD2 should follow it low while the strobe is applied, since the divider is on the LT48 side of the buffer. (This produces a real strobe at the LT48, so it should only be done when a strobe is acceptable, e.g. with a NOP opcode on the data bus in Command Mode.)
 
-**FIXME** measure settling times on a CRO and apply a safety margin.
+Switching the Driver Board on or off does not disturb the LT48: on a CRO, nStrobe and nReset at the LT48 stayed above 4.0V through both edges of GluePwr (10 on/off cycles each, with a trigger at 4.0V), and the LT48 was neither strobed nor reset.
 
 Power-down: set all signals to the Driver Board high, then drive PD1 low. The capacitors discharge through the FX2 pin. Allow the same 2ms before running the detection checks again. While unpowered, the LVC07A outputs are high-impedance, so the LT48 sees all its inputs pulled high by its own pull-up resistors, which is its idle state.
 
@@ -134,7 +134,7 @@ Power-down: set all signals to the Driver Board high, then drive PD1 low. The ca
 **Monitoring while powered.** The Driver Board could be unplugged after power is applied, and another parallel device plugged in its place would short PD1 to ground. To catch this, the board is checked regularly while powered, using the 100K resistor between nStrobe and PD0, without strobing the LT48:
 
 1. With nStrobe resting high, drive PD0 low for a moment, then make it an input again.
-2. After a short fixed delay, read PD0. With the board present, the 100K resistor pulls PD0 back to the high nStrobe level within a few microseconds (100K times roughly 10-20pF of pin and trace capacitance). Pulling PD0 low costs only about 33uA through the resistor.
+2. After a short fixed delay, read PD0. With the board present, the 100K resistor pulls PD0 back to the high nStrobe level: it reaches the FX2's input high level about 2us after the release (about 22pF on PD0, section 5). The firmware reads it 10us after the release. Pulling PD0 low costs only about 33uA through the resistor.
 3. If PD0 still reads low, the board is gone: switch PD1 off at once.
 
 If another parallel device has been plugged in, pins 21-23 are grounded and PD0 stays low, so the dangerous case is always caught. If nothing at all is connected, PD0 floats and normally stays low for much longer than the delay, as the FX2 port pins have no pull-ups. Should leakage ever pull it high in time, the test passes wrongly, but then PD1 is not connected to anything and no harm is done.
@@ -154,8 +154,8 @@ The LT48 timings in [1] (section 5, T_setup, T_strobe, T_send and so on) are spe
 - **Crosstalk.** A falling (driven) edge on one line couples into its pulled-up neighbours in the cable, and more so the longer the cable. On a 10m cable a falling data line pulled nStrobe, still rising after a release, down by up to 2.4V, close to a second strobe at the LT48. Data lines must therefore only be driven low while nStrobe is held low. Rising edges are slow and couple only weakly.
 - **Return path.** Busy and BackData come back from the LT48's push-pull outputs, so their edges stay sharp, but they arrive a little later and may ring on a long cable. T_back and T_mux are measured at the LT48 connector and need a small allowance for the return path.
 
-**Approach.** The firmware keeps these delays as adjustable values rather than fixed constants. Defaults are chosen for the Driver Board plugged directly into the LT48. The shim DLL may lengthen them, for example from a user setting for a long cable. Suitable values for given cables are found by measurement, by shortening each delay step by step until errors appear (see `docs/notes/test-plan.md`, section 7.2, and `docs/notes/extension-notes.md`), not specified here.
+**Approach.** The firmware keeps these delays as values set when it is built, not scattered constants. They were chosen by measurement: rise times on a CRO at the LT48 connector and at the board end of the cable, and timing sweeps that shorten each delay step by step until errors appear (see `docs/notes/test-plan.md`, section 7.2, and `docs/notes/extension-notes.md`). With no cable and with cables of 0.3m, 1.2m, 1.8m, 2.1m and 3m, every delay passed at its shortest setting. The delays the firmware uses keep a margin over the LT48's minimums in [1]: for example, nStrobe is low for about 0.88us at the LT48 end of a 1.8m cable (T_strobe 500ns). The figures are in `docs/notes/usb2lpt-findings.md`, not specified here.
 
-**Cable length.** The parallel cable between the Driver Board and the LT48 must not be longer than 2m. A 1.8m printer cable worked with every firmware delay at its shortest. Longer distances are bridged with the USB cable instead (see `docs/notes/cable-length.md`).
+**Cable length.** The parallel cable between the Driver Board and the LT48 must not be longer than 2m. A 1.8m printer cable worked with every firmware delay at its shortest. Longer distances are bridged with the USB cable instead (see `docs/notes/cable-length.md`). A 10m cable does not work, even with every delay made much longer.
 
-**FIXME** measure rise times at the LT48 connector on a CRO, with no cable and with typical cables, and choose default delays with a safety margin.
+**Measured rise times.** nStrobe (open collector, the LT48's pull-up) at the LT48 connector with no cable reaches 3.0V about 205ns after it is released and 5.0V after about 770ns, which fits T_rise_0 in [1]. At the board end of a 1.8m cable it reaches 3.0V after about 400ns and 4.0V after about 700ns. Falling edges take a few nanoseconds in both cases.

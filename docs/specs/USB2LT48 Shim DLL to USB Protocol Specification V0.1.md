@@ -331,7 +331,7 @@ Powering the Driver Board (bit 1 = '1', after the steps above). See [4] section 
 2. Check that PD2 reads high (powered LT48 on the far side). If not: **ReturnCode** = **LT48_UNPOWERED**, power stays off.
 3. Make PD1 a high output and wait >= 2ms for the supply to settle.
 
-**Monitoring while powered (TENTATIVE).** While the Driver Board is powered, the FX2 checks regularly that it is still there and that the LT48 is still powered (see [4] section 5.1 for the electrical test). The checks are only made while nStrobe rests high: between operations, and while waiting for Busy, so a long Busy wait does not delay them. The interval is T.B.D., of the order of 1ms.
+**Monitoring while powered.** While the Driver Board is powered, the FX2 checks regularly that it is still there and that the LT48 is still powered (see [4] section 5.1 for the electrical test). The checks are only made while nStrobe rests high: between operations, and while waiting for Busy, so a long Busy wait does not delay them. The checks come about 1ms apart (measured: 1.02ms to 1.1ms).
 
 - **Driver Board gone** (PD0 does not return high after being briefly pulled low): PD1 is switched off at once and all signals towards the LT48 are set idle. The FX2 stays in USB2LT48_MODE, but as if DRIVER_POWER had been cleared. The operation in progress, if any, and every later data transfer operation fail with **NO_DRIVER_BOARD** and the usual abort (section 4.3), without producing strobes. The shim DLL recovers by sending ChangeOperatingMode with DRIVER_POWER again.
 - **LT48 unpowered** (PD2 low): nothing is endangered, so the Driver Board stays powered. The operation in progress, if any, ends at once with **LT48_UNPOWERED** instead of waiting for its Busy timeout, and every data transfer operation fails the same way, without producing strobes, as long as PD2 stays low. When PD2 is high again, the LT48 still counts as unpowered (the same **LT48_UNPOWERED**) until PD2 has read high at every check for a hold time (TENTATIVE: 500ms): a strobe while the LT48's peripherals are still in reset is lost without **Busy** rising, which the FX2 would take as accepted, and the LT48 then boots (LabTool-48 parallel interface specification, section 5.3). A low reading during the hold starts it again. After the hold, operations run normally; re-initialising the LT48 after its power cycle is up to the application. Entering the mode does not start a hold (step 2 only checks that PD2 is high).
@@ -574,7 +574,7 @@ The largest number of **InBytes** an operation can return, used for the reply si
 
 ## 5. The Shim DLL
 
-**TENTATIVE.** This section records the architecture agreed so far. Details marked T.B.D. are settled as the DLL is written.
+This section records the architecture of the DLL as written. `shim/README.md` has the details.
 
 ### 5.1. Structure
 
@@ -588,13 +588,13 @@ The shim DLL has three layers:
 
 **Shim mode.** A small shim loader starts LT48WDR.exe with the DLL loaded into it, then asks the DLL to install its hooks.
 
-- Loading the DLL never installs hooks by itself. The loader calls an exported function (name T.B.D.) after injection. This also keeps hook installation out of DllMain.
+- Loading the DLL never installs hooks by itself. The loader calls the export **U48_InstallHooks** after injection (DWORD WINAPI, one LPVOID parameter that is ignored, so it can be started as a thread). This also keeps hook installation out of DllMain.
 - Only the import table of LT48WDR.exe is patched: the entries for CreateFileA (and CreateFileW, if imported), DeviceIoControl and CloseHandle. The device-library DLLs are not hooked: the application gives them wrapper functions for the driver, and they are not expected to call the driver directly.
 - Each hook handles a call only if it concerns the WinDriver device (a CreateFile on `\\.\WINDRVR`, or a handle the DLL issued, see 5.3). Everything else is passed to the original Windows function unchanged.
 
 **Normal-DLL mode.** Any program can load the DLL with LoadLibrary and call it directly, without the loader. The DLL exports its own versions of the Windows calls used on the old driver, with **identical signatures**: same parameters, WINAPI calling convention, return values and SetLastError codes. Code written for the old WinDriver kernel driver then works with the DLL after renaming these calls:
 
-| Windows call    | DLL export (prefix T.B.D.) |
+| Windows call    | DLL export                 |
 |:----------------|:---------------------------|
 | CreateFileA     | U48_CreateFileA            |
 | CreateFileW     | U48_CreateFileW            |
@@ -636,9 +636,9 @@ The shim DLL hard-resets the LT48 with ChangeOperatingMode **LT48_RESET** (secti
 
 If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in a message box that the LT48 did not restart and may need to be switched off and on, and carries on in USB2LT48_MODE.
 
-### 5.8. To be defined
+### 5.8. Opening, closing, errors and logging
 
-- Name of the hook-installation export, and the export prefix.
-- What happens at open and close: adapter discovery (section 2), extension version check, ChangeOperatingMode on and off.
-- How errors from the FX2 (ReturnCodes, timeouts, a lost adapter) map back to WinDriver results.
-- A logging mode that records every TransferType with its parameters and results.
+- **Open.** KP_OPEN finds the adapter (section 2), checks the stock firmware, loads the firmware extension unless the same one is already there, and enters USB2LT48_MODE with DRIVER_POWER and CHECK_EXTENSION. The first session of a process also resets the LT48 (5.7). Without an adapter the user is asked to retry or give up; without the Driver Board or a powered LT48 the session still opens, the user is told, and every transfer tries to enter the mode again.
+- **Close.** The last KP_CLOSE, or CloseHandle of the last handle, leaves USB2LT48_MODE: the Driver Board is powered down and the pins return to the stock firmware. An application that exits without either is handled the same way when the DLL is unloaded.
+- **Errors.** BUSY_TIMEOUT and ASSERT_FAILED are returned as the old driver returns them ([1]). Every other FX2 ReturnCode, a lost reply and a reply that does not match are returned to the application as a timeout at the wait where the transfer stopped, as a pulled parallel cable would look. The session then enters USB2LT48_MODE again before the next transfer (except after LT48_UNPOWERED). A lost adapter is handled the same way, after the user has been asked to plug it in again; an adapter that disappears while no transfer runs is reconnected without asking.
+- **Logging.** With the environment variable `USB2LT48_LOG` set to a file name, the DLL logs every IOCTL and TransferType with its parameters and results.

@@ -5,10 +5,11 @@ software (`LT48WDR.exe`) on Windows XP through to current 64-bit Windows,
 without the original kernel-mode parallel-port driver, using a **USB2LPT**
 adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 
-> Status: specification and bring-up. The specs are close to complete, the
-> adapter has been characterised with the probe tool, and the firmware
-> extension is next. Private until ready; planned for release into the
-> public domain.
+> Status: working with the real LT48. The application runs through the
+> shim (DataMan-48 so far). Programming a device has not been tried yet:
+> that needs beta testers with devices to program. The Windows XP build
+> is still to come.
+> Private until ready; planned for release into the public domain.
 
 ## How it works
 
@@ -39,11 +40,12 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 
 | Part | State |
 |---|---|
-| Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written; second review mostly closed (`docs/notes/spec-review-2.md`) |
-| USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads (`docs/notes/usb2lpt-findings.md`) |
-| Driver board | Designed and built (KiCad files in `driver_board/`); detection, power-up and monitoring work with extension v0.5; settling times still to be measured on a scope |
-| Firmware extension | v0.7: talks to the LT48 through the Driver Board (power-up, monitoring, byte loop on the pins); the LT48 returns its firmware version and echoes 254-byte runs exactly. Loopback with simulated Busy; USB stress test clean. Tight byte loops on the pins (about twice as fast per strobe as v0.5). Next: measure the pin delays on a scope and shorten them |
-| Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers; works with the real LT48 in normal-DLL mode. Launcher for LT48WDR.exe written, not yet tried with the application |
+| Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written, two reviews closed, updated with the measurements (`docs/specs/`) |
+| USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads; the stock firmware is checked against its boot EEPROM (`docs/notes/usb2lpt-findings.md`) |
+| Driver board | Designed and built (KiCad files in `driver_board/`). Detection, power-up and monitoring work; power-up, pin timing and crosstalk measured on a scope. Parallel cable at most 2 m (0.3 to 3 m tested) |
+| Firmware extension | v0.18: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a CRC check of its own code, hard reset of the LT48 through nReset, a power-good hold after the LT48 is switched on. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
+| Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs DataMan-48 with the real LT48 (finds the programmer, reads an EEPROM). Loads the extension itself, resets the LT48, reconnects after an unplug |
+| Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
 | Test plan | `docs/notes/test-plan.md` |
 
 ## Getting the hardware

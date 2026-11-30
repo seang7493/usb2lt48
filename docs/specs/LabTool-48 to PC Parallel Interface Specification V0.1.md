@@ -134,7 +134,6 @@ If the PC does not need to send data while receiving bytes from the LT48, it wil
 
 If the PC does not require the return data (or padding), it does not need to be read or acknowledged in any way. In many cases, faster throughput can be obtained by not reading returned data, or only reading one of the high or low nibbles.
 
-**FIXME** All timings T.B.C.
 | Name     |   Value | Description
 |:---------|--------:|:------------------------
 | T_strobe |  500 ns | Minimum stobe pulse width, nStrobe falling edge to nStrobe rising edge
@@ -156,6 +155,12 @@ If the PC does not require the return data (or padding), it does not need to be 
 (1) rise and fall times specified for 0 meters of cable, NXP LVC07A Open-Collector driver ICs. \
 (2) Measured once, firmware version 2.20 (239 ms, after **LABTOOL_OP_50**). After a hard reset, **Busy** returned low about 326..355 ms after the nReset edge (section 5.3). 
 Timings are specified at the connector pins. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
+
+What the measurements say about these values (one LT48, firmware version 2.20, at the LT48's connector with no cable unless stated; `docs/notes/usb2lpt-findings.md`, test plan 7.3):
+
+- **Agree with measurements:** **T_send** (**Busy** rose about 160 ns after **nStrobe** crossed 1.5 V rising), **T_back** (the new back data was on the pins about 0.1 us *before* **Busy** fell, on command and FPGA strobes), **T_mux** (about 25 ns), **T_rise_0** (**nStrobe** at 5.0 V about 740..790 ns after its release), **T_rstmin** (the reset starts about 5.4 us after the falling edge of **nReset**), **T_boot** and **T_sreset**.
+- **T_fpga:** **Busy** was high for 4.67..5.08 us per FPGA byte (section 6), a little more than the 4.5 us given.
+- **Not measured as limits:** **T_strobe**, **T_setup**, **T_hold**, **T_chold**, **T_persist**, **T_turn** and **T_fall_0** (T.B.C.). The USB2LT48 firmware keeps well clear of them: strobes about 0.9 us low, setup and hold of several microseconds, all of it run without errors through 1.8 m and 3 m cables.
 
 ### 5.2. External nCommand latch (optional)
 
@@ -190,11 +195,19 @@ It is noteworthy that the vendor-supplied application did not seem to use this f
 
 When **nCommand** is logic '1', data written to and read from the LT48 internally writes to and reads from a Xilinx XC3030A FPGA. This FPGA in turn, interfaces to the externally exposed programming socket. The FPGA configuration is loaded by the LT48 firmware during the boot sequence. It may be re-loaded by the PC with any arbitrary configuration logic-map. The logic-map is held in volatile memory and is lost whenever the LT48 powers down. The default logic-map is held in the LT48 firmware image, along with the microcontroller command interpreter code.
 
-The default FPGA configuration logic-map implements a flip-flop and tri-state driver on each socket pin. The data written to the FPGA by the PC is encoded, the upper 6 bits is the socket pin number (0..47). The LSB (bit 0) is a logic level for that socket pin, and bit 1 is the driver DISABLE for that pin. The data read from the FPGA and returned to the PC is encoded. bit 0 is zero if the written logic level (in the flip-flop) matches the observed logic level (on the socket pin). Data read on bits 1..7 is invalid and undefined.
+With the default logic-map, each byte written to the FPGA is **P2** (section 8): the upper 6 bits are the socket pin number less one (0..47), the lower 2 bits a state. Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0"):
+
+- Each pin number selects only its own pin (all 48 tried).
+- **State 1** releases the pin. The pull-up rail (**LABTOOL_OP_0F**, **Vp**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
+- **States 0, 2 and 3** hold the pin low (about 0.14 V), even against the pull-up rail at full scale. States 2 and 3 do not act as inputs.
+- A change to state 1 takes effect on its own strobe. A change from high to low takes effect only on the *next* strobe, of either kind: an FPGA byte for any pin, or a command byte. Command bytes are never taken as pin data. Sending a byte twice always leaves the pin in its final state.
+- **The reply:** bit 0 reads the pin back; it is not a compare with an expected level. State 1 always replies 1 and state 0 always 0. States 2 and 3 reply the pin's actual level, with a threshold somewhere between 3.6 V and 5.2 V (two points measured). Bits 1..7 of the reply were not examined.
+- The reply is on the **BackData** pins about 0.1 us before **Busy** falls. **Busy** was high for 4.67..5.08 us per FPGA byte.
+- Not tested: a pin driven from outside (it needs a device or a jumper in the socket).
+
+A byte of 00h as FPGA data therefore pulls socket pin 1 (pin number field 0) low, one strobe later. The vendor's padding byte, D0h (section 5.1), selects a pin number outside 0..47.
 
 TENTATIVE: the default logic-map is probably used only for sensing the socket pins (e.g. detecting that a device has been inserted), not for work on a device. The vendor's application loads its own logic-map (**LABTOOL_OP_38**) as soon as a device type is selected, before a device is inserted, and reads devices through that.
-
-FIXME: the description of the default logic-map above does not match measurements of the LT48 (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0").
 
 ## 7. Command Transfers
 
@@ -223,7 +236,7 @@ Tl,Tm - Timer LSB,MSB [10ths of a millisecond]
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
 Ld - LED bitmask. 01h = Orange(D47), 02h = Red(D42), 04h = Green(D32)
 P1 - ( Pin_Number[1-48]-1 ) << 1 + ( Pin_State[0-1] ) << 0   (state 1 -> connect, 0 -> disconnect; measured with LABTOOL_OP_1C)
-P2 - ( Pin_Number[1-48]-1 ) << 2 + ( Pin_State[0-3] ) << 0   (state [0-3] -> (Output_Low,Output_High,Input_Expecting_Low,Input_Expecting_High) )
+P2 - ( Pin_Number[1-48]-1 ) << 2 + ( Pin_State[0-3] ) << 0   (state [0-3] -> (Output_Low,Output_High,Input_Expecting_Low,Input_Expecting_High); measured with the default logic-map: only state 1 lets the pin go high, section 6)
 AA - Literal 0AAh, The first confirmation byte
 55 - Literal 055h, The second confirmation byte
 Di - Input Data to Opcode. Opcode specific semantics
@@ -503,7 +516,7 @@ A soft opcode is called as a subroutine and returns with RET. It must preserve t
 
 The LT48 contains a XC3030A (PLCC-84) FPGA from Xilinx. This IC is responsible for applying and detecting logic levels on the Device-Under-Test socket. It's configuration logic-map is held in volatile memory and is loaded with a default configuration by the firmware boot code. It may be reconfigured by the PC over the parallel interface.
 
-When data is written to the parallel port with the **nCommand** signal low, this data is written to the FPGA. The specific FPGA configuration logic-map defines how these bytes are interpreted. By default the upper six bits are interpreted as a pin number and the lower two bits define a logic state to apply or test for. For each byte written to the FPGA, another byte is read and sent back to the PC before **Busy** goes low. By default, the returned byte defines bit 0 as a PASS/nFAIL flag for tests of pin state. the other bits are not used.
+When data is written to the parallel port with the **nCommand** signal high, this data is written to the FPGA. The specific FPGA configuration logic-map defines how these bytes are interpreted. By default the upper six bits are interpreted as a pin number and the lower two bits define a logic state to apply or test for. For each byte written to the FPGA, another byte is read and sent back to the PC before **Busy** goes low. With the default logic-map, bit 0 of the returned byte reads back the pin's level (measured, section 6).
 
 ### 10.1. Opcodes relevant to the re-configuration of the FPGA.
 

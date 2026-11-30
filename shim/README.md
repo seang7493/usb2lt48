@@ -135,7 +135,7 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   position in the vector.
 - Configuration TTs (2A, 2B, 2F) are handled in the DLL.
 
-## Decisions taken here (shim spec 5.8 lists them as T.B.D.)
+## Decisions taken here (summarised in shim spec 5.8)
 
 - Export prefix `U48_`; hook installer `U48_InstallHooks` (also usable as a
   thread start routine for the launcher).
