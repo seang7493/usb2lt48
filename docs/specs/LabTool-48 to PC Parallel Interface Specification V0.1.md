@@ -347,7 +347,11 @@ Opcode **LABTOOL_OP_77** executes code at XRAM address 0x4700.
 
 On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffers. This ensures that **LABTOOL_OP_70**..**LABTOOL_OP_77** are do-nothing operations by default.
 
-A soft opcode is called as a subroutine and returns with RET. It must preserve the register bank selection (PSW bits RS1 and RS0); the interpreter makes no other assumptions about register contents on return.
+**Calling convention for code run by the command interpreter.** This applies to every opcode that executes code: the soft opcodes **LABTOOL_OP_70**..**LABTOOL_OP_77** and the code run by **LABTOOL_OP_3B**, **LABTOOL_OP_3C** and **LABTOOL_OP_3D**. The command interpreter calls the code as a subroutine:
+
+- On entry, the stack holds the return address into the command interpreter. The code returns with a plain RET, leaving the stack as it found it.
+- Register bank 0 must be selected on return (PSW bits RS1 = RS0 = 0).
+- The other registers do not need to be preserved: R0..R7, A, B, DPTR, the other PSW bits, and the port 2 register (SFR P2, A0h, the high address byte for MOVX @R0/@R1; not the **P2** parameter of section 8).
 
 ### 9.2. LT48 MCU IO Port Connections
 

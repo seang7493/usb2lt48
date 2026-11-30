@@ -34,9 +34,10 @@
 ;   79h      which handler ran: 71h or 72h
 ;   7Ah..7Eh the five parameters as received
 ;
-; All registers used are saved and restored. The interpreter needs only the
-; register bank selection kept (owner, 2026-11-29); the full save is a
-; harmless precaution. The code only reads and writes
+; All registers used are saved and restored. The interpreter needs only
+; register bank 0 on return (parallel interface spec, section 9.1,
+; calling convention); the full save is a harmless precaution. The code
+; only reads and writes
 ; the parallel port data register (C800h) and internal RAM 70h..7Eh.
 ;
 ; Times are 80C32 machine cycles: 12 clocks, 0.5 us at 24 MHz.
