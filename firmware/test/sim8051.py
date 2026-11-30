@@ -49,7 +49,7 @@ GPIFIDLECTL = 0xE6C2
 USBCS_HSM = 0x80
 EP6FIFOBUF = 0xF800
 RESET_DIAG = 0x3F00          # extension: LT48_RESET diagnostics in XRAM
-RESET_DIAG_LEN = 8
+RESET_DIAG_LEN = 10
 
 
 def load_hex(path):

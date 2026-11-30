@@ -19,6 +19,8 @@ void (*u48_log)(const char *format, ...);
 #define MAX_OPS_PER_PACKET 128      /* 512 bytes of 4-byte operations */
 #define MAX_DEPTH 4
 #define REPLY_MARGIN_MS 3000        /* on top of the longest Busy waits */
+#define LT48_RESET_MAX_MS 3000      /* LT48_RESET in the firmware: at most 3
+                                       attempts x (66 ms + 2 x 450 ms), 2.9 s */
 
 /* An operation as sent: the core's operation, or one of the session's own
    (BusyDurationTimeout, ChangeOperatingMode), with its SequenceNumber. */
@@ -35,6 +37,7 @@ typedef struct {
     SentOp ops[MAX_OPS_PER_PACKET];
     int n_ops;
     u32 waits;                      /* Busy waits it can make, for the timeout */
+    u32 extra_ms;                   /* and anything else that takes time */
 } Packet;
 
 void u48_session_init(U48Session *s, U48Transport *t, u16 mode, u32 timeout)
@@ -105,7 +108,8 @@ static void add_timeout_if_needed(U48Session *s, Packet *p)
    BusyDurationTimeout x 4 us (BUSY_TIMEOUT_SCALE of the firmware). */
 static u32 reply_timeout_ms(const U48Session *s, const Packet *p)
 {
-    double ms = (double)p->waits * (double)s->timeout * 4.0 / 1000.0 + REPLY_MARGIN_MS;
+    double ms = (double)p->waits * (double)s->timeout * 4.0 / 1000.0 + p->extra_ms
+                + REPLY_MARGIN_MS;
     return ms > 3600000.0 ? 3600000UL : (u32)ms;
 }
 
@@ -209,7 +213,10 @@ static int enter_once(U48Session *s)
     /* Entering happens only when a session opens and after a fault, so the
        extension's code is checked every time (about 20 ms). */
     flags = (u16)(s->mode | MODE_RECOVERY_RESYNC | MODE_CHECK_EXTENSION);
-    if (s->reset_pending && (s->mode & MODE_DRIVER_POWER)) flags |= MODE_LT48_RESET;
+    if (s->reset_pending && (s->mode & MODE_DRIVER_POWER)) {
+        flags |= MODE_LT48_RESET;
+        p.extra_ms = LT48_RESET_MAX_MS;
+    }
     add_config(s, &p, OPT_CHANGE_MODE, flags, NULL);
     /* the defaults after entering (shim spec 4.4) */
     s->timeout_known = 1;

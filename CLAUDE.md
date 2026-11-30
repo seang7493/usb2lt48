@@ -139,7 +139,7 @@ has build tasks.
 Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
 can hang until the adapter is unplugged.
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-11-30)
 
 - Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
   resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
@@ -302,7 +302,7 @@ can hang until the adapter is unplugged.
 - **Extension v0.16: LT48_RESET** (ChangeOperatingMode bit 5, needs bits 0
   and 1; new ReturnCode 0Ah LT48_RESET_FAILED; shim spec 4.4.1): 4 nReset
   pulses, 66 ms wait, NOP, Busy must last 150..450 ms (TENTATIVE), up to 3
-  attempts; result in XRAM 3F00h. Measured: a strobe within 33..41 ms of
+  attempts; result in XRAM 3F00h (v0.19 adds a soft reset, below). Measured: a strobe within 33..41 ms of
   the pulses is lost, Busy clears ~326 ms after them, DONE (FPGA load) low
   87..117 ms; 330 resets all confirmed at the first attempt, resets during
   the bootstrap harmless (findings, "Hard reset of the LT48"). One hang
@@ -349,6 +349,20 @@ can hang until the adapter is unplugged.
   1 from 0 to 1: the pin's falling edge, as on the LT48; the application
   is not known to do this).
   `test_shim_hw` checks both.
+
+- **Reset blackout and v0.19** (2026-11-30; findings, "The reset blackout
+  and component tolerance"): strobes are lost until the CPLD's Schmitt
+  trigger on the reset capacitor is back at rest, an RC time that differs
+  per unit. The 66 ms wait stays: a lost first NOP is confirmed at the
+  second attempt (a pulse during a reset does not restart it) for
+  blackouts up to ~133 ms; 100 ms was tried and breaks that. The MCU
+  (ISSI RST: high >= 0.7 Vcc, low <= 0.2 Vcc) and the CPLD may leave reset
+  in either order, so the bootstrap's first peripheral writes may be lost:
+  **extension v0.19** follows every confirmed hard reset with a soft reset
+  (LABTOOL_OP_50, AA, 55) and a NOP whose Busy must last 150..450 ms (shim
+  spec 4.4.1 step 5; diagnostics word at 3F08h). 230 resets on the LT48,
+  all confirmed at the first attempt, soft Busy 239.0 ms; a reset takes
+  ~0.57 s (KP_OPEN 848 ms). The shim allows 3 s more for that reply.
 
 - **Installer helper** (`tools/lt48_extract`, 2026-11-29): takes the
   application's files out of its InstallShield 3 installer without running

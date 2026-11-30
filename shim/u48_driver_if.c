@@ -422,7 +422,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
         }
         u48_session_init(&session, u48_usb_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, timeout);
         /* The first session of the process starts with a confirmed hard
-           reset of the LT48 (shim spec 5.7, LT48_RESET; about 0.36 s), so
+           reset of the LT48 (shim spec 5.7, LT48_RESET; about 0.6 s), so
            it does not depend on the state an earlier program left it in.
            Later sessions of the same process do not: the old driver never
            touched the LT48 at KP_OPEN, and what the application loaded

@@ -850,8 +850,10 @@ check_stock_pins("after leaving")
 # -----------------------------------------------------------------------------
 # LT48_RESET (ChangeOperatingMode bit 5): nReset pulses, a wait for the
 # LT48's peripherals to come out of reset, then a NOP whose Busy time shows
-# whether the MCU restarted. The model (sim_hw.py) is as measured: strobes
-# lost for 37 ms after a pulse, Busy until 326 ms after it.
+# whether the MCU restarted; then a soft reset (50, AA, 55) and a NOP whose
+# Busy time shows that the bootstrap ran again. The model (sim_hw.py) is as
+# measured: strobes lost for 37 ms after a pulse, Busy until 326 ms after
+# it; 240 ms for the soft reset.
 RESET = 0x20
 LT48_RESET_FAILED = 0x0A
 RESET_DIAG = 0x3F00
@@ -862,6 +864,14 @@ def reset_diag():
     """Attempts made, ReturnCode, Busy time per attempt (64 us steps)."""
     d = code[RESET_DIAG:RESET_DIAG + 8]
     return d[0], d[1], [d[2 + 2 * i] | d[3 + 2 * i] << 8 for i in range(3)]
+
+
+def soft_diag():
+    """Busy time after the soft reset's NOP (64 us steps), FFFEh: refused."""
+    return code[RESET_DIAG + 8] | code[RESET_DIAG + 9] << 8
+
+
+SOFT_RESET_BYTES = [(0x50, 0), (0xAA, 1), (0x55, 1), (0x00, 0)]
 
 
 def busy_after(us_since_first_pulse, steps, slack_us=6000):
@@ -880,12 +890,16 @@ check("still out of the mode", var("mode_flags"), 0)
 
 group("LT48_RESET: the MCU restarts at the first attempt", touches_pins=True)
 timed("enter, power up, reset", config(CHANGE_MODE, 1, ENTER | POWER | RESET), [SUCCESS, 1],
-      hw.boot_us, hw.boot_us + 10000)
+      hw.boot_us + hw.sreset_us, hw.boot_us + hw.sreset_us + 10000)
 attempts, rc, steps = reset_diag()
 check("diagnostics: 1 attempt, SUCCESS", (attempts, rc), (1, SUCCESS))
 report(busy_after(SETTLE_US, steps[0]), "Busy until the boot is done", "%d steps" % steps[0])
 check("one pulse, MCU reset", (hw.reset_pulses, hw.mcu_resets), (1, 1))
-check("the NOP reached the LT48: 00h as a command byte", (hw.lost_strobes, hw.received[-1]), (0, (0x00, 0)))
+check("the NOP, then 50 AA 55 and a NOP (command, parameter, parameter, command)",
+      (hw.lost_strobes, hw.received[-5:]), (0, [(0x00, 0)] + SOFT_RESET_BYTES))
+check("one soft reset", hw.soft_resets, 1)
+report(abs(soft_diag() - hw.sreset_us / 64) <= 6000 / 64, "Busy after the soft reset until its bootstrap is done",
+       "%d steps" % soft_diag())
 check("powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
 check_idle_signals("after the reset")
 t("a byte after the reset", data(opcode(FINAL_WAIT), 2, 1, [0x10]), reply(SUCCESS, 2, 1))
@@ -908,6 +922,17 @@ report(busy_after(2 * SETTLE_US, steps[1], 10000), "attempt 2: Busy until the fi
        "%d steps" % steps[1])
 check("one effective pulse", hw.reset_pulses, 1)
 
+group("LT48_RESET: the soft reset does not happen", touches_pins=True)
+hw.soft_reset_works = False              # its NOP is taken at once
+t("enter, power up, reset -> LT48_RESET_FAILED", config(CHANGE_MODE, 1, ENTER | POWER | RESET),
+  [LT48_RESET_FAILED, 1])
+attempts, rc, steps = reset_diag()
+check("diagnostics: 3 attempts, LT48_RESET_FAILED", (attempts, rc), (3, LT48_RESET_FAILED))
+report(all(busy_after(SETTLE_US, s, 10000) for s in steps), "every hard reset confirmed", str(steps))
+report(soft_diag() < 2, "the soft reset's NOP: Busy cleared at once", "%d steps" % soft_diag())
+check("3 pulses, 3 MCU resets", (hw.reset_pulses, hw.mcu_resets), (3, 3))
+check("still powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
+
 group("LT48_RESET: the MCU never restarts", touches_pins=True)
 hw.mcu_reset = lambda n: False
 t("enter, power up, reset -> LT48_RESET_FAILED", config(CHANGE_MODE, 1, ENTER | POWER | RESET),
@@ -915,6 +940,7 @@ t("enter, power up, reset -> LT48_RESET_FAILED", config(CHANGE_MODE, 1, ENTER | 
 attempts, rc, steps = reset_diag()
 check("diagnostics: 3 attempts, LT48_RESET_FAILED", (attempts, rc), (3, LT48_RESET_FAILED))
 report(max(steps) < 2, "every attempt: Busy cleared at once", str(steps))
+check("no soft reset tried", (hw.soft_resets, soft_diag()), (0, 0))
 check("3 effective pulses, one per attempt", hw.reset_pulses, 3)
 check("still powered, in the mode", (var("mode_flags"), hw.out["power"]), (ENTER | POWER, 1))
 hw.mcu_reset = lambda n: True

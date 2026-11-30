@@ -177,7 +177,8 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   (control register bit 1 from 0 to 1, the pin's falling edge, as on the
   LT48 itself) resets the LT48 (shim spec 5.7).
 - The first session of a process (the first KP_OPEN) also hard-resets
-  the LT48 (LT48_RESET, about 0.36 s; shim spec 5.7). Later sessions of
+  the LT48 (LT48_RESET, a hard reset and then a soft reset, about 0.6 s;
+  shim spec 5.7). Later sessions of
   the same process (KP_OPEN after the last KP_CLOSE, as DataMan-48 does)
   do not, so what the application loaded into the LT48 survives.
   A program written for the shim can call `U48_SetOptions

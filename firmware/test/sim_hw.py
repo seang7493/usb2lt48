@@ -92,6 +92,11 @@ class Hardware:
         self.reset_low_at = None
         self.boot_until = -1e9
         self.lost_strobes = 0
+        # Soft reset (LABTOOL_OP_50, AA, 55; parallel spec 7): the bootstrap
+        # runs again, and the next strobe keeps Busy high until it is done.
+        self.soft_reset_works = True
+        self.sreset_us = 240000.0
+        self.soft_resets = 0
 
     def attach(self, cpu):
         cpu.hw = self
@@ -249,6 +254,10 @@ class Hardware:
             self.busy_until = max(self.busy_from + self.busy_us, self.boot_until)
             self.reply_before = self.reply
             self.next_reply = self.response(byte, command)
+            if (self.soft_reset_works
+                    and self.received[-3:] == [(0x50, 0), (0xAA, 1), (0x55, 1)]):
+                self.soft_resets += 1
+                self.boot_until = self.busy_until + self.sreset_us
         if self.t >= self.busy_until:
             self.reply = self.next_reply
 

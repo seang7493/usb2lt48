@@ -1257,7 +1257,10 @@ The two captures agree within 0.03 V. Times from the falling edge:
   datasheets give the RST input high level (VIH1) as at least 0.7 Vcc,
   about 3.5..3.6 V at the 5.1 V logic levels seen here (Atmel 80C32E,
   an IC80C32 clone with a Schmitt RST input, 0.7 Vcc / 0.3 Vcc; an Analog
-  Devices note: 3.5 V); the ISSI table itself was not read (T.B.C.). The
+  Devices note: 3.5 V). The ISSI 80C52 datasheet (read by the owner,
+  2026-11-30): RST high 0.7 Vcc .. Vcc + 0.5 V, low at most 0.2 Vcc, down
+  to ground; very cautious limits that guarantee nothing between about
+  1.0 V and 3.5 V. The
   peak is below that guarantee: the MCU resets on this LT48 because its
   actual threshold is lower. The node reaches the same level on every
   attempt (it is set by the CPLD's threshold, not by where the discharge
@@ -1269,6 +1272,59 @@ The two captures agree within 0.03 V. Times from the falling edge:
 - **Design kept (owner):** one 10 us pulse, ~66 ms before the NOP, give up
   after 450 ms, 3 attempts. Nothing in the LT48's reset circuit can be
   changed from outside; the NOP Busy check is what detects a miss.
+
+### The reset blackout and component tolerance (2026-11-30)
+
+How long strobes are lost after an nReset edge: until the CPLD's Schmitt
+trigger on the reset capacitor is back at rest (owner). Measured on this
+LT48: the trigger's output low for 47 ms ("The reset circuit on the
+scope"), strobes lost up to 33..41 ms ("Hard reset of the LT48"). It is an
+RC time: the node decays from about 3.1 V through the 10K (10 uF to VCC,
+parallel spec 9.2; about 91 ms measured at power-on) to the trigger's
+threshold, about 1.9 V by that fit. Other LT48s will differ: a 10 uF
+electrolytic of +-20% and a resistor of +-5% alone allow about +26%, and a
+threshold a few hundred mV lower adds more (0.3 V lower: about +16 ms).
+A blackout of 60..80 ms on another unit is plausible.
+
+**Why the 66 ms wait still covers it.** A pulse while the LT48 is still in
+reset does not restart the reset ("Hard reset of the LT48"). So when the
+first NOP is lost, the second attempt's pulse changes nothing, and its NOP
+(about 133 ms after the first pulse) is taken in the same boot, which ends
+about 326 ms after the first pulse: Busy about 193 ms, inside 150..450 ms,
+confirmed. A blackout of up to about 133 ms (2.8 times the measured one)
+is covered; such a unit just takes one more attempt. The emulator tests
+this ("the peripherals stay in reset longer than the wait", 80 ms).
+
+**Which comes out of reset first, the MCU or the CPLD?** Both watch the
+same decaying node. The CPLD's Schmitt trigger lets go at about 1.9 V on
+this LT48; the MCU's RST threshold can lie anywhere between about 1.0 V
+and 3.5 V (ISSI datasheet, above). If it is higher than the trigger's,
+the MCU starts its bootstrap while the CPLD, which decodes the addresses
+of the peripherals, is still in reset, and early writes to peripherals
+could be lost, depending on the unit (owner's concern). Not measured. A
+soft reset (LABTOOL_OP_50) after the hard reset would run the bootstrap
+again with the CPLD certainly out of reset (parallel spec 5.3). It does
+not reset the CPLD, only the MCU's bootstrap, but that is what repeats the
+writes. Owner (from the firmware's behaviour): the soft reset runs the
+same bootstrap as a hard reset, with no separate path; the bootstrap sets
+up every peripheral it is seen to use, though whether it initializes all
+of their state is not certain. Decided (owner, 2026-11-30): LT48_RESET
+follows every confirmed hard reset with a soft reset and a NOP whose Busy
+must last 150..450 ms (extension v0.19, shim spec 4.4.1 step 5).
+On the LT48 (1.8 m cable, ZIF socket empty): 230 resets in a row, every
+one confirmed at the first attempt; Busy after the hard reset's NOP
+260.4..260.6 ms, after the soft reset's NOP 239.0 ms every time (T_sreset,
+as measured before); the request 566..572 ms (was about 330 ms). Loader
+self-test and `test_shim_hw` pass: first KP_OPEN 848 ms, the
+application's nReset 593 ms.
+
+**100 ms was tried and rejected.** With 102 ms (25 units) the first
+attempt covers up to 102 ms, but a lost first NOP puts the second at about
+205 ms: Busy only about 120 ms, below 150 ms, so attempts 2 and 3 fail and
+the request ends with LT48_RESET_FAILED. That emulator test failed, and
+the wait stays at 66 ms (owner). Not covered either way: a blackout that
+ends in the ~1 ms between the first NOP and the second pulse, where the
+second pulse starts a new reset (attempt 3 remains).
 
 ### LT48 power-on and the power-good hold (2026-11-29, extension v0.18)
 

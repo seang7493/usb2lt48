@@ -95,7 +95,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0012h   ; version 0.18 (high byte major, low byte minor)
+EXT_VERSION     EQU     0013h   ; version 0.19 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -389,7 +389,16 @@ RESET_SETTLE_UNITS  EQU SET_RESET_SETTLE
 RESET_SETTLE_UNITS  EQU 16      ; after the last pulse, wait 16 x 4.1 ms
         ENDIF                   ; = 66 ms for the LT48's peripherals to
                                 ; come out of reset (33..41 ms measured)
-                                ; before the NOP (1..255 units of 64 steps)
+                                ; before the NOP (1..255 units of 64 steps).
+                                ; An LT48 that stays in reset longer (RC
+                                ; tolerance) loses this NOP; the next
+                                ; attempt's pulse does not restart its
+                                ; reset, so that NOP (~133 ms) is confirmed
+                                ; in the same boot. Do not lengthen: at
+                                ; 100 ms the second NOP comes too late for
+                                ; Busy to last RESET_MIN_STEPS (findings,
+                                ; "The reset blackout and component
+                                ; tolerance")
 RESET_IDLE_STEPS    EQU 16      ; then Busy must be low within 1 ms
 RESET_STROBE_LOOPS  EQU 8       ; 26 cycles, 2.2 us: the NOP's strobe low,
                                 ; and from its release to the first Busy
@@ -401,6 +410,12 @@ RESET_MAX_STEPS     EQU SET_RESET_MAX
 RESET_MAX_STEPS     EQU 7032
         ENDIF
 LT48_OP_NOP         EQU 00h     ; LABTOOL_OP_00, sent with nCommand low
+LT48_OP_SOFT_RESET  EQU 50h     ; LABTOOL_OP_50, then its two confirmation
+SOFT_RESET_KEY1     EQU 0AAh    ; bytes with nCommand high (parallel spec,
+SOFT_RESET_KEY2     EQU 055h    ; section 7)
+SOFT_MIN_STEPS      EQU 2344    ; TENTATIVE: the NOP after the soft reset
+                                ; must keep Busy high at least 150 ms (T_sreset
+                                ; 240 ms measured), at most RESET_MAX_STEPS
 ; Diagnostics in XRAM, above the code and outside the CRC: written by every
 ; LT48_RESET, read by the PC (IOCTL_VLPT_XramRead).
 RESET_DIAG          EQU 3F00h   ; +0 attempts made, +1 ReturnCode,
@@ -408,8 +423,14 @@ RESET_DIAG          EQU 3F00h   ; +0 attempts made, +1 ReturnCode,
                                 ; Busy time in 64 us steps after the NOP
                                 ; (RESET_MAX_STEPS or more: gave up), or
                                 ; FFFFh: Busy was high before the NOP
-RESET_DIAG_LEN      EQU 2 + 2 * RESET_ATTEMPTS
+                                ; then a WORD: Busy time after the soft
+                                ; reset's NOP, of the last attempt that got
+                                ; that far (0: none), or FFFEh: one of the
+                                ; soft reset's bytes was not taken
+RESET_DIAG_LEN      EQU 4 + 2 * RESET_ATTEMPTS
+RESET_DIAG_SOFT     EQU RESET_DIAG + 2 + 2 * RESET_ATTEMPTS
 RESET_BUSY_BEFORE   EQU 0FFFFh
+RESET_BYTE_REFUSED  EQU 0FFFEh
 
 ; Data transfer replies (protocol spec, section 4.7.2)
 REPLY_HEADER_SIZE   EQU 4       ; ReturnCode, SequenceNumber, PacketLength, StrobeCount
@@ -2306,15 +2327,22 @@ second_page:
 ; spec, section 5.3). An nReset pulse may reset the LT48's peripherals but
 ; not its MCU, so each attempt pulses nReset (RESET_PULSES times), sends a NOP
 ; and times Busy: a restarted MCU leaves Busy high while it boots, one that
-; kept running clears it within microseconds. Up to RESET_ATTEMPTS
-; attempts; each attempt's Busy time goes to RESET_DIAG in XRAM.
+; kept running clears it within microseconds. Then a soft reset
+; (LABTOOL_OP_50, AA, 55) runs the MCU's bootstrap once more: the MCU and
+; the CPLD (which decodes the peripherals' addresses) come out of the hard
+; reset in an order that depends on the unit, so the bootstrap's first
+; writes to the peripherals may have gone nowhere; now the CPLD is
+; certainly running. A NOP after it must again keep Busy high while the
+; bootstrap runs. Up to RESET_ATTEMPTS attempts; the Busy times go to
+; RESET_DIAG in XRAM.
 ; In:  pin mode, Driver Board powered, signals idle
 ; Out: A = ReturnCode: RC_SUCCESS, RC_LT48_RESET_FAILED (all attempts
 ;      outside the window), RC_NO_DRIVER_BOARD (board gone: switched off) or
 ;      RC_LT48_UNPOWERED (PD2 went low; board stays powered)
 ; Uses: A, B, DPTR, R0, R1, R3, R4, R5
-; Time: 0.33 s when the first attempt is confirmed; at most RESET_ATTEMPTS x
-;       (66 ms + 450 ms), 1.6 s
+; Time: 0.57 s when the first attempt is confirmed (0.33 s to the boot,
+;       0.24 s for the soft reset); at most RESET_ATTEMPTS x (66 ms + 2 x
+;       450 ms), 2.9 s
 ; -----------------------------------------------------------------------------
 lt48_reset:
         mov     DPTR, #RESET_DIAG
@@ -2363,20 +2391,11 @@ reset_idle_failed:
         mov     R5, #HIGH(RESET_BUSY_BEFORE)
         sjmp    reset_attempt_failed
 
-        ; The NOP, a command byte: nCommand low, the byte out while nStrobe
-        ; is held low (as in the byte loops), then back to idle.
+        ; The NOP, a command byte
 reset_send_nop:
-        clr     PIN_NCOMMAND
-        clr     PIN_NSTROBE
-        mov     IOB, #LT48_OP_NOP
-        mov     R3, #RESET_STROBE_LOOPS
-        djnz    R3, $
-        setb    PIN_NSTROBE
-        mov     R3, #RESET_STROBE_LOOPS ; T_hold; T_rise_0 + T_send
-        djnz    R3, $
-        mov     IOB, #IDLE_DATA_BYTE
-        setb    PIN_NCOMMAND            ; the Driver Board's latch holds it
-                                        ; from the LT48 while Busy is high
+        mov     A, #LT48_OP_NOP
+        clr     C
+        acall   reset_strobe_byte
         acall   reset_start_count
 reset_wait_boot:
         jnb     PIN_BUSY, reset_booted
@@ -2404,7 +2423,10 @@ reset_next_attempt:
         cjne    R1, #RESET_ATTEMPTS, reset_attempt
         mov     A, #RC_LT48_RESET_FAILED
         sjmp    reset_done
-reset_confirmed:
+reset_confirmed:                        ; the MCU booted: now the soft reset
+        acall   reset_soft
+        jc      reset_done              ; A = ReturnCode: board gone
+        jnz     reset_next_attempt      ; the soft reset was not confirmed
         mov     A, #RC_SUCCESS
 reset_done:
         mov     DPTR, #RESET_DIAG
@@ -2413,6 +2435,126 @@ reset_done:
         inc     DPTR
         xch     A, R1
         movx    @DPTR, A                ; ReturnCode
+        ret
+
+; -----------------------------------------------------------------------------
+; reset_soft - soft reset after a confirmed hard reset (see lt48_reset)
+; In:  the LT48's command interpreter waiting for an opcode, Busy low
+; Out: C = 1: A = ReturnCode (board gone or LT48 unpowered);
+;      C = 0: A = 0 confirmed, A = 1 not confirmed. The Busy time goes to
+;      RESET_DIAG_SOFT.
+; Uses: A, B, DPTR, R0, R3, R4, R5
+; Time: about 240 ms (T_sreset), at most 450 ms
+; -----------------------------------------------------------------------------
+reset_soft:
+        mov     A, #LT48_OP_SOFT_RESET
+        clr     C                       ; a command byte
+        acall   reset_send_and_wait
+        jc      reset_soft_return
+        jnz     reset_soft_not_taken
+        mov     A, #SOFT_RESET_KEY1
+        setb    C                       ; a parameter byte
+        acall   reset_send_and_wait
+        jc      reset_soft_return
+        jnz     reset_soft_not_taken
+        mov     A, #SOFT_RESET_KEY2
+        setb    C
+        acall   reset_send_and_wait
+        jc      reset_soft_return
+        jnz     reset_soft_not_taken
+        ; The bootstrap runs now; it takes the next byte only when done.
+        mov     A, #LT48_OP_NOP
+        clr     C
+        acall   reset_strobe_byte
+        acall   reset_start_count
+reset_soft_wait:
+        jnb     PIN_BUSY, reset_soft_booted
+        acall   reset_count_and_monitor
+        jc      reset_soft_return
+        clr     C
+        mov     A, R4
+        subb    A, #LOW(RESET_MAX_STEPS)
+        mov     A, R5
+        subb    A, #HIGH(RESET_MAX_STEPS)
+        jc      reset_soft_wait
+        sjmp    reset_soft_failed       ; too long: given up
+reset_soft_booted:
+        clr     C
+        mov     A, R4
+        subb    A, #LOW(SOFT_MIN_STEPS)
+        mov     A, R5
+        subb    A, #HIGH(SOFT_MIN_STEPS)
+        jc      reset_soft_failed       ; too short: no bootstrap ran
+        acall   reset_store_soft_steps
+        clr     A
+        clr     C
+        ret
+reset_soft_not_taken:
+        mov     R4, #LOW(RESET_BYTE_REFUSED)
+        mov     R5, #HIGH(RESET_BYTE_REFUSED)
+reset_soft_failed:
+        acall   reset_store_soft_steps
+        mov     A, #1
+        clr     C
+reset_soft_return:
+        ret
+
+; One byte to the LT48 outside the byte loops: the byte out while nStrobe is
+; held low (as in the byte loops), nCommand set while it is low, then both
+; back to idle. nCommand goes high right after the release: the Driver
+; Board's latch holds it from the LT48 while Busy is high.
+; In:  A = byte, C = nCommand level (0: a command byte)
+; Uses: R3
+reset_strobe_byte:
+        clr     PIN_NSTROBE
+        mov     PIN_NCOMMAND, C
+        mov     IOB, A
+        mov     R3, #RESET_STROBE_LOOPS
+        djnz    R3, $
+        setb    PIN_NSTROBE
+        mov     R3, #RESET_STROBE_LOOPS ; T_hold; T_rise_0 + T_send
+        djnz    R3, $
+        mov     IOB, #IDLE_DATA_BYTE
+        setb    PIN_NCOMMAND
+        ret
+
+; Sends a byte (reset_strobe_byte) and waits up to RESET_IDLE_STEPS for the
+; LT48 to take it (Busy low).
+; In:  A = byte, C = nCommand level
+; Out: C = 1: A = ReturnCode (board gone or LT48 unpowered);
+;      C = 0: A = 0 taken, A = 1 Busy still high
+; Uses: A, B, R0, R3, R4, R5
+reset_send_and_wait:
+        acall   reset_strobe_byte
+        acall   reset_start_count
+reset_taken_wait:
+        jnb     PIN_BUSY, reset_taken
+        acall   reset_count_and_monitor
+        jc      reset_taken_return
+        mov     A, R5
+        jnz     reset_not_taken
+        mov     A, R4
+        add     A, #(256 - RESET_IDLE_STEPS)    ; C = 1 when R4 >= IDLE
+        jnc     reset_taken_wait
+reset_not_taken:
+        mov     A, #1
+        clr     C
+        ret
+reset_taken:
+        clr     A
+        clr     C
+reset_taken_return:
+        ret
+
+; Stores R5:R4 as the Busy time after the soft reset (RESET_DIAG_SOFT).
+; Uses: A, DPTR
+reset_store_soft_steps:
+        mov     DPTR, #RESET_DIAG_SOFT
+        mov     A, R4
+        movx    @DPTR, A
+        inc     DPTR
+        mov     A, R5
+        movx    @DPTR, A
         ret
 
 ; R5:R4 = 0 and the timer step noted: the start of a timed Busy wait.
