@@ -8,8 +8,8 @@ adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 > Status: working with the real LT48. The application runs through the
 > shim (DataMan-48 so far). Programming a device has not been tried yet:
 > that needs beta testers with devices to program. The Windows XP build
-> is made and checked, but not yet tried on XP.
-> Private until ready; planned for release into the public domain.
+> is made and checked, but not yet tried on XP. Public domain (CC0-1.0,
+> see [License](#license)).
 
 ## How it works
 
