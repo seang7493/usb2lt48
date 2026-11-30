@@ -91,6 +91,8 @@ The **"Allocated function"** column has the signal label from [1].
 
 (1) WARNING - Never output LEDs high. The LEDs are supplied from 5V. If a logic high (3.3 volts from the MCU) is used to turn an LED off, there is still 1.7V across the LED. This extremely close to a typical red / orange / green LED conduction threshold. Under these conditions some LEDs may glow when "off". _Inputs_ on the FX2 are 5 volt tolerant. If the PA4/PA5 port is set as an input to turn the LED off, any leakage current through the LED will pull the FX2 pin to 5V, reducing the LED voltage to below conduction threshold and the LED will reliably turn off.
 
+**CAUTION** An FX2 pin driving high connects it to the FX2's 3.3V supply. Any current flowing into the pin from a higher voltage, such as the LED's 5V supply, then flows into the 3.3V rail. The rail's regulator can only supply current, not sink it, so the injected current lifts the 3.3V rail. The FX2's operating range for VCC is 3.0V to 3.6V (CY7C68013A datasheet, "Operating Range"). This is not the absolute maximum rating, but the rail must not leave it. If the rail rises too far it can damage the FX2. A pin set as an input does not do this: it is 5 volt tolerant and conducts no current into the rail. The same effect from the LT48's pull-up resistors is the reason for the Driver Board (section 5).
+
 (2) The LED colours stated above are as specified on the USB2LPT schematic [2]. All USB2LPT boards on the market today are clones of the original and actual LED colours seem random. 
 
 (3) **DECIDED:** in USB2LT48_MODE, nStrobe, nReset and nSelectIn (BackMux) are driven from **PA0, PA1 and PA3**, not from the GPIF CTL0..2 outputs used by the stock USB2LPT firmware. CTLx and PAx are wired to the same DB25 pins, so they must never drive at the same time: the ChangeOperatingMode command (Shim DLL to USB Protocol Specification, section 4.4.1) disables CTL0..2 before enabling PA0/1/3 as outputs, and puts everything back the way the factory firmware expects when leaving USB2LT48_MODE.
@@ -100,6 +102,8 @@ Pin allocations have been made such that **PA** has the same bit layout as the t
 ## 5. The Driver Board
 
 The Driver Board has two LVC07A Hex Open Collector driver ICs and one LVC02A Quad NOR logic gate to implement a latch on the nCommand signal as described in [1], section "5.2 External nCommand latch". These ICs draw extremely little power and are powered directly from the PD1 logic driver output.
+
+**Why open-collector drivers.** The LT48 pulls its inputs up to 5V with its own resistors. Connected directly to the FX2, every data and control line that the FX2 drives high conducts current from those pull-ups into the FX2's 3.3V supply rail, and the rail rises (footnote (1) in section 4). This was observed on the USB2LPT connected directly to the LT48, before the Driver Board was built. The open-collector outputs of the Driver Board only ever pull a line low or release it, so the LT48's pull-ups never reach the FX2's supply.
 
 **CAUTION** DB25 pins 21, 22 and 23 are normally ground connections for regular parallel devices (including the LT48). As such, if any regular parallel device is connected to the DB25 connector without the Driver Board present, these pins will be short-circuited to ground. Setting pin PD1 to logic high while it is short circuited to ground will cause excessing currents to flow and could damage the MCU. In light of this some checks are required before setting PD1 logic high to power the driver board.
 
