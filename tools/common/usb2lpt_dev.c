@@ -10,6 +10,7 @@
 
 #ifdef _MSC_VER
 #pragma comment(lib, "setupapi.lib")
+#pragma comment(lib, "advapi32.lib")   /* RegOpenKeyExW in usb2lpt_driver_state */
 #endif
 
 /* Device interface class registered by USB2LPT.SYS. It is the standard

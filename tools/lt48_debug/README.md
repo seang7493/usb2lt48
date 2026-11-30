@@ -1,5 +1,9 @@
 # lt48_debug - LT48 hardware debugging tool
 
+> **Warning: this tool is experimental and for professional use only.
+> Improper use could cause hardware damage to the LT48.** It prints this
+> warning every time it starts.
+
 Sets the LT48's programming-voltage DACs, the pull-up DAC, the over-current
 limit, the supply routing (relays and virtual relays), the VHH shift
 registers and memory directly. It is meant for troubleshooting the hardware

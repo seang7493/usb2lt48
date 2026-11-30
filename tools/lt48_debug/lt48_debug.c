@@ -26,6 +26,10 @@
  * Keep the ZIF socket empty unless you know what the settings do to the
  * device in it.
  *
+ * WARNING (printed on every start): this tool is experimental and for
+ * professional use only. Improper use could cause hardware damage to the
+ * LT48.
+ *
  * Build (from the repository root; usb2lt48.dll must be next to the exe):
  *   tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS
  *       /Fo:build\ /Fe:build\lt48_debug.exe tools\lt48_debug\lt48_debug.c
@@ -768,11 +772,17 @@ static void close_lt48(void)
     u48_CloseHandle(drv);
 }
 
+/* Printed on every start and with --help (owner's wording). */
+static const char WARNING_TEXT[] =
+    "WARNING: this tool is experimental and for professional use only.\n"
+    "Improper use could cause hardware damage to the LT48.\n";
+
 int main(int argc, char **argv)
 {
     int first = 1, reset = 0, ok = 1, i;
     char line[1024];
 
+    printf("%s\n", WARNING_TEXT);
     if (argc > 1 && !strcmp(argv[1], "--reset")) { reset = 1; first = 2; }
     if (argc > first && (!strcmp(argv[first], "--help") || !strcmp(argv[first], "-h"))) {
         printf("usage: lt48_debug [--reset] [\"COMMAND ARGS\" ...]\n"

@@ -59,7 +59,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | `tools/usb2lt48_load/` | Loads the firmware extension into the adapter's RAM and self-tests it |
 | `tools/usb2lt48_stress/` | USB transport stress test in loopback (test plan section 7.1) |
 | `tools/usb2lt48_send/` | Sends packets given in hex and prints the replies, for bringing things up by hand |
-| `tools/lt48_debug/` | LT48 hardware debugging tool: DACs, supply routing, shift registers, memory (through the shim DLL) |
+| `tools/lt48_debug/` | LT48 hardware debugging tool: DACs, supply routing, shift registers, memory (through the shim DLL). Experimental, for professional use only: improper use could damage the LT48 |
 | `tools/usb2lt48_setup/` | Installs the application from its original installer together with the shim, so it starts like a normal program |
 | `tools/lt48_extract/` | Takes the application's files out of its old InstallShield 3 installer without running it |
 | `tools/common/` | Adapter discovery and access, and the InstallShield 3 reader, shared by the tools |
