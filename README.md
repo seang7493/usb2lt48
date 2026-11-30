@@ -46,6 +46,27 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers; works with the real LT48 in normal-DLL mode. Launcher for LT48WDR.exe written, not yet tried with the application |
 | Test plan | `docs/notes/test-plan.md` |
 
+## Getting the hardware
+
+- **USB2LPT Release 1.7 adapter**, by Henrik Haftmann:
+  [USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm).
+  The author's page says the high-speed USB2LPT are sold out, and that
+  any CY7C68013A development board loaded with his `usb2lpt2.iic`
+  firmware behaves the same. It links to clones sold on Taobao and
+  AliExpress, and similar adapters appear on eBay. The adapter this
+  project was developed on came from AliExpress. **Buyer beware:** many
+  boards sold as "USB2LPT" are plain USB printer adapters. These show up
+  in Windows as a USB printer port, cannot drive the pins one by one, and
+  cannot be used here. It is hard to tell what you have until it
+  arrives. A real one carries a CY7C68013A, installs with the USB2LPT
+  driver, and is listed by `usb2lpt_probe --list`. The project has been
+  tested only on a Release 1.7 with the stock firmware of 2011-09-22. The shim
+  checks for that firmware, and loads on any other only with
+  `--force-firmware`. A clone's wiring to the D-Sub connector may also
+  differ from the Release 1.7 schematic. Reports are welcome.
+- **Driver Board:** build it from the KiCad files, Gerbers and BOM in
+  `driver_board/`. Ordering ready-made boards: T.B.D. (link to come).
+
 ## Repository layout
 
 | Path | Contents |
