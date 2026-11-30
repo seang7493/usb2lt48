@@ -41,8 +41,12 @@ The FX2 reads the EEPROM only at power-up.
 
 ## What you need on the PC
 
-- **Zadig** ([zadig.akeo.ie](https://zadig.akeo.ie/)). It installs the
-  WinUSB driver for a device, which a web page needs to talk to it.
+- **Windows 8 or later.** A web page can only talk to a device that uses
+  Microsoft's WinUSB driver. WinUSB is part of Windows, but Windows does
+  not choose it for these boards by itself, because neither the blank
+  FX2 nor the USB2LPT firmware asks for it. You assign it by hand in
+  Device Manager (see "Assigning WinUSB" below). This uses only
+  Microsoft's own signed files and changes nothing else.
 - **Chrome or Edge.** The burner page uses WebUSB, which Firefox lacks.
 - The author's **burner page**:
   [heha.fwh.is/usb/USB2LPT/Brenner.htm](https://heha.fwh.is/usb/USB2LPT/Brenner.htm).
@@ -73,10 +77,9 @@ The page's German words:
 
 ## Steps
 
-1. **Plug the board in.** Windows finds a device without a driver. Start
-   Zadig, choose *Options → List All Devices*, and select the device
-   whose USB ID is **04B4 8613**. Pick **WinUSB** as the driver and
-   click *Install Driver*.
+1. **Plug the board in.** Windows finds a device without a driver
+   (04B4/8613; check its hardware ID as above). Assign it **WinUSB** (see
+   "Assigning WinUSB" below).
 
 2. **Load the firmware into RAM.** Open the burner page in Chrome or
    Edge. Press F12 and open the *Console* tab. Wait for "Firmware
@@ -87,9 +90,10 @@ The page's German words:
    The board now runs the USB2LPT firmware from RAM. It leaves the USB
    bus and comes back as a new device: **USB2LPT, VID 16C0, PID 06B3**.
 
-3. **Give the new device WinUSB too.** In Zadig (*List All Devices*
-   again), select the device with USB ID **16C0 06B3**. If it is listed
-   by interface, choose *Interface 0*. Install **WinUSB**.
+3. **Give the new device WinUSB too.** Find the device whose hardware
+   ID starts with `USB\VID_16C0&PID_06B3`. If there are several, pick
+   the one with `&MI_00` (interface 0). Assign it **WinUSB** in the same
+   way.
 
 4. **Burn the EEPROM.** Reload the burner page and open the console
    again. If the board is new, type a serial number into
@@ -119,6 +123,28 @@ The page's German words:
 
    The first should list the adapter as a supported USB2LPT 1.7. The
    second opens it and checks that it runs the firmware of 2011-09-22.
+
+## Assigning WinUSB
+
+In Device Manager, right-click the device and choose:
+
+1. *Update driver → Browse my computer for drivers → Let me pick from a
+   list of available drivers on my computer*.
+2. If a list of device types appears, choose *Universal Serial Bus
+   devices*.
+3. Manufacturer **WinUsb Device**, model **WinUsb Device**, then *Next*.
+4. Windows warns that it cannot verify that the driver is compatible.
+   Answer *Yes*. The driver is Microsoft's, but this device does not
+   name it.
+
+To undo it, uninstall the device in Device Manager and plug the board in
+again, or choose another driver for it the same way.
+
+**Zadig** ([zadig.akeo.ie](https://zadig.akeo.ie/)) does the same in a
+few clicks: *Options → List All Devices*, select the device by its USB
+ID, choose WinUSB, *Install Driver*. It writes a small INF for the
+device and signs it with a certificate it makes and adds to the
+computer's trusted certificate stores. Device Manager avoids that.
 
 ## A different firmware date
 
