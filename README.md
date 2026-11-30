@@ -135,6 +135,6 @@ driver are never committed.
 
 ## License
 
-To be decided before the repository goes public (intended: public domain
-dedication, e.g. CC0-1.0 or the Unlicense). Third-party material keeps its
-own terms.
+CC0 1.0 Universal (SPDX: CC0-1.0), see [LICENSE](LICENSE): the whole
+project (software, firmware, documentation and the driver board design) is
+dedicated to the public domain. Third-party material keeps its own terms.
