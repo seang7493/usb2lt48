@@ -63,7 +63,11 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   tested only on a Release 1.7 with the stock firmware of 2011-09-22. The shim
   checks for that firmware, and loads on any other only with
   `--force-firmware`. A clone's wiring to the D-Sub connector may also
-  differ from the Release 1.7 schematic. Reports are welcome.
+  differ from the Release 1.7 schematic. Reports are welcome. Boards
+  usually arrive already programmed (this project's did), but not
+  always. [docs/usb2lpt-bringup.md](docs/usb2lpt-bringup.md) shows how
+  to tell, and how to turn a board with a blank EEPROM (such as a
+  CY7C68013A development board) into a USB2LPT 1.7.
 - **Driver Board:** build it from the KiCad files, Gerbers and BOM in
   `driver_board/`. Ordering ready-made boards: T.B.D. (link to come).
 
