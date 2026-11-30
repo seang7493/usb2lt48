@@ -71,7 +71,9 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   to tell, and how to turn a board with a blank EEPROM (such as a
   CY7C68013A development board) into a USB2LPT 1.7.
 - **Driver Board:** build it from the KiCad files, Gerbers and BOM in
-  `driver_board/`. Ordering ready-made boards: T.B.D. (link to come).
+  `driver_board/`, or order it from the
+  [PCBWay shared project](https://www.pcbway.com/project/shareproject/W13110ASS82_USB2LT48_1V0_250411_0302183b.html)
+  (Gerbers and BOM; the pick-and-place files are in `driver_board/`).
 
 The USB2LPT 1.7 (left, the CY7C68013A is the large chip) plugged into the
 Driver Board ("LabTool-48 to USB2LPT 1V0"), with the cable to the LT48 on
