@@ -67,6 +67,14 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 - **Driver Board:** build it from the KiCad files, Gerbers and BOM in
   `driver_board/`. Ordering ready-made boards: T.B.D. (link to come).
 
+The USB2LPT 1.7 (left, the CY7C68013A is the large chip) plugged into the
+Driver Board ("LabTool-48 to USB2LPT 1V0"), with the cable to the LT48 on
+the right:
+
+![USB2LPT 1.7 and Driver Board, component side](docs/images/usb2lpt-driver-board-component-side.jpg)
+
+![USB2LPT 1.7 and Driver Board, solder side](docs/images/usb2lpt-driver-board-solder-side.jpg)
+
 ## Repository layout
 
 | Path | Contents |

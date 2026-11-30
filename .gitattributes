@@ -15,3 +15,5 @@
 *.pdf  binary
 *.docx binary
 *.odt  binary
+*.jpg  binary
+*.png  binary
