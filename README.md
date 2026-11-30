@@ -43,7 +43,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written, two reviews closed, updated with the measurements (`docs/specs/`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads; the stock firmware is checked against its boot EEPROM (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`). Detection, power-up and monitoring work; power-up, pin timing and crosstalk measured on a scope. Parallel cable at most 2 m (0.3 to 3 m tested) |
-| Firmware extension | v0.18: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a CRC check of its own code, hard reset of the LT48 through nReset, a power-good hold after the LT48 is switched on. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
+| Firmware extension | v0.20: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a CRC check of its own code, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
 | Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs DataMan-48 with the real LT48 (finds the programmer, reads an EEPROM). Loads the extension itself, resets the LT48, reconnects after an unplug |
 | Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
 | Test plan | `docs/notes/test-plan.md` |
@@ -83,6 +83,36 @@ boards with the FX2 in the QFN package are equally acceptable.
 ![USB2LPT 1.7 and Driver Board, component side](docs/images/usb2lpt-driver-board-component-side.jpg)
 
 ![USB2LPT 1.7 and Driver Board, solder side](docs/images/usb2lpt-driver-board-solder-side.jpg)
+
+## Installing and using
+
+You need the LT48 application's own installer (LabTool-48 or DataMan-48,
+the old InstallShield setup). It is not part of this project.
+
+1. **Install the USB2LPT driver** from the
+   [USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm) and
+   plug in the adapter. `usb2lt48_setup --check-driver` tells whether the
+   driver is installed and an adapter is ready.
+2. **Run `usb2lt48_setup.exe`** and pick the application's original
+   installer (`SETUP.EXE`) in the file dialog. The installer is not run:
+   setup takes the application's files out of it and installs them for the
+   current user, together with the shim DLL and a launcher, under
+   `%LOCALAPPDATA%\Programs\USB2LT48\<Name>\`, with a Start menu shortcut
+   and an entry in Add/Remove Programs (which uninstalls it again). No
+   administrator rights are needed, and the original parallel-port driver
+   is not installed.
+3. **Connect** the adapter to the Driver Board and the Driver Board to the
+   LT48 (parallel cable at most 2 m), switch the LT48 on, and start the
+   application from the Start menu. The shim loads the firmware extension
+   into the adapter, powers the Driver Board and resets the LT48 when the
+   application opens the programmer. Unplugging the adapter does no harm:
+   the shim connects it again, and asks Retry / Ignore only if a transfer
+   was running.
+
+`usb2lt48_setup.exe` is built with `tools\build_setup.cmd`, or for Windows
+XP SP3 and later with `tools\build_xp.cmd` (`build\xp\`). Without the
+setup, `usb2lt48_run.exe` starts `LT48WDR.exe` (or `DatamanWDR.exe`)
+from an unpacked application folder with the shim (`shim/README.md`).
 
 ## Repository layout
 
