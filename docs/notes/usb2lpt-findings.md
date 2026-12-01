@@ -1686,3 +1686,51 @@ timebase, per set of channels switched on (CH2..CH4 without probes):
   each pair (CH1 + CH3) only 250 MS/s**, as do all four. CH3 + CH4 alone
   not tried. Use CH1 alone (1 ns) or CH1 + CH2 (2 ns) for timing captures,
   and switch the others off.
+
+### Timing characterisation at 1.8 m (2026-12-01, test plan 7.4)
+
+Extension v0.21, shipped delays (strobe low 8 cycles). 1.8 m cable; the
+owner's probes on the Driver Board's LT48 connector (7.4: the reference
+at every cable length). Only the channels used switched on: two at 2 ns
+per sample, one at 1 ns ("The scope's sample interval"). Traffic: Echo
+Many with F0h/0Fh (command interpreter bytes). 3..4 single shots per
+capture, edges interpolated between samples. Times at 1.5 V unless
+stated; 10-90 % between the measured low and high levels.
+
+**Edges**
+
+| Line | Driven by | Falling | Rising |
+|---|---|---|---|
+| nStrobe (pin 1) | FX2, open collector | 3.3..4.8 ns | 1.02..1.16 us (1.0 to 3.5 V: 445..450 ns) |
+| D0 (pin 2) | FX2, open collector | fast (driven) | 1.06..1.09 us (1.0 to 3.5 V: 505..520 ns) |
+| nCommand (pin 16, after the latch) | FX2, open collector | 3.0..3.3 ns | 0.67..0.82 us (1.0 to 3.5 V: 480..490 ns) |
+| BackMux (pin 17) | FX2, open collector | 3.7..4.1 ns | 0.84..1.0 us (1.0 to 3.5 V: 411..495 ns) |
+| Busy (pin 11) | LT48 | 12..15 ns | 10.4..11.7 ns |
+| BackData 1, 2 (pins 15, 13) | LT48 | 10.8..13 ns | about 10 ns to 3.5 V, then a slow tail |
+
+**Relations**
+
+| What | Measured | Parallel spec |
+|---|---|---|
+| nStrobe low, 1.5 V to 1.5 V (8 cycles at the FX2) | 871 ns (a transfer's first strobe: about 2.2 us) | T_strobe 500 ns |
+| nStrobe rising to Busy rising | 351 ns from nStrobe at 1.5 V; 190..196 ns from 2.5 V; 90..98 ns from 3.0 V | T_send 200 ns |
+| Busy high per command byte (Echo Many) | 1.49..2.08 us | |
+| BackData change before Busy falls | 93.6..94.5 ns (BackData 2; BackData 1: 96 ns) | T_back 500 ns |
+| BackMux falling to BackData | 41..44 ns | T_mux 100 ns |
+| BackMux rising to BackData | BackData changes 0..4 ns after BackMux passes 1.5 V | T_mux 100 ns |
+| D0 falling after nStrobe falls | 167 ns (`mov IOB,R3`, 2 cycles) | |
+| D0 falling before nStrobe rises | 691..706 ns | T_setup 100 ns |
+| D0 rising (head start) | released about 3.0 us after the previous nStrobe rose; 3.5 V about 0.5 us later | |
+
+- Busy follows nStrobe within about 0.1 us of nStrobe reaching 3 V: the
+  LT48's 74HC14 switches on the way up between 2.5 and 3 V, and most of
+  the 351 ns is nStrobe's own rise through the pull-up.
+- With the falling direction's 42 ns as the LT48's delay, BackMux
+  rising is seen at only about 1.1..1.3 V, about 0.1 us after the FX2
+  releases it: the slow rise matters only up to that level.
+- A high D0 dips to 3.2..3.8 V for about 20 ns when nStrobe falls, then
+  overshoots to about 6 V and rings about 4.2..4.4 V until the byte goes
+  out; early in the strobe, long before Busy latches the data.
+- Still to do for 7.4 at 1.8 m: the firmware-variant sweeps (shortest
+  strobe; setup and hold from nStrobe rising) and the fastest
+  turnaround. Then all of it at 0 m.
