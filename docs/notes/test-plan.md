@@ -543,12 +543,12 @@ FX2 cycle (83 ns).
 
 | What | How | Parallel spec | 1.8 m | 0 m |
 |---|---|---|---|---|
-| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 | done | to do |
-| nStrobe rising to Busy rising | Scope | T_send, T_persist | done | to do |
-| Busy falling and BackData | Scope: BackData change to Busy falling | T_back | done | to do |
-| BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux | done | to do |
-| When the LT48 takes the byte (setup, hold) | Wait-loop variants `setup`, `late`, `hold` (`tools/timing_sweep.py`): the data changes N + 2 cycles before or after the release; the LT48's own receive check tells which byte it took | T_setup, T_hold | done | to do |
-| Narrowest strobe the LT48 takes | A variant as short as the FX2 can make it (`narrow`: 2 cycles, 167 ns, the byte out before the strobe); pass or fail, and the pulse on the scope. Only a bound if it passes | T_strobe | done: taken | to do |
+| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 | done | done |
+| nStrobe rising to Busy rising | Scope | T_send, T_persist | done | done |
+| Busy falling and BackData | Scope: BackData change to Busy falling | T_back | done | done |
+| BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux | done | done |
+| When the LT48 takes the byte (setup, hold) | Wait-loop variants `setup`, `late`, `hold` (`tools/timing_sweep.py`): the data changes N + 2 cycles before or after the release; the LT48's own receive check tells which byte it took | T_setup, T_hold | done | done |
+| Narrowest strobe the LT48 takes | A variant as short as the FX2 can make it (`narrow`: 2 cycles, 167 ns, the byte out before the strobe); pass or fail, and the pulse on the scope. Only a bound if it passes | T_strobe | done: taken | done: taken (no scope shot) |
 
 The FX2's own sample moments are not visible; they are cycle counts from
 visible edges (7.3). The LT48's own turnaround limit (T_turn, T_fpga)
@@ -557,7 +557,8 @@ FPGA byte is the LT48's figure (findings: 4.67..5.08 us).
 
 **Results** go to `docs/notes/usb2lpt-findings.md`, one table per cable
 length (1.8 m: "Timing characterisation at 1.8 m", "Shortest strobe,
-setup and hold at 1.8 m"). Then, with the owner: a margin rule (T.B.D.),
+setup and hold at 1.8 m"; 0 m and per metre: "Timing characterisation at
+0 m, and per metre of cable"). Then, with the owner: a margin rule (T.B.D.),
 the parallel spec's table rewritten with measured values (marked as
 measured on one LT48, firmware 2.20), and the firmware delays set from
 it.

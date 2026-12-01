@@ -407,6 +407,11 @@ can hang until the adapter is unplugged.
   the byte 500..667 ns after the FX2 releases nStrobe: data may change up
   to the release, must hold about 0.67 us. Scope captures and the
   scope's sample interval: findings, "Timing characterisation at 1.8 m".
+  **0 m** (same day): the LT48 takes the byte 167..250 ns after the
+  release; rising edges about 0.45 us (1.05 us at 1.8 m, about +0.3 us per
+  metre); 2-cycle strobe and every shortest delay pass at both lengths.
+  Test plan 7.4 done at both lengths (findings, "Timing characterisation
+  at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 
 - **XP build** (2026-11-30): VS Build Tools 2022 side by side with 2026
   (VS 2026 has no WinXP component). `tools/msvc_xp.cmd`: v141 (14.16),

@@ -1810,3 +1810,47 @@ fell; Busy rises 344..346 ns after that, as with the longer strobes. So
 the narrowest pulse the FX2 can make is taken; the LT48's own minimum is
 below it and cannot be found from the FX2 (T_strobe, guessed 500 ns, is
 not a limit at 1.8 m).
+
+### Timing characterisation at 0 m, and per metre of cable (2026-12-01, test plan 7.4)
+
+The same captures and sweeps as at 1.8 m (above), with the Driver Board
+plugged straight into the LT48: the Driver Board's LT48 connector is the
+LT48's own. Extension v0.21, owner's probes, 1..2 ns per sample.
+
+| | 0 m | 1.8 m | Per metre (straight line) |
+|---|---|---|---|
+| nStrobe rising, 10-90 % | 483..489 ns | 1.02..1.16 us | +0.33 us |
+| D0 rising, 10-90 % | 434..450 ns | 1.06..1.09 us | +0.35 us |
+| nCommand rising, 10-90 % | 426..458 ns | 0.67..0.82 us | +0.17 us |
+| BackMux rising, 10-90 % | 431..465 ns | 0.84..1.0 us | +0.25 us |
+| nStrobe, D0, BackMux falling, 10-90 % | 7.4..7.9 ns | 3.3..4.8 ns | |
+| nCommand falling, 10-90 % | 14 ns | 3 ns | |
+| Busy edges | 16..17 ns | 10..15 ns | |
+| nStrobe low at 1.5 V (8 cycles at the FX2) | 752 ns | 871 ns | +66 ns |
+| nStrobe 1.5 V rising to Busy rising | 171 ns | 351 ns | +100 ns |
+| the same from 2.5 V / 3.0 V | 97..99 / 50..57 ns | 190..196 / 90..98 ns | |
+| BackData change before Busy falls | 99 ns (one shot) | 93.6..96 ns | none |
+| BackMux falling to BackData (1.5 V) | 15..20 ns | 41..44 ns | +14 ns (there and back) |
+| BackMux rising: BackData after BackMux passes 1.5 V | 1..4 ns rising, 41..49 ns falling | 0..4 ns | |
+| A high D0 when nStrobe falls dips to | 4.56 V | 3.2 V | |
+| Every delay at its shortest together | 300,000 strobes, pass | 300,000, pass | |
+| Narrowest strobe (2 cycles, 167 ns at the FX2) | 300,000 strobes, pass (no scope shot) | 300,000, pass | |
+| Data change before the release (setup variant, 167 ns .. 2.5 us) | pass | pass | |
+| Old byte changed after the release (hold variant) | fails at 167 ns, passes from 250 ns | fails to 500 ns, passes from 667 ns | |
+| New byte after the release (late variant) | fails from 167 ns | partly at 167 ns, all from 1.17 us | |
+| **The LT48 takes the byte, after the FX2 releases nStrobe** | **167..250 ns** | **500..667 ns** | **about +0.21 us** |
+
+- The cable's capacitance on the pulled-up lines sets almost all of it:
+  rising edges take about 0.3 us more per metre, so nStrobe reaches the
+  LT48's Schmitt threshold, and Busy rises (latching the byte), later.
+  The LT48's own reactions are the same at both lengths (about 0.1 us
+  from nStrobe at 2.5 V to Busy; the reply about 0.1 us before Busy
+  falls). Busy is driven and is not slowed by the cable.
+- Falling edges are driven and fast at both lengths; at 0 m the driver
+  sees the LT48's inputs (about 180 pF each, parallel spec section 3)
+  directly and they fall a little more slowly.
+- The dip on a high data line when nStrobe falls is crosstalk in the
+  cable: 3.2 V at 1.8 m, 4.56 V without it.
+- The straight-line figures are from two lengths only; 3 m and 10 m were
+  not measured on the scope. For the latch point: about 0.21 us +
+  0.21 us per metre, so about 0.8 us at 3 m.
