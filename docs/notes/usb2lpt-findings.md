@@ -1896,6 +1896,33 @@ release, BackData valid when Busy falls); v0.22 passed it unchanged.
   reported exactly; echo38 6.05 us per strobe (v0.21 10.99), vectors 7.57
   (9.92), 15.7 million strobes (10.6 million).
 - FPGA bytes D0h through the DLL, 256 per call (`fpga_pump`): TT 2C 8.54
-  us per strobe (v0.21 8.52: no change), 2E 9.81 (11.23), 2D 10.43
-  (11.30). The wait loop's gain does not show through the DLL; to be
-  looked at on the pins.
+  us per strobe (v0.21 8.52, on another day), 2E 9.81 (11.23), 2D 10.43
+  (11.30). In one session v0.23 against v0.22: 2C 8.65 against 9.69
+  (below: the pins).
+
+**The FPGA wait loop on the pins, v0.22 against v0.23** (same session,
+1.8 m, owner's probes on nStrobe and Busy at the Driver Board; `fpga_pump
+2c`: FPGA bytes D0h, 256 per call; the DLL given each build with
+USB2LT48_EXTENSION). Medians at 1.5 V:
+
+| | v0.22 | v0.23 |
+|---|---|---|
+| Strobe to strobe | 7.25 us | **6.50 us** (emulator: 7.25 -> 6.50) |
+| Busy high (the LT48's FPGA) | 5.04 us | 4.97 us |
+| Busy falling to the next nStrobe falling | 0.74 us | 0.57 us |
+| nStrobe low | 0.87 us | 0.62 us |
+| nStrobe 1.5 V rising to Busy rising | 0.35 us | 0.34 us |
+| 254 strobes | 1,771 us | 1,646 us |
+| No strobes between two calls | about 670 us | 480..522 us |
+| Through the DLL in the same session | 9.69 us per strobe | 8.65 us per strobe |
+
+- Each call of 256 bytes came as 254 strobes, a 72 us pause and 2
+  strobes: two operations, since one carries at most 254 OutBytes
+  (PacketLength is one byte and also counts StrobeCount). Whether the
+  pause is a USB packet boundary or the FX2's work between two operations
+  is not known yet; it costs about 3 %.
+- Per call about 0.5 ms passes with no strobes: the USB round trip and
+  the PC side. That is about 22 % of the time through the DLL with 256
+  bytes per call; only more bytes per call or more calls in flight would
+  win it back. The LT48's own Busy is now about 76 % of a strobe.
+- The "no change" through the DLL above compared runs on different days.

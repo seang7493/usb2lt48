@@ -590,7 +590,9 @@ After, extension v0.23 (the byte loops per kind of read; findings,
 6.59, both 7.34, test every byte 8.17, every 8th 6.68 us; at Busy 2.0 us
 3.67, 4.09, 4.34, 6.43, 3.95 us. Through the DLL: TT 2C 8.54, 2E 9.81, 2D
 10.43 us per strobe; `test_shim_stress` echo38 6.05 (v0.21: 10.99),
-vectors 7.57 (9.92) us. On the pins (scope): to do.
+vectors 7.57 (9.92) us. On the pins (scope, FPGA bytes with TT 2C):
+7.25 -> 6.50 us strobe to strobe, the same as the emulator; through the
+DLL in that session 9.69 -> 8.65 us (findings, "Extension v0.23").
 
 ## 8. Layer 5: LT48WDR.exe
 

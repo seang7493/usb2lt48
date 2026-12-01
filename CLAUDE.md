@@ -419,7 +419,9 @@ can hang until the adapter is unplugged.
   test), bits 3..0 with the Busy sample, inline fetch/store, pin timing
   from the 150 % table; emulator LT48 model checks those limits. Command
   bytes up to ~50 % faster (emulator), stress echo38 6.05 us per strobe
-  (was 10.99); FPGA wait loop through the DLL unchanged (to look at).
+  (was 10.99); FPGA bytes on the pins 7.25 -> 6.50 us per strobe (scope,
+  as the emulator), through the DLL 9.69 -> 8.65; about 0.5 ms with no
+  strobes between two calls (USB and the PC side).
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 
