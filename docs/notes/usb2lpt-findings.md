@@ -874,7 +874,10 @@ to the LT48.
 
 - Shipped v0.10: `test_shim_hw` all pass; stress test 60 s, 4.7 million
   strobes, no failures.
-- **Timing sweep** (label "1.8m", `build/timing/sweep_1.8m.txt`): every
+- **Timing sweep** (label "1.8m", `build/timing/sweep_1.8m.txt`;
+  correction 2026-12-01: the steps ran the shim's bundled build, not the
+  variants, so this proved only the shipped delays; redone in "Setup and
+  hold at 1.8 m"): every
   delay passes at its shortest (strobe low 8 cycles, Busy low to the
   first nibble 12, BackMux to the second nibble 6, at the FX2 pins),
   3 patterns x 20,000 strobes per step; SEND_EXTRA_CYCLES 0 passes all
@@ -1027,6 +1030,10 @@ the release sets it).
 
 ### 0.3 m and 1.2 m cables, extension v0.13 (2026-11-28, test plan 7.2)
 
+Correction 2026-12-01: the timing sweeps below (also 2.1 m and 3 m) ran
+the shim's bundled build at every step, not the variants ("Setup and
+hold at 1.8 m"); only the stress tests stand.
+
 Standard printer cables between the Driver Board's LT48 connector and
 the LT48, ZIF socket empty. No scope (the cables lie between 0 m and
 1.8 m, which both passed at the shortest delays, and their edges are far
@@ -1094,7 +1101,10 @@ straight into the board), ZIF socket empty.
   failed in 48 million strobes, with every delay still passing at its
   shortest: the length where it stops working lies between 3 m and
   10 m.
-- **Generous delays are not enough either.** On the safe firmware (every
+- **Generous delays are not enough either** (correction 2026-12-01: these
+  runs, like every timing-sweep step from 2026-11-27 12:06 on, ran the
+  shim's bundled build, not the variant; see "Setup and hold at 1.8 m").
+  On the safe firmware (every
   delay 120 cycles, 10 us, about 15x the shipped values): 2 of 40
   sessions failed their first version read (`test_timing prepare`); the
   ~680-byte handler write and read-back in the same sessions never
@@ -1734,3 +1744,55 @@ stated; 10-90 % between the measured low and high levels.
 - Still to do for 7.4 at 1.8 m: the firmware-variant sweeps (shortest
   strobe; setup and hold from nStrobe rising) and the fastest
   turnaround. Then all of it at 0 m.
+
+### Shortest strobe, setup and hold at 1.8 m (2026-12-01, test plan 7.4)
+
+Same set-up as above (1.8 m, Driver Board's LT48 connector, owner's
+probes for the scope part). Times relative to the FX2 releasing nStrobe,
+at its pins, unless stated.
+
+**The sweep tool had not been testing its variants.** Since the shim
+manages the extension (2026-11-27 12:06) its DLL puts its own bundled
+build back whenever a different one is loaded, and `tools/timing_sweep.py`
+loaded each variant only with the loader: every sweep step from then on
+ran the shipped build. Affected: the 1.8 m sweep of 2026-11-27, the 0.3,
+1.2, 2.1, 3 m and the 10 m sweeps of 2026-11-28 (corrections added above
+and in `docs/notes/cable-length.md`). The sweep now gives the DLL the
+variant (`USB2LT48_EXTENSION`). And since v0.19 the shim resets the LT48
+when a process first opens it, which wiped the LT48 test handlers
+between the sweep's phases: `test_timing` now opens without that reset
+(`U48_OPTION_NO_LT48_RESET`).
+
+**Every delay at its shortest together** (strobe low 4 cycles, Busy seen
+low to the first nibble 8, BackMux to the second nibble 6): 5 rounds x
+6 patterns x 10,000 = 300,000 strobes, no failures.
+
+**Shortest strobe on the scope** (variant `strobe_low=0`, 4 cycles,
+333 ns at the FX2; Echo Many through the DLL, 270,080 pairs, no
+failures): nStrobe low 497..520 ns at 1.5 V at the Driver Board; Busy
+rises 352..355 ns after nStrobe passes 1.5 V, as with 8 cycles; nStrobe
+falling to Busy rising 856..872 ns (8 cycles: about 1,220 ns).
+
+**Setup and hold** (wait-loop variants `setup`, `late`, `hold`: the
+data changes N + 2 cycles before or after the release, head start off,
+command bytes untouched; the LT48's receive check counts every byte;
+2,000..10,000 strobes per pattern):
+
+| Data change, relative to the FX2's release | Result |
+|---|---|
+| 2..30 cycles before (167 ns .. 2.5 us; strobe 32 cycles) | pass |
+| 2 cycles after (167 ns), new byte | some bytes wrong (bits going high too late) |
+| 14 cycles after (1.17 us) and later, new byte | every byte wrong: the old byte was taken |
+| 2, 4, 6 cycles after (167, 333, 500 ns), old byte changed | fail |
+| 8 cycles after (667 ns) and later, old byte changed | pass |
+
+- So the LT48 takes the byte **between 500 and 667 ns after the FX2
+  releases nStrobe**, where Busy rises (about 550 ns at 1.8 m). The data
+  may change up to the release (rising bits included); it must stay
+  **at least about 0.67 us after it** (T_hold guessed 300 ns): nStrobe's
+  slow rise delays the latch.
+- Resolution: one FX2 cycle (83 ns); the variants cannot change the data
+  less than 2 cycles from the release.
+- The shipped loops change data only while nStrobe is low (falling
+  bits) or about 3 us after the release (the head start for rising
+  bits), well outside that window.

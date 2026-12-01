@@ -264,7 +264,7 @@ can hang until the adapter is unplugged.
   FX2 USB connector's shell, never the cable backshell. Cable length:
   `docs/notes/cable-length.md`: decided, at most 2 m of parallel cable
   (hardware description 5.2); 1.8 m passes with every delay at its
-  shortest. Distance through USB. **v0.11** trims T_back and BackMux
+  shortest (proven only on 2026-12-01, see below). Distance through USB. **v0.11** trims T_back and BackMux
   to 1.5..2x the spec (read loops about 9% faster); strobe low and the
   first Busy sample still at the old values.
 - **A3 (nCommand vs nStrobe, probes held by hand)**: on v0.11 the
@@ -278,9 +278,10 @@ can hang until the adapter is unplugged.
   of the 1.8 m cable, T_strobe 500 ns). All pin delays are now trimmed;
   the first Busy sample has no padding left. **v0.14**: the loops' error
   exits are ajmp, so the sweep's long delays assemble. Cables with v0.13:
-  0.3 m, 1.2 m, 2.1 m, 3 m pass with every delay at its shortest (10 min
-  stress each, clean); **10 m does not work** (release-candidate build:
-  fails in the first round; not even with every delay 15x longer;
+  0.3 m, 1.2 m, 2.1 m, 3 m pass the 10 min stress each with the shipped
+  delays (their timing sweeps did not run the variants: see the
+  2026-12-01 bullet); **10 m does not work** (release-candidate build:
+  fails in the first round; longer delays not tried for real;
   findings, "10 m cable: does not work"). The limit lies between 3 m
   and 10 m.
 - **12-hour stress run on v0.14** over 1.8 m (2026-11-28/29): 3.45
@@ -394,6 +395,18 @@ can hang until the adapter is unplugged.
   byte; through the DLL 13.55 -> 11.30 us. New emulator checks pass on
   v0.20 too. Self-test, test_shim_hw, timing check, 120 s stress pass.
   The emulator now has `rr A`.
+
+- **Timing sweep fixed, setup and hold at 1.8 m** (2026-12-01, test plan
+  7.4): from 2026-11-27 12:06 the DLL put its bundled extension back over
+  every sweep variant, so sweeps since then tested only the shipped build
+  (corrections in the findings and `cable-length.md`). `timing_sweep.py`
+  now passes the variant via USB2LT48_EXTENSION, and `test_timing` opens
+  without the LT48 reset (its phases build on each other). New test-only
+  variants `setup`, `late`, `hold` (shipped build unchanged). At 1.8 m:
+  every delay at its shortest passes (300,000 strobes); the LT48 takes
+  the byte 500..667 ns after the FX2 releases nStrobe: data may change up
+  to the release, must hold about 0.67 us. Scope captures and the
+  scope's sample interval: findings, "Timing characterisation at 1.8 m".
 
 - **XP build** (2026-11-30): VS Build Tools 2022 side by side with 2026
   (VS 2026 has no WinXP component). `tools/msvc_xp.cmd`: v141 (14.16),

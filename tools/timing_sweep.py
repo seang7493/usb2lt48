@@ -32,7 +32,10 @@ Driver Board and LT48 connected, LT48 powered, ZIF socket EMPTY):
                                  [--label TEXT]
     python tools/timing_sweep.py --set a=N,b=N,... [--base ...] [--rounds R]
                                  [--count N] [--label TEXT]
-NAME: strobe_low, back_data, back_mux, send. --to defaults to the shipped
+NAME: strobe_low, back_data, back_mux, send; and for test plan 7.4 setup,
+late and hold (variants of the wait loop, never shipped: the data changes
+N + 2 cycles before or after the release; hold only with the 00/FF and 55/AA
+patterns, whose next byte is the complement). --to defaults to the shipped
 value, or the base value if that is larger. The second form soaks one variant
 (several delays changed together) with every pattern, R times.
 Results: build/timing/sweep_<label>.txt (appended), and on the console.
@@ -69,7 +72,16 @@ DELAYS = {
     "back_data": ("SET_BACK_DATA", 6, SEND),
     "back_mux": ("SET_BACK_MUX", 3, SEND),
     "send": ("SET_SEND_EXTRA", 0, RECEIVE + SEND),
+    # Setup and hold sweeps (test plan 7.4): never shipped, 0 means "off".
+    # Head start off; the data changes N + 2 cycles before (setup) or after
+    # (late, hold) the release. late: the new byte arrives after the
+    # release, so it fails once that is past the LT48's latch; hold: the
+    # complement follows the byte, so it fails while that is before it.
+    "setup": ("SET_SETUP", 0, RECEIVE),
+    "late": ("SET_LATE", 0, RECEIVE),
+    "hold": ("SET_HOLD", 0, RECEIVE[:2]),
 }
+VARIANTS_ONLY = ("setup", "late", "hold")     # not in "--delay all"
 CONTACT_ROUNDS = 500
 # The LT48's LEDs show the state of a long run across the room
 # (LABTOOL_OP_40): orange while it runs, green when it has finished.
@@ -82,8 +94,13 @@ class OutOfStep(Exception):
     pass
 
 
-def run(args, check=True):
-    p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+def run(args, check=True, extension=None):
+    """extension: the hex the shim DLL must use (USB2LT48_EXTENSION). Without
+    it the DLL puts its bundled build back whenever another one is loaded,
+    so test_timing would never run on a variant."""
+    env = dict(os.environ)
+    env["USB2LT48_EXTENSION"] = extension or safe_hex
+    p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, env=env)
     out = p.stdout + p.stderr
     if check and p.returncode != 0:
         raise OutOfStep("%s failed (%d):\n%s" % (os.path.basename(args[0]), p.returncode, out))
@@ -152,7 +169,8 @@ def one_burst(variant_hex, pattern, count):
     if rc != 0:
         raise OutOfStep("clear: " + result_line(out))
     load(variant_hex)
-    rc, out = run([TEST, "burst", kind, str(count), first, xor, add], check=False)
+    rc, out = run([TEST, "burst", kind, str(count), first, xor, add], check=False,
+                  extension=variant_hex)
     sent = [x for x in out.splitlines() if x.startswith("SENT ")]
     load(safe_hex)
     extra = ["--sent"] + sent[0].split()[1:] if sent else []
@@ -190,7 +208,7 @@ def soak(a, others, say):
 
 
 def sweep(a, base, others, say):
-    names = list(DELAYS) if a.delay == "all" else [a.delay]
+    names = [n for n in DELAYS if n not in VARIANTS_ONLY] if a.delay == "all" else [a.delay]
     summary = []
     for name in names:
         symbol, shipped, patterns = DELAYS[name]

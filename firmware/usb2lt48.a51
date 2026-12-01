@@ -317,6 +317,28 @@ BACK_DATA_WAIT      EQU BACK_DATA_CYCLES - DATA_OUT_CYCLES
         ELSE
 BACK_DATA_WAIT      EQU 0
         ENDIF
+; Variants for the setup and hold sweeps (test plan 7.4; tools/timing_sweep.py
+; setup, late, hold), in the wait loop only (the receive check's TT 2C). Each
+; switches the head start off, so rising bits also change only where the
+; variant puts the byte. Never shipped.
+        IFDEF SET_SETUP
+VARIANT_NO_HEAD_START EQU 1
+        IF SET_SETUP > STROBE_LOW_WAIT
+        $ERROR (SET_SETUP: at most STROBE_LOW_WAIT; set strobe_low higher)
+        ENDIF
+SETUP_BEFORE        EQU STROBE_LOW_WAIT - SET_SETUP
+        ENDIF
+        IFDEF SET_LATE
+VARIANT_NO_HEAD_START EQU 1
+LATE_LOW            EQU STROBE_LOW_WAIT + DATA_OUT_CYCLES
+        ENDIF
+        IFDEF SET_HOLD
+VARIANT_NO_HEAD_START EQU 1
+        IF STROBE_LOW_WAIT < 2
+        $ERROR (SET_HOLD: needs STROBE_LOW_WAIT >= 2)
+        ENDIF
+HOLD_LOW_WAIT       EQU STROBE_LOW_WAIT - 2
+        ENDIF
 
 ; -----------------------------------------------------------------------------
 ; DELAY_CYCLES n, Rx - spend exactly n FX2 cycles, 0 <= n <= 767.
@@ -1690,19 +1712,55 @@ pins_failed:                            ; A = ReturnCode
         ; setb, nStrobe low for 10 cycles.
 wait_busy_low:
         clr     PIN_NSTROBE
+        IFDEF SET_SETUP
+        ; Variant (test plan 7.4, setup sweep): the byte goes out
+        ; SET_SETUP + 2 cycles before the release, strobe width unchanged.
+        DELAY_CYCLES SETUP_BEFORE, R1
+        mov     IOB, R3
+        DELAY_CYCLES SET_SETUP, R1
+        ELSE
+        IFDEF SET_LATE
+        ; Variant (setup sweep past the release): the old byte stays; the
+        ; new one goes out SET_LATE + 2 cycles after the release.
+        DELAY_CYCLES LATE_LOW, R1
+        setb    PIN_NSTROBE
+        DELAY_CYCLES SET_LATE, R1
+        mov     IOB, R3
+        sjmp    wait_released
+        ELSE
         mov     IOB, R3                 ; data, while nStrobe is held low
                                         ; (nCommand: the head start)
+        IFDEF SET_HOLD
+        ; Variant (hold sweep): the byte complemented goes out SET_HOLD + 2
+        ; cycles after the release (the next byte of the 00h/FFh and
+        ; 55h/AAh patterns); strobe width unchanged.
+        mov     A, R3
+        cpl     A
+        DELAY_CYCLES HOLD_LOW_WAIT, R1
+        setb    PIN_NSTROBE             ; only the loop's strobes: the first
+        DELAY_CYCLES SET_HOLD, R1       ; of an operation (a command byte)
+        mov     IOB, A                  ; is never changed
+        sjmp    wait_released
+        ELSE
         DELAY_CYCLES STROBE_LOW_WAIT, R1
+        ENDIF
+        ENDIF
+        ENDIF
 wait_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
+wait_released:
         djnz    R5, wait_next
         ajmp    last_strobe_sent
 wait_next:
         acall   next_out_byte           ; into R3; out at the next strobe
         DELAY_CYCLES SEND_WAIT, R1
+        IFDEF VARIANT_NO_HEAD_START
+        DELAY_CYCLES 5, R1              ; variant: every bit changes only
+        ELSE                            ; where the variant puts the byte
         mov     A, R3                   ; head start: release the bits that
         orl     A, IOB                  ; go high; the others go low at the
         mov     IOB, A                  ; strobe
+        ENDIF
         mov     A, R6                   ; and nCommand for the next strobe
         rrc     A                       ; (it only rises: HEAD_START_CYCLES)
         mov     PIN_NCOMMAND, C

@@ -327,6 +327,24 @@ then a 16-bit compare with the period), and the test assembled the byte
   options, the errant byte, a period above 256 and a timeout; the same
   checks pass on v0.20.
 
+### For the byte-loop optimisation (after test plan 7.4)
+
+To look at when the loops are reworked, once the timings are measured:
+
+- **BackMux (NibbleMux) order** (owner, 2026-12-01): read with BackMux
+  high (its resting level) first, then pull it low, which is a fast
+  driven edge, and read again; let it relax high only while the LT48 is
+  busy. The loops already read in that order, but release BackMux before
+  nStrobe: the read loop just before its release (2 cycles of strobe
+  low), the test loop right after the second read. Release it after the
+  nStrobe release instead; the test loop's failure exit must then release
+  it too. The LT48 sees BackMux high at about 1.1..1.3 V, about 0.1 us
+  after release (findings, "Timing characterisation at 1.8 m").
+- The T_back and BackMux-low waits, from the measured values and a margin
+  rule instead of the spec's guesses.
+- Specialised loops per mid action with the byte fetch and store inlined
+  (the work after a release ran past short Busy times).
+
 ### Adjustable delays at no cost
 
 Longer cables may need longer delays (test plan §7.2), but the path from

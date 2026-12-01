@@ -81,6 +81,7 @@ typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
 #define HANDLER_HEX     "build\\lt48_timing.hex"
 #define CODE_START      0x4100      /* LABTOOL_OP_71's buffer */
 #define CODE_END        0x4300      /* ... to the end of LABTOOL_OP_72's */
+#define U48_OPTION_NO_LT48_RESET 0x00000001u    /* shim/u48_driver_if.h */
 #define OP_RECEIVE      0x71
 #define OP_SEND         0x72
 #define RESULTS_ADDR    0x70
@@ -140,6 +141,15 @@ static int open_lt48(void)
     u48_DeviceIoControl = (DeviceIoControl_t)GetProcAddress(dll, "U48_DeviceIoControl");
     u48_CloseHandle = (CloseHandle_t)GetProcAddress(dll, "U48_CloseHandle");
     if (!u48_CreateFileA || !u48_DeviceIoControl || !u48_CloseHandle) { printf("exports missing\n"); return 0; }
+    /* The phases (prepare, clear, burst, results) are separate runs that
+       build on each other: the handlers and results live in LT48 RAM, so
+       the shim must not reset the LT48 when this process opens it. */
+    {
+        typedef DWORD (WINAPI *SetOptions_t)(DWORD);
+        SetOptions_t set_options = (SetOptions_t)GetProcAddress(dll, "U48_SetOptions");
+        if (!set_options) { printf("usb2lt48.dll is too old (it needs U48_SetOptions)\n"); return 0; }
+        set_options(U48_OPTION_NO_LT48_RESET);
+    }
     drv = u48_CreateFileA("\\\\.\\WINDRVR", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                           OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     port_static = port;
