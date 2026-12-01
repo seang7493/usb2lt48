@@ -1797,3 +1797,16 @@ command bytes untouched; the LT48's receive check counts every byte;
 - The shipped loops change data only while nStrobe is low (falling
   bits) or about 3 us after the release (the head start for rising
   bits), well outside that window.
+
+**Narrowest strobe** (variant `narrow`: the byte out before the strobe,
+then `clr` and `setb` back to back, nStrobe low 2 cycles, 167 ns at the
+FX2; the first strobe of an operation as shipped): the LT48's receive
+check, 5 rounds x 3 patterns x 10,000 strobes on it (300,000 with the
+send patterns), no failures; FPGA bytes D0h with TT 2C, 840,704 strobes,
+no failures. On the scope (nStrobe and Busy, 2 ns per sample, 4 shots):
+nStrobe fully low for about 170 ns (with ringing in its first 20 ns),
+then the usual rise through the pull-up, 1.5 V about 340 ns after it
+fell; Busy rises 344..346 ns after that, as with the longer strobes. So
+the narrowest pulse the FX2 can make is taken; the LT48's own minimum is
+below it and cannot be found from the FX2 (T_strobe, guessed 500 ns, is
+not a limit at 1.8 m).

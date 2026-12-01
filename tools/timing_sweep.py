@@ -33,7 +33,7 @@ Driver Board and LT48 connected, LT48 powered, ZIF socket EMPTY):
     python tools/timing_sweep.py --set a=N,b=N,... [--base ...] [--rounds R]
                                  [--count N] [--label TEXT]
 NAME: strobe_low, back_data, back_mux, send; and for test plan 7.4 setup,
-late and hold (variants of the wait loop, never shipped: the data changes
+late, hold and narrow (nStrobe low 2 cycles, the byte out before it) (variants of the wait loop, never shipped: the data changes
 N + 2 cycles before or after the release; hold only with the 00/FF and 55/AA
 patterns, whose next byte is the complement). --to defaults to the shipped
 value, or the base value if that is larger. The second form soaks one variant
@@ -80,8 +80,10 @@ DELAYS = {
     "setup": ("SET_SETUP", 0, RECEIVE),
     "late": ("SET_LATE", 0, RECEIVE),
     "hold": ("SET_HOLD", 0, RECEIVE[:2]),
+    # narrow=1: the byte out before the strobe, nStrobe low 2 cycles (167 ns)
+    "narrow": ("SET_NARROW", 0, RECEIVE),
 }
-VARIANTS_ONLY = ("setup", "late", "hold")     # not in "--delay all"
+VARIANTS_ONLY = ("setup", "late", "hold", "narrow")     # not in "--delay all"
 CONTACT_ROUNDS = 500
 # The LT48's LEDs show the state of a long run across the room
 # (LABTOOL_OP_40): orange while it runs, green when it has finished.

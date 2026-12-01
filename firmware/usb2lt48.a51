@@ -317,8 +317,8 @@ BACK_DATA_WAIT      EQU BACK_DATA_CYCLES - DATA_OUT_CYCLES
         ELSE
 BACK_DATA_WAIT      EQU 0
         ENDIF
-; Variants for the setup and hold sweeps (test plan 7.4; tools/timing_sweep.py
-; setup, late, hold), in the wait loop only (the receive check's TT 2C). Each
+; Variants for the setup and hold sweeps and the narrowest strobe (test plan
+; 7.4; tools/timing_sweep.py setup, late, hold, narrow), in the wait loop only (the receive check's TT 2C). Each
 ; switches the head start off, so rising bits also change only where the
 ; variant puts the byte. Never shipped.
         IFDEF SET_SETUP
@@ -1711,6 +1711,13 @@ pins_failed:                            ; A = ReturnCode
         ; Critical path: Busy seen low (jnb) -> clr -> the byte out ->
         ; setb, nStrobe low for 10 cycles.
 wait_busy_low:
+        IFDEF SET_NARROW
+        ; Variant (test plan 7.4, narrowest strobe): the byte goes out
+        ; before the strobe, then nStrobe is low only for the 2 cycles of
+        ; the setb at wait_release, the shortest the FX2 can make.
+        mov     IOB, R3
+        clr     PIN_NSTROBE
+        ELSE
         clr     PIN_NSTROBE
         IFDEF SET_SETUP
         ; Variant (test plan 7.4, setup sweep): the byte goes out
@@ -1743,6 +1750,7 @@ wait_busy_low:
         sjmp    wait_released
         ELSE
         DELAY_CYCLES STROBE_LOW_WAIT, R1
+        ENDIF
         ENDIF
         ENDIF
         ENDIF

@@ -548,7 +548,7 @@ FX2 cycle (83 ns).
 | Busy falling and BackData | Scope: BackData change to Busy falling | T_back | done | to do |
 | BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux | done | to do |
 | When the LT48 takes the byte (setup, hold) | Wait-loop variants `setup`, `late`, `hold` (`tools/timing_sweep.py`): the data changes N + 2 cycles before or after the release; the LT48's own receive check tells which byte it took | T_setup, T_hold | done | to do |
-| Narrowest strobe the LT48 takes | A variant as short as the FX2 can make it (2 cycles, 167 ns: the byte out before the strobe); pass or fail, and the pulse on the scope. Only a bound if it passes | T_strobe | to do | to do |
+| Narrowest strobe the LT48 takes | A variant as short as the FX2 can make it (`narrow`: 2 cycles, 167 ns, the byte out before the strobe); pass or fail, and the pulse on the scope. Only a bound if it passes | T_strobe | done: taken | to do |
 
 The FX2's own sample moments are not visible; they are cycle counts from
 visible edges (7.3). The LT48's own turnaround limit (T_turn, T_fpga)
