@@ -414,9 +414,9 @@ on the solder side. "FX2 connector" is the one to the USB2LPT adapter,
 Ground: a short ground at the same side as the probe tips.
 
 With the board plugged straight into the LT48, the LT48 side of the board
-is the LT48 connector. With a cable in between, the LT48 end of the cable
-is needed instead: a DB25 adapter or breakout with the same points,
-between the cable and the LT48. T.B.D. (owner).
+is the LT48 connector. With a cable in between, the reference stays the
+Driver Board's LT48 connector, what the FX2 software deals with (owner,
+2026-12-01; 7.4).
 
 **Thresholds.** Edges are timed where the receiving input switches, not
 at 50 %:
@@ -506,6 +506,60 @@ Before it measures, it checks the sample scaling with a known signal
 the delay defaults with a safety margin (how much is T.B.D.), the
 hardware description FIXMEs, and whether the measured LT48 reactions
 confirm the T.B.C. values of the parallel spec.
+
+### 7.4 Timing characterisation at 0 m and 1.8 m
+
+The timings of the parallel spec (section 5.1) are guesses, and the
+shipped delays follow them: every delay at the firmware's shortest setting
+already passes from 0 m to 3 m (7.2, `docs/notes/cable-length.md`). Before
+the byte loops are optimised further, each timing is measured as
+accurately as the equipment allows, with no cable and with the 1.8 m
+cable, so the spec gets measured values and the firmware's delays can be
+set from them (owner, 2026-12-01). Two cable lengths give a straight-line
+estimate for others, checked against the 3 m result.
+
+**Reference point: the Driver Board's LT48 connector**, at both lengths
+(owner). With no cable it is the LT48's own connector, the spec's
+reference; with a cable it is what the FX2 software deals with. No
+breakout at the LT48 end is needed (this replaces the T.B.D. in 7.3).
+Probe points, sides and thresholds as in 7.3.
+
+**Setup and hold relative to nStrobe rising** (owner): the LT48 latches
+the data at Busy rising (its 74HC374, parallel spec 5.1), which the PC
+cannot control. So both are measured from the edge the FX2 drives: setup
+is the latest time before nStrobe rises that a data bit or nCommand may
+still change, hold how long after nStrobe rises it must stay. A data
+change while nStrobe is low is allowed: a Centronics printer may need the
+data stable for the whole pulse, but only the LT48 is driven here. Both
+separately for a bit going high (pull-up only, slow) and going low
+(driven).
+
+**Accuracy.** The scope shares 1 GS/s among its enabled channels; 4 ns
+per sample so far was with all four on. Before the captures: confirm the
+sample interval per number of channels and per timebase (at 500 ns/div
+the 10K points still came at 4 ns: findings, "Echo Many on the scope"),
+then use the fewest channels each capture needs. Several shots per point
+(minimum, mean, maximum); the traffic runs as long as needed.
+
+| What | How | Parallel spec |
+|---|---|---|
+| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 |
+| Shortest strobe | Firmware variants, strobe low from 2 cycles (167 ns at the FX2) up: pass or fail with the LT48's own check (`test_timing`), and the pulse's width and depth on the scope | T_strobe |
+| Data and nCommand setup | New variant: the byte (or nCommand) changes d cycles before nStrobe rises (while it is low, strobe width fixed); sweep d down to 0 and past the release: the LT48's check tells which byte it took. Rising and falling bits separately | T_setup |
+| Hold | New variant: the next byte goes out d cycles after nStrobe rises; sweep d from 0 | T_hold, T_chold (the board's latch) |
+| nStrobe rising to Busy rising | Scope | T_send, T_persist |
+| Busy falling and BackData | Scope: BackData change to Busy falling (96 ns before, at 1.8 m) | T_back |
+| BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux |
+| Fastest turnaround the LT48 takes | Busy falling to the next nStrobe rising, as short as the FX2 can make it; the FPGA byte period then | T_turn, T_fpga |
+
+The FX2's own sample moments are not visible; they are cycle counts from
+visible edges (7.3).
+
+**Results** go to `docs/notes/usb2lpt-findings.md`, one table per cable
+length. Then, with the owner: a margin rule (T.B.D.), the parallel spec's
+table rewritten with measured values (marked as measured on one LT48,
+firmware 2.20), and the firmware delays set from it. Only after that the
+byte-loop work (specialised loops per mid action).
 
 ## 8. Layer 5: LT48WDR.exe
 
