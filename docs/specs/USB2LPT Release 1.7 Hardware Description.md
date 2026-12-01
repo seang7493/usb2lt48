@@ -107,7 +107,7 @@ The Driver Board has two LVC07A Hex Open Collector driver ICs and one LVC02A Qua
 
 1. **No current into the FX2's supply.** Connected directly to the FX2, every line that the FX2 drives high conducts current from those pull-ups into the FX2's 3.3V supply rail, and the rail rises (footnote (1) in section 4). This was observed on the USB2LPT connected directly to the LT48, before the Driver Board was built.
 2. **No current into an LT48 that is switched off.** A line driven high into an unpowered LT48 would feed current through its input protection diodes into its 5V rail, which [1] (section 3) warns can damage it.
-3. **The FX2's pins kept within their current rating.** A line held low sinks the pull-up's current: 5mA per line at 0V, up to 60mA with all twelve low. That is more than the FX2's port pins are rated to sink (4mA each, CY7C68013A datasheet; T.B.C.).
+3. **The FX2's ports kept within their current rating.** A line held low sinks the pull-up's current: 5mA per line at 0V. The CY7C68013A datasheet gives a maximum output current of 10mA per I/O port and 50mA for all five I/O ports together (100- and 128-pin packages); with five ports, a port is a group of eight pins (A to E). Held low directly by the FX2, the eight data lines on port B would sink up to 40mA and the four control lines on port A up to 20mA, 60mA in all: two data lines low would already reach the limit of their port.
 
 The open-collector outputs of the Driver Board only ever pull a line low or release it: the LT48's pull-ups never reach the FX2's supply, nothing drives an unpowered LT48, and the low-level current flows through the LVC07A drivers instead of the FX2's pins.
 

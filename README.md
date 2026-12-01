@@ -37,7 +37,8 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   and detection of the board and of a powered LT48. The open-collector
   drivers keep the LT48's 1 kOhm pull-ups from feeding the FX2's 3.3 V
   supply, never drive an LT48 that is switched off, and sink the pull-ups'
-  current instead of the FX2's pins (hardware description, section 5).
+  current instead of the FX2's ports, which are rated for 10 mA per
+  8-pin port (hardware description, section 5).
 
 ## Current state
 
