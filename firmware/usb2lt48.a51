@@ -75,6 +75,10 @@
 ;             sample, pin timing from the measurements (version 0.23).
 ;             ArrayTest: period 1 without counting, the count's "due"
 ;             in C, a shorter test (version 0.24).
+;             Less work between operations: the Driver Board check
+;             waits 3.2 us for PD0 (150 % rule), no Busy wait for an
+;             "over" wait when Busy is low, the reply header inline
+;             (version 0.25).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -104,7 +108,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0018h   ; version 0.24 (high byte major, low byte minor)
+EXT_VERSION     EQU     0019h   ; version 0.25 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -392,7 +396,10 @@ DELAY_CYCLES MACRO n, rx
 ; section 5)
 DETECT_TOGGLES      EQU 4       ; nStrobe low/high pairs that PD0 must follow
 DETECT_SETTLE_LOOPS EQU 80      ; 242 cycles, 20 us through the 100K resistor
-MONITOR_SETTLE_LOOPS EQU 40     ; 122 cycles, 10 us for PD0 to come back high
+MONITOR_SETTLE_LOOPS EQU 12     ; 38 cycles, 3.2 us for PD0 to come back high:
+                                ; 150 % of the 2.0 us measured to the FX2's
+                                ; high level (findings, PD0's return; was
+                                ; 10 us before version 0.25)
                                 ; FIXME measure (hardware description, 5.1)
 POWER_SETTLE_STEPS  EQU 33      ; timer steps: at least 32 x 64 us = 2 ms for
                                 ; the supply to settle or discharge
@@ -637,14 +644,16 @@ on_opcode:
         mov     high_word_pending, #0
         mov     high_word_pending+1, #0
 
-        ; Dispatch on the opcode range.
-        cjne    A, #FIRST_CONFIG_OPCODE, check_range_1
+        ; Dispatch on the opcode range, data transfers (the most) first.
+        cjne    A, #FIRST_DATA_OPCODE, check_range_1
 check_range_1:
-        jc      special_function        ; 21h..2Fh
-        cjne    A, #FIRST_DATA_OPCODE, check_range_2
+        jnc     dispatch_data           ; 40h..FFh
+        cjne    A, #FIRST_CONFIG_OPCODE, check_range_2
 check_range_2:
-        jc      configuration           ; 30h..3Fh
-        ajmp    data_transfer           ; 40h..FFh
+        jc      special_function        ; 21h..2Fh
+        ajmp    configuration           ; 30h..3Fh
+dispatch_data:
+        ajmp    data_transfer
 
 ; -----------------------------------------------------------------------------
 ; special_function - opcodes 21h..2Fh.
@@ -664,7 +673,7 @@ special_function:
 ; 4.4.1, "Monitoring while powered").
 ; Uses: A, R0
 ; Time: 9 cycles plus the return outside the pin mode, 18 more for the LEDs,
-; 13 more while no check is due; a check takes about 12 us.
+; 13 more while no check is due; a check takes about 5 us.
 ; -----------------------------------------------------------------------------
 on_main_loop:
         jnb     LEDS_TAKEN, main_loop_board
@@ -1170,7 +1179,7 @@ power_down:
 ;      cleared in mode_flags. lt48_unpowered = 1 if PD2 is low, and stays 1
 ;      until PD2 has been high for POWER_GOOD_CHECKS checks; else 0.
 ; Uses: A, R0
-; Time: 13 cycles plus the return if no check is due; a check takes 12 us.
+; Time: 13 cycles plus the return if no check is due; a check takes 5 us.
 ; -----------------------------------------------------------------------------
 monitor_if_due:
         mov     A, TH0
@@ -1547,12 +1556,13 @@ execute_operation:
         ; address and fill it in last.
         mov     DPL, AUTOPTRL2
         mov     DPH, AUTOPTRH2
+        mov     R0, #LOW(XAUTODAT2)     ; (write_reply_byte, inline)
         mov     A, #RC_SUCCESS
-        acall   write_reply_byte        ; ReturnCode (backpatched)
+        movx    @R0, A                  ; ReturnCode (backpatched)
         mov     A, R6
-        acall   write_reply_byte        ; SequenceNumber
-        acall   write_reply_byte        ; PacketLength (backpatched)
-        acall   write_reply_byte        ; StrobeCount (backpatched)
+        movx    @R0, A                  ; SequenceNumber
+        movx    @R0, A                  ; PacketLength (backpatched)
+        movx    @R0, A                  ; StrobeCount (backpatched)
         mov     R2, #0
         mov     R5, strobe_count
         mov     R3, #IDLE_DATA_BYTE
@@ -1562,23 +1572,30 @@ execute_operation:
         ; One_Command_Byte (10) and All_Command_Bytes (11), the others only
         ; with All_Command_Bytes.
         mov     A, R7
-        mov     C, ACC.7
-        cpl     C
-        clr     A
-        rlc     A
-        mov     R6, A                   ; first strobe: high only for 01
+        rl      A                       ; cc's high bit -> bit 0
+        cpl     A
+        anl     A, #1
+        mov     R6, A                   ; first strobe: high for 00 and 01
         mov     A, R7
-        mov     C, ACC.7
-        anl     C, ACC.6
-        cpl     C
-        clr     A
-        rlc     A
-        mov     command_rest, A         ; later strobes: low only for 11
+        anl     A, #0C0h
+        mov     command_rest, #1        ; later strobes: high but for 11
+        cjne    A, #0C0h, command_levels_set
+        mov     command_rest, #0
+command_levels_set:
 
-        ; "over": the byte readable before the first strobe
+        ; "over": the byte readable before the first strobe. A plain wait
+        ; on the pins with Busy already low has nothing more to do
+        ; (version 0.25).
+        mov     A, over_action
+        cjne    A, #ACT_WAIT, over_opportunity
+        mov     A, mode_flags
+        jb      ACC.BIT_LOOPBACK, over_opportunity
+        jnb     PIN_BUSY, over_done
+over_opportunity:
         mov     A, over_action
         acall   read_opportunity
         jc      data_transfer_done      ; A = ReturnCode
+over_done:
         mov     A, R5
         jz      operation_strobes_done
         mov     A, mode_flags

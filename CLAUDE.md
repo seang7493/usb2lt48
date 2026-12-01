@@ -424,6 +424,10 @@ can hang until the adapter is unplugged.
   strobes between two calls (USB and the PC side). **v0.24**: ArrayTest
   with period 1 without counting (`loop_every`), "due" in C otherwise, a
   shorter test: test every byte 6.43 -> 5.44 us at Busy 2 us (emulator).
+  **v0.25**: less work between operations (Driver Board check 3.2 us by
+  the 150 % rule, no over-wait when Busy is low, inline reply header):
+  69.6 -> 56.1 us per boundary (emulator); through the DLL a short call is
+  ~260 us of USB round trip, so it hardly shows.
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 

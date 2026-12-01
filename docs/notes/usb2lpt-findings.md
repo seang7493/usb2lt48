@@ -611,6 +611,7 @@ width, as at 1 ms).
   description, section 5.
 - The firmware reads PD0 10 us after the release
   (`MONITOR_SETTLE_LOOPS`): 5 times the time to the input high level.
+  From version 0.25: 3.2 us, 150 % of the 2.0 us (the margin rule).
 - While driven low PD0 read about -0.3 V (and -1.1 V for one sample at
   the edge): most likely the probe's ground lead, not the pin.
 - The scope stops after a single-shot capture; `:RUN` starts it again
@@ -1937,3 +1938,28 @@ byte 6.43 -> 5.44 us per strobe at Busy 2.0 us, 8.17 -> 7.92 at 4.8 us.
 On the LT48 (1.8 m): self-test, `test_shim_hw`, timing check, 60 s stress
 clean (6,839 planted failing vectors reported exactly); FPGA bytes with a
 test on every byte through the DLL 10.43 -> 10.20 us per strobe.
+
+### Extension v0.25: less work between operations (2026-12-01)
+
+Each call of 256 bytes is two operations (one carries at most 254
+OutBytes), and the scope showed 72..74 us without strobes between them
+in every call. The emulator reproduces it (69.6 us from the first
+operation's last release to the second's first strobe) and shows it is
+the extension's own work at every operation boundary, not USB: the
+"last" wait (mostly the final Busy), finishing the reply, parsing and
+checking the next operation (about 22 us), the Driver Board check (13.4
+us, due after any operation longer than a millisecond), the reply
+header, the "over" wait and the first strobe's set-up.
+
+Version 0.25 trims what changes nothing the extension does: the Driver
+Board check waits 3.2 us for PD0 (150 % of the measured 2.0 us, was 10
+us), an "over" wait on the pins with Busy already low skips
+read_opportunity, the reply header is written inline, the nCommand levels
+are worked out in fewer steps, and data transfers are dispatched first.
+Emulator: 69.6 -> 56.1 us between the two operations; all 623 checks
+pass. On the LT48: self-test, `test_shim_hw`, timing check, 60 s stress
+clean (6,900 planted failures reported). Through the DLL it hardly shows:
+a call with one short operation (echo23) costs about 260 us, nearly all
+of it the USB round trip and the PC side; the per-operation work matters
+only when several operations share a USB packet. The parsing and checks
+(about 22 us) were left as they are.
