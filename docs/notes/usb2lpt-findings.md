@@ -1563,3 +1563,50 @@ one (Led, PA4: USB activity); levels read by script, 10 ms windows.
   blinks (3.0 V on, off up to 3.56 V; the resolution, 0.04 V, cannot tell
   that last step from driven high, the emulator's pin model can: no LED
   pin drives high). Stress run clean, all 914 planted failures reported.
+
+## Echo Many on the scope: strobe, Busy and the return path (2026-12-01, extension v0.20)
+
+Pictures for the documentation. The LT48 through the shim: Echo Many
+Bytes (4D AA 55 FF) with 256 pairs (Di, padding D0h), Di alternating F0h
+and 0Fh, sent with TT 2D as vectors of two bytes (CheckBitsIgnore FFh, so
+the extension reads both nibbles after every padding strobe and nothing
+fails; the last reply, 0Fh, was checked each time: over 8 million pairs,
+no failures). Owner's probes on the Driver Board, held by hand; 1.8 m
+cable; grounds at the FX2 USB connector shell; ZIF socket empty. 2 us per
+division, 4 ns per sample; times at 1.5 V.
+
+![nStrobe rising to Busy rising](../images/scope-echo-nstrobe-busy.svg)
+
+- **Busy rises 359 ns after nStrobe rises through 1.5 V** (200 ns after
+  2.5 V). nStrobe rises slowly (open collector and the LT48's pull-up,
+  about 1 us to 5 V); Busy is driven and sharp.
+- nStrobe low 867 ns (v0.13: 0.88 us at the board end). Busy high
+  1.98 us per byte in Echo Many.
+
+![Busy falling, BackMux and BackData](../images/scope-echo-busy-backmux-backdata.svg)
+
+- **BackData changes 96 ns before Busy falls**, here from the command
+  interpreter; the parallel spec (section 6) gives about 0.1 us for FPGA
+  bytes.
+- BackMux falling to BackData changing: 20 ns. BackMux rising: BackData
+  changes 20 ns after BackMux passes 1.5 V; BackMux itself takes 380 ns
+  from 1.5 V to 3.5 V (pull-up only), so the LT48's threshold, not the
+  full swing, sets that delay.
+- Pin 15 (BackData 1) reads bit 0 with BackMux high and bit 4 with it
+  low, at the bit's own level: 1 then 0 for 0Fh, 0 then 1 for F0h.
+- The extension needs 3.8 us from Busy falling to the next nStrobe
+  falling when it only waits. When it reads: 5.3 us from Busy falling to
+  BackMux falling, BackMux low 1.2 us, then 1.3 us to the next strobe
+  (7.9 us from Busy falling). The emulator's turnaround at 4.5 us Busy is
+  about 2.7 us: with Busy only 2 us long, the per-strobe work after the
+  release (v0.7) is no longer hidden. Not investigated further.
+- Scope: at 500 ns/div the 10K points still come at 4 ns per sample, so
+  taking them as 20 divisions gives a time axis 4x too short (nStrobe low
+  read 283 ns). Use 2 us/div or slower for these.
+
+All four in one shot (owner's four probes held together; live after 79 s):
+one padding strobe, the reply, the extension's read of both nibbles and
+the next strobe. The edge-to-edge delays match the shots above within
+30 ns; Busy falling to BackMux falling took 5.37 us here (5.26 above).
+
+![One strobe to the next](../images/scope-echo-combined.svg)
