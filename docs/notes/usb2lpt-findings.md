@@ -1600,9 +1600,10 @@ division, 4 ns per sample; times at 1.5 V.
   (7.9 us from Busy falling). The emulator's turnaround at 4.5 us Busy is
   about 2.7 us: with Busy only 2 us long, the per-strobe work after the
   release (v0.7) is no longer hidden. Not investigated further.
-- Scope: at 500 ns/div the 10K points still come at 4 ns per sample, so
-  taking them as 20 divisions gives a time axis 4x too short (nStrobe low
-  read 283 ns). Use 2 us/div or slower for these.
+- Scope: at 500 ns/div the 10K points still came at 4 ns per sample
+  (all four channels on), so taking them as 20 divisions gave a time
+  axis 4x too short (nStrobe low read 283 ns). The sample interval per
+  channel set is measured below ("The scope's sample interval").
 
 All four in one shot (owner's four probes held together; live after 79 s):
 one padding strobe, the reply, the extension's read of both nibbles and
@@ -1653,3 +1654,35 @@ without a change: the spread between runs). `test_shim_stress` 120 s: no
 failures, 9,549 planted failing vectors reported exactly, its "vectors"
 rounds 9.92 us per strobe (11.3..11.5 before). The read loop's 2.85 us
 also has room (T_back and T_mux need about 0.6 us).
+
+### The scope's sample interval (2026-12-01, test plan 7.4)
+
+The VDS6104A reports no sample rate over SCPI (`:ACQuire:SRATe?` and
+similar answer nothing) and its waveform preamble has no field that
+changes with the timebase or the channels. Its own measurements answer
+(`:MEASure:SOURce CH1`, `:MEASure:NWIDth?`) but jumped between 1.0 and
+1.6 us for the same pulse and gave 1E+36-like values at 200 and 100
+ns/div: no use as a reference. So the interval was taken from the record
+itself: the same nStrobe pulse (Echo Many, 1.8 m cable, CH1 on the Driver
+Board's pin 1, owner's probe) counted in samples at 1.5 V, one shot per
+timebase, per set of channels switched on (CH2..CH4 without probes):
+
+| Channels on | 2 us/div | 1 us/div | 500 ns/div | 200 ns/div | 100 ns/div | Shortest interval |
+|---|---|---|---|---|---|---|
+| CH1 | 218 | 434 | 859 | 861 | 857 | **1 ns** (1 GS/s), from 500 ns/div |
+| CH1 + CH2 | 216 | 437 | 435 | 431 | 433 | **2 ns** (500 MS/s), from 1 us/div |
+| CH1 + CH3 | 215 | 215 | 216 | 215 | (548) | **4 ns** (250 MS/s) at every timebase |
+| CH1..CH4 | (615) | 215 | 215 | (612) | (550) | **4 ns** |
+
+- The pulse is 860..872 ns wide at every setting once the interval is
+  taken as tb/500 down to the shortest one, and that shortest one below.
+  Counts in brackets are another pulse: the longer first strobe of a
+  transfer (about 2.2..2.5 us at 4 ns).
+- So the 10K points span 20 divisions (tb/500 per sample) only while that
+  is no shorter than the channel set allows; at faster timebases the
+  record keeps its interval and covers more than 20 divisions, the
+  trigger still at sample 5000.
+- **Two channels of the same pair (CH1 + CH2) get 500 MS/s; one from
+  each pair (CH1 + CH3) only 250 MS/s**, as do all four. CH3 + CH4 alone
+  not tried. Use CH1 alone (1 ns) or CH1 + CH2 (2 ns) for timing captures,
+  and switch the others off.

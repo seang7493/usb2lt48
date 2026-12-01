@@ -534,11 +534,11 @@ data stable for the whole pulse, but only the LT48 is driven here. Both
 separately for a bit going high (pull-up only, slow) and going low
 (driven).
 
-**Accuracy.** The scope shares 1 GS/s among its enabled channels; 4 ns
-per sample so far was with all four on. Before the captures: confirm the
-sample interval per number of channels and per timebase (at 500 ns/div
-the 10K points still came at 4 ns: findings, "Echo Many on the scope"),
-then use the fewest channels each capture needs. Several shots per point
+**Accuracy.** Measured (findings, "The scope's sample interval"): CH1
+alone 1 ns per sample from 500 ns/div, CH1 + CH2 2 ns from 1 us/div, one
+channel from each pair or all four 4 ns; the record is tb/500 per sample
+down to that limit. So captures use CH1 alone or CH1 + CH2, the others
+off, and take the interval from that table. Several shots per point
 (minimum, mean, maximum); the traffic runs as long as needed.
 
 | What | How | Parallel spec |
