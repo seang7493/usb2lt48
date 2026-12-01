@@ -68,6 +68,8 @@
 ;             has been high for 500 ms (version 0.18).
 ;             The ArrayTest loop tests the nibbles as read and counts
 ;             with one increment per strobe (version 0.21).
+;             LT48_RESET waits 74 ms before its NOP (T_blackout with
+;             the 150 % margin; version 0.22, was 66 ms).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -97,7 +99,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0015h   ; version 0.21 (high byte major, low byte minor)
+EXT_VERSION     EQU     0016h   ; version 0.22 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -414,14 +416,17 @@ RESET_PULSE_LOOPS   EQU 40      ; 122 cycles, 10 us per phase (T_rstmin
         IFDEF SET_RESET_SETTLE
 RESET_SETTLE_UNITS  EQU SET_RESET_SETTLE
         ELSE
-RESET_SETTLE_UNITS  EQU 16      ; after the last pulse, wait 16 x 4.1 ms
-        ENDIF                   ; = 66 ms for the LT48's peripherals to
-                                ; come out of reset (33..41 ms measured)
-                                ; before the NOP (1..255 units of 64 steps).
+RESET_SETTLE_UNITS  EQU 18      ; after the last pulse, wait 18 x 4.1 ms
+        ENDIF                   ; = 74 ms for the LT48's peripherals to
+                                ; come out of reset before the NOP
+                                ; (1..255 units of 64 steps): T_blackout
+                                ; 71 ms, 150 % of the 47 ms measured
+                                ; (parallel spec 5.1; version 0.22, was
+                                ; 66 ms).
                                 ; An LT48 that stays in reset longer (RC
                                 ; tolerance) loses this NOP; the next
                                 ; attempt's pulse does not restart its
-                                ; reset, so that NOP (~133 ms) is confirmed
+                                ; reset, so that NOP (~148 ms) is confirmed
                                 ; in the same boot. Do not lengthen: at
                                 ; 100 ms the second NOP comes too late for
                                 ; Busy to last RESET_MIN_STEPS (findings,
@@ -2739,8 +2744,8 @@ show_leds_set:
 ;      RC_LT48_UNPOWERED (PD2 went low; board stays powered)
 ; Uses: A, B, DPTR, R0, R1, R3, R4, R5
 ; Time: 0.57 s when the first attempt is confirmed (0.33 s to the boot,
-;       0.24 s for the soft reset); at most RESET_ATTEMPTS x (66 ms + 2 x
-;       450 ms), 2.9 s
+;       0.24 s for the soft reset); at most RESET_ATTEMPTS x (74 ms + 2 x
+;       450 ms), 2.92 s
 ; -----------------------------------------------------------------------------
 lt48_reset:
         mov     DPTR, #RESET_DIAG

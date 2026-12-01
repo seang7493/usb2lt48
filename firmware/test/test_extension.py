@@ -994,7 +994,7 @@ check_stock_pins("after leaving")
 RESET = 0x20
 LT48_RESET_FAILED = 0x0A
 RESET_DIAG = 0x3F00
-SETTLE_US = 16 * 65 * 64                 # RESET_SETTLE_UNITS x 65 timer steps, at most
+SETTLE_US = sym["RESET_SETTLE_UNITS"] * 65 * 64   # x 65 timer steps, at most
 
 
 def reset_diag():

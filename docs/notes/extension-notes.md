@@ -327,6 +327,34 @@ then a 16-bit compare with the period), and the test assembled the byte
   options, the errant byte, a period above 256 and a timeout; the same
   checks pass on v0.20.
 
+### Pin timing in FX2 cycles (test plan 7.4)
+
+What the LT48 and the cable need, in FX2 cycles (4 clocks at 48 MHz,
+83.3 ns) between the moments the FX2 changes or samples its pins.
+**Margin rule (owner, 2026-12-01): 150 % of the average analog reading
+on the owner's unit, then rounded up to whole cycles** (too many variables
+to account for one by one). For a guaranteed minimum (T_persist) the
+reading is divided by 1.5 instead. Where only a tested value exists (the
+strobe width and the setup: nothing narrower than the FX2's 2 cycles
+could be tried), 150 % of that value. One LT48, firmware 2.20 (findings,
+"Timing characterisation at 0 m, and per metre of cable"); 2 m, the
+longest cable supported, by a straight line through the two lengths.
+
+| From -> to | Reading 0 m / 1.8 m | Boundary found (no margin) 0 m / 1.8 m | With margin 0 m / 1.8 m / 2 m | Shipped v0.21 |
+|---|---|---|---|---|
+| nStrobe low -> released (strobe width) | 2 cycles tested | 2 works / 2 works | **3 / 3 / 3** | 8 |
+| data change -> nStrobe released (setup) | 2 cycles tested | 2 works / 2 works | **3 / 3 / 3** | byte out while nStrobe is low |
+| nStrobe released -> next data change (hold) | Busy rises 256 / 555 ns after | 3 / 7 (2 / 6 fail) | **5 / 10 / 11** | next strobe; rising bits about 3 us |
+| nStrobe released -> first Busy sample | the same | | **5 / 10 / 11** | 25 |
+| Busy seen low -> bits 3..0 valid | data 94..99 ns before Busy | 0: the same read of port D | **0 / 0 / 0** | 12 |
+| BackMux low -> read bits 7..4 | 18 / 42 ns | | **1 / 1 / 1** | 9 |
+| BackMux released -> the LT48 on bits 3..0 again | about 85 / 150 ns | | **2 / 3 / 3** | released before the next strobe |
+| nReset low -> first strobe that counts | trigger at rest after 47 ms | strobes lost to 33..41 ms | **71 ms** | 74 ms since v0.22 (66 ms before); a lost NOP is retried (covers about 148 ms) |
+
+The hold, the latch point and the first Busy sample grow by about 2.5
+cycles per metre before the margin. Not measured: nCommand's setup and
+hold (taken as the data lines', behind the Driver Board's latch).
+
 ### For the byte-loop optimisation (after test plan 7.4)
 
 To look at when the loops are reworked, once the timings are measured:

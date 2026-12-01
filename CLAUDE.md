@@ -404,12 +404,16 @@ can hang until the adapter is unplugged.
   without the LT48 reset (its phases build on each other). New test-only
   variants `setup`, `late`, `hold` (shipped build unchanged). At 1.8 m:
   every delay at its shortest passes (300,000 strobes); the LT48 takes
-  the byte 500..667 ns after the FX2 releases nStrobe: data may change up
-  to the release, must hold about 0.67 us. Scope captures and the
+  the byte 500..583 ns after the FX2 releases nStrobe: data may change up
+  to the release, must hold 7 cycles (583 ns). Scope captures and the
   scope's sample interval: findings, "Timing characterisation at 1.8 m".
   **0 m** (same day): the LT48 takes the byte 167..250 ns after the
   release; rising edges about 0.45 us (1.05 us at 1.8 m, about +0.3 us per
   metre); 2-cycle strobe and every shortest delay pass at both lengths.
+  Margin rule (owner): 150 % of the measured average, rounded up to FX2
+  cycles; the spec's limits and `extension-notes.md` ("Pin timing in FX2
+  cycles") use it. **Extension v0.22**: LT48_RESET waits 74 ms (T_blackout
+  71 ms with the margin; was 66 ms); 30 resets confirmed at the first try.
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 

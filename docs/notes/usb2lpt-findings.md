@@ -1785,12 +1785,12 @@ command bytes untouched; the LT48's receive check counts every byte;
 | 2 cycles after (167 ns), new byte | some bytes wrong (bits going high too late) |
 | 14 cycles after (1.17 us) and later, new byte | every byte wrong: the old byte was taken |
 | 2, 4, 6 cycles after (167, 333, 500 ns), old byte changed | fail |
-| 8 cycles after (667 ns) and later, old byte changed | pass |
+| 7 cycles after (583 ns) and later, old byte changed | pass (7 cycles tried later, 10,000 strobes per pattern) |
 
-- So the LT48 takes the byte **between 500 and 667 ns after the FX2
+- So the LT48 takes the byte **between 500 and 583 ns after the FX2
   releases nStrobe**, where Busy rises (about 550 ns at 1.8 m). The data
   may change up to the release (rising bits included); it must stay
-  **at least about 0.67 us after it** (T_hold guessed 300 ns): nStrobe's
+  **at least 7 cycles (583 ns) after it** (T_hold guessed 300 ns): nStrobe's
   slow rise delays the latch.
 - Resolution: one FX2 cycle (83 ns); the variants cannot change the data
   less than 2 cycles from the release.
@@ -1836,9 +1836,9 @@ LT48's own. Extension v0.21, owner's probes, 1..2 ns per sample.
 | Every delay at its shortest together | 300,000 strobes, pass | 300,000, pass | |
 | Narrowest strobe (2 cycles, 167 ns at the FX2) | 300,000 strobes, pass (no scope shot) | 300,000, pass | |
 | Data change before the release (setup variant, 167 ns .. 2.5 us) | pass | pass | |
-| Old byte changed after the release (hold variant) | fails at 167 ns, passes from 250 ns | fails to 500 ns, passes from 667 ns | |
+| Old byte changed after the release (hold variant) | fails at 167 ns, passes from 250 ns | fails to 500 ns (6 cycles), passes from 583 ns (7 cycles) | |
 | New byte after the release (late variant) | fails from 167 ns | partly at 167 ns, all from 1.17 us | |
-| **The LT48 takes the byte, after the FX2 releases nStrobe** | **167..250 ns** | **500..667 ns** | **about +0.21 us** |
+| **The LT48 takes the byte, after the FX2 releases nStrobe** | **167..250 ns** | **500..583 ns** | **about +0.19 us** |
 
 - The cable's capacitance on the pulled-up lines sets almost all of it:
   rising edges take about 0.3 us more per metre, so nStrobe reaches the
@@ -1853,4 +1853,25 @@ LT48's own. Extension v0.21, owner's probes, 1..2 ns per sample.
   cable: 3.2 V at 1.8 m, 4.56 V without it.
 - The straight-line figures are from two lengths only; 3 m and 10 m were
   not measured on the scope. For the latch point: about 0.21 us +
-  0.21 us per metre, so about 0.8 us at 3 m.
+  0.19 us per metre, so about 0.8 us at 3 m.
+
+### Extension v0.22: the reset waits T_blackout with the margin (2026-12-01)
+
+The margin rule (150 % of the measured average, owner: "consistency is
+always good") applied to the wait between the nReset pulse and the NOP of
+LT48_RESET: T_blackout 47 ms (the Schmitt trigger at rest) x 1.5 = 71 ms,
+in the FX2's units of 4.1 ms rounded up: `RESET_SETTLE_UNITS` 18, 74 ms
+(was 16, 66 ms). A first NOP lost to a longer blackout is still retried:
+the second attempt's NOP comes at about 148 ms, inside the same boot,
+leaving Busy about 178 ms (150..450 ms window); 100 ms would be too long
+for that ("The reset blackout and component tolerance"). At most 3 x
+(74 ms + 2 x 450 ms) = 2.92 s, inside the shim's 3 s.
+
+- Emulator: all checks pass (`test_extension.py` now takes the wait from
+  the build's symbols); the 80 ms blackout case still loses the first NOP
+  and is confirmed at the second attempt (Busy 2,754 steps, 176 ms).
+- On the LT48 (1.8 m): loader self-test, `test_shim_hw` (KP_OPEN with
+  the reset 867 ms; the reset through IOCTL_02 596 ms), 30 resets in a
+  row all confirmed at the first attempt: Busy after the NOP 251.8..252.1
+  ms (about 8 ms less than with 66 ms: the same boot, the NOP later), soft
+  reset 239.0 ms, about 566 ms per reset.

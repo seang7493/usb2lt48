@@ -136,32 +136,32 @@ If the PC does not require the return data (or padding), it does not need to be 
 
 | Name     |   Value | Measured, 0 m | Measured, 1.8 m | Description
 |:---------|--------:|:--------------|:----------------|:------------------------
-| T_strobe | T.B.D.  | 167 ns taken (3) | 167 ns taken (3) | Minimum strobe pulse width, nStrobe falling edge to nStrobe rising edge
-| T_setup  | T.B.D.  | a change 167 ns before the release taken (4) | the same (4) | Minimum setup time, Data N and nCommand before the nStrobe rising edge (a change while nStrobe is low is allowed)
-| T_hold   | T.B.D.  | 250 ns: the byte is taken 167..250 ns after the release (4) | 667 ns: taken 500..667 ns after the release (4) | Minimum hold time, Data N after the nStrobe rising edge (the release)
+| T_strobe | 250 ns | 167 ns taken (3) | 167 ns taken (3) | Minimum strobe pulse width, nStrobe falling edge to nStrobe rising edge
+| T_setup  | 250 ns | a change 167 ns before the release taken (4) | the same (4) | Minimum setup time, Data N and nCommand before the nStrobe rising edge (a change while nStrobe is low is allowed)
+| T_hold   | 384 ns (0 m), 833 ns (1.8 m) | 250 ns: the byte is taken 167..250 ns after the release (4) | 583 ns: taken 500..583 ns after the release (4) | Minimum hold time, Data N after the nStrobe rising edge (the release)
 | T_chold  |    0 ns | | | Minimum hold time, nCommand after Busy falling edge
-| T_persist| T.B.D.  | Busy rises 171 ns after nStrobe passes 1.5 V (50..57 ns after 3.0 V) | 351 ns (90..98 ns after 3.0 V) | Minimum reaction delay, nStrobe rising to (previous cycle) Busy invalid
-| T_send   | T.B.D.  | as T_persist | as T_persist | Minimum wait time after nStrobe rising edge before sampling Busy
+| T_persist| 171 ns (0 m), 370 ns (1.8 m) | Busy rises 171 ns after nStrobe passes 1.5 V (50..57 ns after 3.0 V) | 351 ns (90..98 ns after 3.0 V) | Minimum reaction delay, nStrobe rising to (previous cycle) Busy invalid
+| T_send   | 384 ns (0 m), 833 ns (1.8 m) | as T_persist | as T_persist | Minimum wait time after nStrobe rising edge before sampling Busy
 | T_back   |    0 ns | BackData change 99 ns before Busy falls | 94..96 ns before | BackData N are valid when Busy falls (see above): no wait after Busy falling
-| T_mux    | T.B.D.  | 15..20 ns (BackMux falling); BackMux rising seen below 2 V | 41..44 ns; BackMux rising seen at about 1.1..1.3 V | Maximum propagation delay BackMux to BackData
+| T_mux    | 26 ns (0 m), 64 ns (1.8 m) | 15..20 ns (BackMux falling); BackMux rising seen below 2 V | 41..44 ns; BackMux rising seen at about 1.1..1.3 V | Maximum propagation delay BackMux to BackData
 | T_turn   | T.B.D.  | | | Maximum PC delay between Busy Low and the next nStrobe rising edge for maximum throughput
 | T_fpga   | T.B.D.  | | Busy high 4.67..5.08 us per FPGA byte | Minimum FPGA data pump period, assumes PC response <= **T_turn**
 | T_rise |         | nStrobe 483..489 ns, Data 434..450 ns, nCommand 426..458 ns, BackMux 431..465 ns | nStrobe 1.02..1.16 us, Data 1.06..1.09 us, nCommand 0.67..0.82 us, BackMux 0.84..1.0 us | (1) Rise time (10..90 %) of the lines the PC drives (pull-up only)
 | T_fall |         | 7.4..7.9 ns (nCommand 14 ns) | 3.3..4.8 ns (nCommand 3 ns) | (1) Fall time (10..90 %) of the lines the PC drives
 | T_rstmin |  5.3 us | | | Debounce time on nReset pin. Minimum pulse width.
-| T_blackout| T.B.D. | (does not depend on the cable) | strobes lost up to 33..41 ms after the nReset edge; the Schmitt trigger back at rest after 47 ms | (5) After the falling edge of **nReset**, and after power-on, a strobe is lost (**Busy** does not rise) until the CPLD's Schmitt trigger on the reset capacitor is back at rest
+| T_blackout| 71 ms | (does not depend on the cable) | strobes lost up to 33..41 ms after the nReset edge; the Schmitt trigger back at rest after 47 ms | (5) After the falling edge of **nReset**, and after power-on, a strobe is lost (**Busy** does not rise) until the CPLD's Schmitt trigger on the reset capacitor is back at rest
 | T_boot   |  240 ms | | | (2) Nominal time for firmware bootstrap to run, the same as **T_sreset**. (firmware dependent)
 | T_sreset |  240 ms | | | (2) Soft reset: **Busy** held high on the byte after **LABTOOL_OP_50**,AA,55 (section 7)
 
 (1) Driven by NXP 74LVC07A open-collector drivers on the PC side; the rising edge is set by the LT48's pull-ups and the capacitance of the inputs and the cable. Busy and BackData are driven both ways by the LT48: about 10..17 ns rise and fall at both lengths. \
 (2) Measured once, firmware version 2.20 (239 ms, after **LABTOOL_OP_50**). After a hard reset, **Busy** returned low about 326..355 ms after the nReset edge (section 5.3). \
 (3) The shortest pulse the PC side could make (2 cycles of the FX2 at 48 MHz): taken without error; the LT48's own minimum is lower and not known. At 1.8 m it was low about 340 ns at 1.5 V at the connector. \
-(4) Times from the PC releasing **nStrobe** (the start of its rising edge). The LT48 latches the data when **Busy** rises, so the window moves with the rise of **nStrobe**: about 0.21 us later per metre of cable (two lengths measured). \
+(4) Times from the PC releasing **nStrobe** (the start of its rising edge). The LT48 latches the data when **Busy** rises, so the window moves with the rise of **nStrobe**: about 0.19 us later per metre of cable (two lengths measured). \
 (5) An RC time (the 10 uF and the 10K on the reset capacitor, section 9.2, and the trigger's threshold), so it differs from one LT48 to another with their tolerances (section 5.3). Measured on one LT48 after **nReset**. After power-on the capacitor starts from the full supply: on that LT48 it reached the trigger's level (about 1.9 V) about 86 ms after the 5 V rose; the loss of strobes after power-on was not measured.
 
 Timings are specified at the connector pins: with a cable, at the PC's end of it. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
 
-The measured columns are from one LT48, firmware version 2.20, at the connector, times at 1.5 V unless stated (`docs/notes/usb2lpt-findings.md`, test plan 7.4). The values marked T.B.D. are limits a PC must keep; they will be set from the measurements with a safety margin, still to be decided. **T_rstmin**, **T_boot** and **T_sreset** agree with the measurements (section 5.3).
+The measured columns are from one LT48, firmware version 2.20, at the connector, times at 1.5 V unless stated (`docs/notes/usb2lpt-findings.md`, test plan 7.4). The values are the limits a PC must keep, set from these measurements with a margin of 50 %: 150 % of the measured average for a time the PC must wait or allow (T_hold and T_send from the release: **Busy** rose 256 ns (0 m) and 555 ns (1.8 m) after it; T_mux; T_blackout from the 47 ms), the measured average divided by 1.5 for a time the LT48 guarantees (T_persist), and 150 % of the shortest value tried where the LT48's own limit could not be reached (T_strobe, T_setup: 167 ns). Other cable lengths: by a straight line through the two lengths, about +0.25 us per metre for T_hold and T_send (2 m: 882 ns). T_turn and T_fpga stay T.B.D. **T_rstmin**, **T_boot** and **T_sreset** agree with the measurements (section 5.3).
 
 ### 5.2. External nCommand latch (optional)
 

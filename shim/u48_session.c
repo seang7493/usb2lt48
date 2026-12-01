@@ -20,7 +20,7 @@ void (*u48_log)(const char *format, ...);
 #define MAX_DEPTH 4
 #define REPLY_MARGIN_MS 3000        /* on top of the longest Busy waits */
 #define LT48_RESET_MAX_MS 3000      /* LT48_RESET in the firmware: at most 3
-                                       attempts x (66 ms + 2 x 450 ms), 2.9 s */
+                                       attempts x (74 ms + 2 x 450 ms), 2.92 s */
 
 /* An operation as sent: the core's operation, or one of the session's own
    (BusyDurationTimeout, ChangeOperatingMode), with its SequenceNumber. */
