@@ -365,6 +365,7 @@ class CPU:
         if op == 0xF4: self.A ^= 0xFF; return pc + 1                    # cpl A
         if op == 0xC4: self.A = ((self.A << 4) | (self.A >> 4)); return pc + 1   # swap A
         if op == 0x23: self.A = ((self.A << 1) | (self.A >> 7)); return pc + 1   # rl A
+        if op == 0x03: self.A = ((self.A >> 1) | (self.A << 7)); return pc + 1   # rr A
         if op == 0x04: self.A += 1; return pc + 1                       # inc A
         if op == 0x14: self.A -= 1; return pc + 1                       # dec A
         if 0x08 <= op <= 0x0F: I[op - 0x08] = (I[op - 0x08] + 1) & 0xFF; return pc + 1   # inc Rn

@@ -730,6 +730,53 @@ t("FinalTest without strobes tests the byte the LT48 presents",
   data(opcode(FINAL_SKIP), 0x36, 1, [0x01]) + data(opcode(FINAL_TEST), 0x37, 0, []),
   reply(SUCCESS, 0x36, 1) + reply(SUCCESS, 0x37, 0))
 
+# Version 0.21: the ArrayTest loop on the pins tests each nibble as read
+# (test_mask_lo/hi) and counts in test_count, handed back to check_counter.
+# The a bit changes with every abort (failed test, timeout).
+t("ArrayTest, period 1, only bit 7 tested: passes",
+  config(PERIOD, 0x60, 1) + config(IGNORE, 0x61, 0x7F)
+  + data(opcode(ARRAY_TEST), 0x62, 3, [0x80, 0x81, 0xFF]),
+  [SUCCESS, 0x60, SUCCESS, 0x61] + reply(SUCCESS, 0x62, 3))
+t("only bit 7 tested: fails in bits 7..4, the errant byte unmasked",
+  data(opcode(ARRAY_TEST), 0x63, 3, [0x80, 0x7E, 0x80]), reply(ASSERT_FAILED, 0x63, 2, [0x7E]))
+t("only bit 3 tested: fails in bits 3..0",
+  config(IGNORE | A_BIT, 0x64, 0xF7) + data(opcode(ARRAY_TEST, a=1), 0x65, 3, [0x08, 0xF7, 0x08]),
+  [SUCCESS, 0x64] + reply(ASSERT_FAILED, 0x65, 2, [0xF7]))
+t("every bit tested, bits 3..0 read: bits 7..4 count as 1s",
+  config(IGNORE, 0x66, 0x00)
+  + data(opcode(ARRAY_TEST, nibbles=NIBBLE_LOW), 0x67, 2, [0x0F, 0x3F]),
+  [SUCCESS, 0x66] + reply(SUCCESS, 0x67, 2))
+t("bits 3..0 read: a 0 there fails, the errant byte with 1s in 7..4",
+  data(opcode(ARRAY_TEST, nibbles=NIBBLE_LOW), 0x68, 2, [0x0F, 0x0E]),
+  reply(ASSERT_FAILED, 0x68, 2, [0xFE]))
+t("bits 7..4 read: bits 3..0 count as 1s",
+  data(opcode(ARRAY_TEST, nibbles=NIBBLE_HIGH, a=1), 0x69, 2, [0xF0, 0xF1]), reply(SUCCESS, 0x69, 2))
+t("period 300, counter from 0: no test in 200 strobes",
+  config(IGNORE | A_BIT, 0x6A, 0xFE) + config(PERIOD | A_BIT, 0x6B, 300)
+  + data(opcode(ARRAY_TEST, a=1), 0x6C, 200, [0x00] * 200),
+  [SUCCESS, 0x6A, SUCCESS, 0x6B] + reply(SUCCESS, 0x6C, 200))
+check("  counter 200 (past 255 in the count's low byte)", var("check_counter", 2), 200)
+t("then the 100th strobe is tested, and only that one",
+  data(opcode(ARRAY_TEST, a=1), 0x6D, 120, [0x00] * 99 + [0x01] + [0x00] * 20),
+  reply(SUCCESS, 0x6D, 120))
+check("  counter 20", var("check_counter", 2), 20)
+t("counter 299: the next strobe is tested and fails there",
+  config(COUNTER | A_BIT, 0x6E, 299) + data(opcode(ARRAY_TEST, a=1), 0x6F, 3, [0x00, 0x01, 0x01]),
+  [SUCCESS, 0x6E] + reply(ASSERT_FAILED, 0x6F, 1, [0x00]))
+check("  counter reset by the test", var("check_counter", 2), 0)
+hw.busy_us = 5000
+t("ArrayTest timing out on the pins keeps its strobe count",
+  config(BUSY, 0x70, 250) + data(opcode(ARRAY_TEST), 0x71, 3, [0x00]),
+  [SUCCESS, 0x70] + reply(BUSY_TIMEOUT, 0x71, 1))
+check("  counter 1", var("check_counter", 2), 1)
+cpu.idle(6000)
+hw.busy_us = 3.0
+t("defaults again, then period 1 fails at the second byte",
+  config(BUSY | A_BIT, 0x72, 20000) + config(PERIOD | A_BIT, 0x73, 1)
+  + data(opcode(ARRAY_TEST, a=1), 0x74, 3, [0x01, 0x00, 0x01]),
+  [SUCCESS, 0x72, SUCCESS, 0x73] + reply(ASSERT_FAILED, 0x74, 2, [0x00]))
+check("  counter reset by the test", var("check_counter", 2), 0)
+
 hw.busy_us = 5000
 t("BusyDurationTimeout 250 (1 ms)", config(BUSY, 24, 250), [SUCCESS, 24])
 timed("the LT48 stays busy 5 ms: BUSY_TIMEOUT after >= 1 ms",

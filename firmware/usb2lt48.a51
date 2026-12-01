@@ -66,6 +66,8 @@
 ;             falling edge, more pulses add nothing (version 0.17).
 ;             An LT48 switched on again counts as unpowered until PD2
 ;             has been high for 500 ms (version 0.18).
+;             The ArrayTest loop tests the nibbles as read and counts
+;             with one increment per strobe (version 0.21).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -95,7 +97,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0014h   ; version 0.20 (high byte major, low byte minor)
+EXT_VERSION     EQU     0015h   ; version 0.21 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -264,6 +266,8 @@ BACK_MUX_CYCLES     EQU SET_BACK_MUX
 BACK_MUX_CYCLES     EQU 3       ; BackMux low to the second sample: 9
         ENDIF                   ; cycles, 0.75 us (T_fall_0 400 ns + T_mux
                                 ; 100 ns; measured about 50 ns)
+BACK_MUX_TEST_WAIT  EQU BACK_MUX_CYCLES + 1   ; the due ArrayTest has 5 cycles of
+                                ; its own after BackMux low, the read loop 6
 
 ; The next byte goes out while nStrobe is held low (version 0.9), not after
 ; the release: a data line falling next to the
@@ -476,6 +480,10 @@ over_action:        DS  1       ; ACT_* for the "over" read opportunity
 mid_action:         DS  1       ; ACT_* between two strobes
 last_action:        DS  1       ; ACT_* after the last strobe
 receive_fill:       DS  1       ; 1 bits for the nibbles not read
+; The ArrayTest loop on the pins, set by test_loop_setup (with test_count)
+test_mask_lo:       DS  1       ; 1 bits where bits 3..0 are not tested, in
+test_mask_hi:       DS  1       ; the BackData layout (bit j on PD(j+3)), and
+                                ; on the other port D bits; the same for 7..4
 variables_end:                  ; must stay at or below 20h
         IF variables_end > 20h
         $ERROR (variables overflow register banks 1..3)
@@ -507,6 +515,12 @@ lt48_power_hold:    DS  2       ; checks left before a re-powered LT48
                                 ; counts as powered (LSB, MSB)
 command_rest:       DS  1       ; nCommand level for the strobes after the
                                 ; first one (0 = command byte)
+; The ArrayTest loop on the pins (strobes_on_pins), set by test_loop_setup
+; (test_mask_lo/hi are above, at 1Dh)
+test_count:         DS  2       ; AssertionCheckCounter - AssertionCheckPeriod
+                                ; (little-endian): a test is due when it
+                                ; counts up to 0 (test_counter_back)
+minus_period:       DS  2       ; 0 - AssertionCheckPeriod: test_count again
 more_variables_end:             ; must stay at or below 80h
         IF more_variables_end > 80h
         $ERROR (variables overflow into the stock firmware's stack)
@@ -1626,11 +1640,17 @@ next_out_same:
 ;     Busy has fallen (T_chold; the Driver Board's latch). For a read,
 ;     read the nibbles while nStrobe is low. A test is decided before
 ;     nStrobe goes low: a failed test ends the operation without another
-;     strobe.
+;     strobe. It is made on the raw port values (test_mask_lo/hi); only
+;     a failed byte is put together (version 0.21).
+; ArrayTest counts its strobes in test_count rather than check_counter
+; (test_loop_setup, test_counter_back): one increment and a zero test per
+; strobe, so the work after the release fits into the LT48's Busy time
+; (version 0.21).
 ; In:  R5 = StrobeCount (> 0), R4 = OutBytes not read yet, R3 = the idle
 ;      byte, R6 = nCommand level for the first strobe, command_rest,
-;      mid_action, receive_fill, ignore_bits; Busy low (the "over"
-;      opportunity waited for it)
+;      mid_action, receive_fill, ignore_bits, check_period, check_counter
+;      (below check_period: the "over" opportunity has reset it); Busy low
+;      (the "over" opportunity waited for it)
 ; Out: all strobes sent: continues at last_strobe_sent, R5 = 0
 ;      ended early: continues at data_transfer_done with A = ReturnCode,
 ;      R5 = strobes not produced
@@ -1639,6 +1659,10 @@ next_out_same:
 ; emulator's measure_turnaround.py.
 ; -----------------------------------------------------------------------------
 strobes_on_pins:
+        mov     A, mid_action
+        cjne    A, #ACT_TEST_IF_DUE, pins_first_strobe
+        lcall   test_loop_setup         ; second code page
+pins_first_strobe:
         ; The first strobe: Busy is already low.
         acall   next_out_byte
         mov     A, R3                   ; head start: release the bits that
@@ -1743,29 +1767,28 @@ read_poll:
         ajmp    pins_failed             ; ajmp: the loop is near
                                         ; sjmp's reach with long delays
 
-        ; ---- mid = ArrayTest: test when the counter reaches the period ----
+        ; ---- mid = ArrayTest: test when the count reaches the period ----
         ; Not due: as for "wait". Due: Busy seen low -> T_back, read both
-        ; nibbles, test -> nStrobe low only if the test passed.
+        ; nibbles, test -> nStrobe low only if the test passed. Each nibble
+        ; is tested as read from port D, with 1s where nothing is tested
+        ; (test_mask_lo/hi); the byte is only put together when it failed.
 test_due_busy_low:
         DELAY_CYCLES BACK_DATA_CYCLES, R1   ; T_back after Busy low
-        mov     A, IOD                  ; BackData 4..1 on PD6..PD3
+        mov     A, IOD                  ; bits 3..0: BackData 4..1 on PD6..PD3
         clr     PIN_BACKMUX
-        rl      A
-        swap    A
-        anl     A, #0Fh
-        mov     B, A                    ; bits 3..0
-        DELAY_CYCLES BACK_MUX_CYCLES, R1    ; T_fall_0 + T_mux
+        mov     B, A                    ; kept for a failed test
+        orl     A, test_mask_lo
+        mov     R0, A                   ; FFh if bits 3..0 pass
+        DELAY_CYCLES BACK_MUX_TEST_WAIT, R1 ; T_fall_0 + T_mux: from clr
+                                        ; to the next sample as before
+                                        ; (version 0.20 put bits 3..0
+                                        ; together here, 6 cycles)
         mov     A, IOD                  ; bits 7..4
         setb    PIN_BACKMUX
-        rl      A
-        anl     A, #0F0h
-        orl     A, B
-        orl     A, receive_fill
-        ; Pass if every pass/fail bit (a 0 in AssertionCheckIgnoreBits) is
-        ; 1. The errant byte is returned unmasked.
-        mov     B, A
-        orl     A, ignore_bits
-        cpl     A
+        mov     R1, A                   ; kept for a failed test
+        orl     A, test_mask_hi
+        anl     A, R0
+        cpl     A                       ; 0 if every tested bit is 1
         jnz     test_failed
 test_busy_low:
         clr     PIN_NSTROBE
@@ -1774,8 +1797,13 @@ test_busy_low:
         DELAY_CYCLES STROBE_LOW_WAIT, R1
 test_release:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
-        acall   count_array_test_strobe
         djnz    R5, test_next
+        inc     test_count              ; the last strobe counts too
+        mov     A, test_count
+        jnz     test_last_counted
+        inc     test_count+1
+test_last_counted:
+        lcall   test_counter_back       ; check_counter for "last"
         ajmp    last_strobe_sent
 test_next:
         acall   next_out_byte           ; into R3; out at the next strobe
@@ -1787,13 +1815,16 @@ test_next:
         rrc     A                       ; (it only rises: HEAD_START_CYCLES)
         mov     PIN_NCOMMAND, C
         mov     R1, #FAST_POLL_ROUNDS
-        ; Due at this opportunity? Then the counter starts again.
-        mov     A, check_counter
-        cjne    A, check_period, test_not_due
-        mov     A, check_counter+1
-        cjne    A, check_period+1, test_not_due
-        mov     check_counter, #0
-        mov     check_counter+1, #0
+        ; Count the strobe. Due when the count reaches the period, i.e. when
+        ; test_count (count - period) gets to 0; then it starts again.
+        inc     test_count
+        mov     A, test_count
+        jnz     test_not_due
+        inc     test_count+1
+        mov     A, test_count+1
+        jnz     test_not_due
+        mov     test_count, minus_period
+        mov     test_count+1, minus_period+1
 test_due_poll:
         jnb     PIN_BUSY, test_due_busy_low
         jnb     PIN_BUSY, test_due_busy_low
@@ -1811,10 +1842,21 @@ test_not_due:
         jnc     test_busy_low
         ajmp    test_ended
 test_failed:
+        ; The errant byte, unmasked: bits 3..0 from B, 7..4 from R1.
         mov     A, B
+        rl      A
+        swap    A
+        anl     A, #0Fh
+        mov     B, A
+        mov     A, R1
+        rl      A
+        anl     A, #0F0h
+        orl     A, B
+        orl     A, receive_fill
         acall   append_in_byte
         mov     A, #RC_ASSERT_FAILED
 test_ended:                             ; A = ReturnCode
+        lcall   test_counter_back       ; A is kept
         ajmp    data_transfer_done
 
 ; -----------------------------------------------------------------------------
@@ -2343,6 +2385,67 @@ first_page_end:
         DB      0FFh
         ENDM
 second_page:
+
+; -----------------------------------------------------------------------------
+; test_loop_setup - before the ArrayTest loop on the pins (strobes_on_pins):
+; the strobe count as test_count = check_counter - check_period (due when it
+; counts up to 0), minus_period to start it again, and the test masks in the
+; BackData layout: bit j of a nibble is read on PD(j+3); a 1 where a bit is
+; not tested (AssertionCheckIgnoreBits or a nibble not read, receive_fill)
+; and on PD0..PD2 and PD7.
+; In:  check_counter (below check_period), check_period, ignore_bits,
+;      receive_fill
+; Out: test_count, minus_period, test_mask_lo, test_mask_hi
+; Uses: A, B, C
+; -----------------------------------------------------------------------------
+test_loop_setup:
+        clr     C
+        mov     A, check_counter
+        subb    A, check_period
+        mov     test_count, A
+        mov     A, check_counter+1
+        subb    A, check_period+1
+        mov     test_count+1, A
+        clr     C
+        clr     A
+        subb    A, check_period
+        mov     minus_period, A
+        clr     A
+        subb    A, check_period+1
+        mov     minus_period+1, A
+        mov     A, ignore_bits
+        orl     A, receive_fill
+        mov     B, A
+        anl     A, #0Fh                 ; bits 3..0 -> PD6..PD3
+        rl      A
+        rl      A
+        rl      A
+        orl     A, #87h
+        mov     test_mask_lo, A
+        mov     A, B
+        anl     A, #0F0h                ; bits 7..4 -> PD6..PD3
+        rr      A
+        orl     A, #87h
+        mov     test_mask_hi, A
+        ret
+
+; -----------------------------------------------------------------------------
+; test_counter_back - after the ArrayTest loop: check_counter again from
+; test_count, check_counter = check_period + test_count.
+; Uses: nothing (A and C are kept)
+; -----------------------------------------------------------------------------
+test_counter_back:
+        push    ACC
+        push    PSW
+        mov     A, check_period
+        add     A, test_count
+        mov     check_counter, A
+        mov     A, check_period+1
+        addc    A, test_count+1
+        mov     check_counter+1, A
+        pop     PSW
+        pop     ACC
+        ret
 
 ; -----------------------------------------------------------------------------
 ; The adapter's LEDs in the pin mode. The stock firmware switches them by

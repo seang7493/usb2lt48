@@ -384,6 +384,17 @@ can hang until the adapter is unplugged.
   set the latch bit right before enabling the output. The emulator models
   this now. Findings, "The adapter's LEDs in the pin mode".
 
+- **Extension v0.21: the ArrayTest loop** (2026-12-01): scope pictures of
+  Echo Many and FPGA bytes (`docs/images/scope-echo-*.svg`, findings
+  "Echo Many on the scope"). With a test on every FPGA byte the work
+  after the release ran past Busy (4.8 us): the count is now one `inc` of
+  `test_count` (counter - period) per strobe, given back to check_counter
+  on every exit, and each nibble is tested as read against a mask
+  (`test_loop_setup`, second page). Emulator 11.08 -> 9.67 us per tested
+  byte; through the DLL 13.55 -> 11.30 us. New emulator checks pass on
+  v0.20 too. Self-test, test_shim_hw, timing check, 120 s stress pass.
+  The emulator now has `rr A`.
+
 - **XP build** (2026-11-30): VS Build Tools 2022 side by side with 2026
   (VS 2026 has no WinXP component). `tools/msvc_xp.cmd`: v141 (14.16),
   the 7.1A SDK first, the UCRT of SDK 10.0.10240 (newer static UCRTs import

@@ -295,6 +295,38 @@ nStrobe goes low.
   (`sim_hw.early_rises`); `test_extension.py` checks the head start and
   that no data bit falls while nStrobe is released.
 
+### The ArrayTest loop: count and test cheaply (v0.21)
+
+All work after a release must fit into the LT48's Busy time, or the first
+Busy sample comes late. FPGA bytes are busy only about 4.8 µs, Echo Many
+bytes about 2 µs. A cycle trace (`measure_turnaround.py`, Busy 4.8 µs)
+of v0.20 with a test on every byte: 6.75 µs of work after the release, of
+which about 3 µs was the count (a call into `count_array_test_strobe`,
+then a 16-bit compare with the period), and the test assembled the byte
+(rotate, swap, mask, fill) before deciding.
+
+- Count: `test_loop_setup` turns AssertionCheckCounter into `test_count` =
+  counter − period; each strobe is one `inc` and a zero test (a 16-bit
+  carry only every 256 strobes); at 0 the test is due and `test_count`
+  starts again from `minus_period`. `test_counter_back` gives the counter
+  back on every exit (last strobe, failed test, timeout). The counter is
+  below the period on entry: the "over" opportunity of ArrayTest has
+  already reset it.
+- Test: each nibble is tested as read from port D, ORed with a mask in the
+  BackData layout (bit j of a nibble on PD(j+3); 1s for ignored bits, for
+  a nibble not read and on the other port D bits): pass if
+  `(lo | mask_lo) & (hi | mask_hi)` is FFh. Only a failed byte is put
+  together. T_back and the BackMux wait are the same cycles as before.
+- Emulator, Busy 4.8 µs: test every byte 11.08 → 9.67 µs per strobe
+  (turnaround 5.35 → 3.94 µs); test every 8th byte 7.42 → 7.25 µs, the
+  same as the plain wait loop.
+- What remains over the read loop (about 1.1 µs) is the order a test
+  needs: T_back, both nibbles and the decision before nStrobe goes low;
+  the read loop reads while nStrobe is low.
+- `test_extension.py` covers ignore bits in either nibble, the nibble
+  options, the errant byte, a period above 256 and a timeout; the same
+  checks pass on v0.20.
+
 ### Adjustable delays at no cost
 
 Longer cables may need longer delays (test plan §7.2), but the path from

@@ -1610,3 +1610,46 @@ the next strobe. The edge-to-edge delays match the shots above within
 30 ns; Busy falling to BackMux falling took 5.37 us here (5.26 above).
 
 ![One strobe to the next](../images/scope-echo-combined.svg)
+
+### FPGA bytes with a read on every byte (2026-12-01, extension v0.20)
+
+Is the FPGA data pump slow when every byte is read back? FPGA bytes D0h
+(pin 52, harmless) in default mode after a NOP, 256 per transfer, through
+the DLL, no failures in any mode. Per strobe, USB time between transfers
+included (5 s each):
+
+| Transfer | us per strobe |
+|---|---|
+| TT 2C: wait only | 8.99 |
+| TT 2E: receive, a full byte read every strobe | 11.90 |
+| TT 2D, vectors of 1, CheckBitsIgnore FFh: test every byte | 13.55 |
+
+On the pins, TT 2D (owner's probes on the Driver Board, 1.8 m cable, 4 ns
+per sample, 1.5 V): **12.66 us strobe to strobe**: nStrobe low 0.88 us,
+nStrobe rising to Busy rising 0.34 us, Busy high 4.76 us (the LT48's
+FPGA), **Busy falling to the next nStrobe falling 5.02 us**. The first
+strobe of a transfer was held low 2.46 us. Without reads the same bytes
+came every 7.0 us ("The FPGA path and socket pin 0").
+
+The emulator (`measure_turnaround.py`, Busy 4.8 us) agrees:
+
+| Loop | Turnaround | Period |
+|---|---|---|
+| FinalWait (wait only) | 1.52 us | 7.25 us |
+| ArrayRead, one or both nibbles | 2.85 us | 8.58 us |
+| ArrayTest, period 1 (both nibbles) | 5.35 us | 11.08 us |
+| ArrayTest, period 8 | 1.69 us (1.19..5.35) | 7.42 us |
+
+So with a test on every byte the extension took about 60% of the time.
+A cycle trace showed why: the work after the release (6.75 us) ran past
+Busy (about 5.1 us), mostly the strobe count (a call, then a 16-bit
+compare with the period); and the test put the byte together before
+deciding. **Extension v0.21** counts with one increment per strobe and
+tests each nibble as read (`docs/notes/extension-notes.md`, "The
+ArrayTest loop"): emulator 11.08 -> 9.67 us per tested byte. Through the
+DLL, 5 s each: TT 2D test every byte 13.55 -> 11.30 us per strobe (TT 2C
+8.52, TT 2E 11.23 in the same run, about 0.5 us faster than before
+without a change: the spread between runs). `test_shim_stress` 120 s: no
+failures, 9,549 planted failing vectors reported exactly, its "vectors"
+rounds 9.92 us per strobe (11.3..11.5 before). The read loop's 2.85 us
+also has room (T_back and T_mux need about 0.6 us).
