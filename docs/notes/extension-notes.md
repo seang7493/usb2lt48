@@ -395,8 +395,20 @@ Emulator periods per strobe (`measure_turnaround.py`), v0.22 -> v0.23:
 | test every 8th | 5.78 -> 3.95 | 7.25 -> 6.68 |
 
 The turnaround includes the poll's latency (a jnb samples, then takes its
-4 cycles to branch). The test loop's work after the release (count, due
-check, fetch, head start) is longer than a 2 us Busy: still to tighten.
+4 cycles to branch).
+
+**v0.24, ArrayTest at short Busy times.** A cycle trace at Busy 2 us
+showed the work after the release ending 3.75 us after it (count, fetch,
+head start, the due check and the reload), 1.2 us after Busy had fallen.
+Now: AssertionCheckPeriod 1 runs `loop_every`, which counts nothing and
+sets check_counter only on the way out (1 after the last strobe, then
+tested by "last"; 0 after a failed test or a timeout); other periods
+leave "due" in C while counting, which the fetch and the head start keep;
+the test masks bits 3..0 from the poll's read while BackMux settles (17
+cycles from Busy seen low to the decision, was 19); `append_errant` puts
+a failed byte together for both. Test every byte: Busy 2.0 us 6.43 ->
+5.44 us, Busy 4.8 us 8.17 -> 7.92 us per strobe; the work after the
+release now ends 1.67 us after it.
 
 ### For the byte-loop optimisation (after test plan 7.4)
 

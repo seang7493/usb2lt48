@@ -1926,3 +1926,14 @@ USB2LT48_EXTENSION). Medians at 1.5 V:
   bytes per call; only more bytes per call or more calls in flight would
   win it back. The LT48's own Busy is now about 76 % of a strobe.
 - The "no change" through the DLL above compared runs on different days.
+
+### Extension v0.24: ArrayTest at short Busy times (2026-12-01)
+
+ArrayTest with AssertionCheckPeriod 1 in its own loop without counting,
+the count's "due" in C for other periods, a shorter test
+(`docs/notes/extension-notes.md`). Emulator: all 623 checks pass (new: the
+counter after a period-1 operation), which v0.23 also passes; test every
+byte 6.43 -> 5.44 us per strobe at Busy 2.0 us, 8.17 -> 7.92 at 4.8 us.
+On the LT48 (1.8 m): self-test, `test_shim_hw`, timing check, 60 s stress
+clean (6,839 planted failing vectors reported exactly); FPGA bytes with a
+test on every byte through the DLL 10.43 -> 10.20 us per strobe.

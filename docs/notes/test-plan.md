@@ -593,6 +593,8 @@ After, extension v0.23 (the byte loops per kind of read; findings,
 vectors 7.57 (9.92) us. On the pins (scope, FPGA bytes with TT 2C):
 7.25 -> 6.50 us strobe to strobe, the same as the emulator; through the
 DLL in that session 9.69 -> 8.65 us (findings, "Extension v0.23").
+v0.24 (ArrayTest): test every byte 5.44 us at Busy 2.0 us, 7.92 at 4.8 us
+(emulator); FPGA bytes, test every byte, through the DLL 10.20 us.
 
 ## 8. Layer 5: LT48WDR.exe
 

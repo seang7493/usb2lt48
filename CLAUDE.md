@@ -421,7 +421,9 @@ can hang until the adapter is unplugged.
   bytes up to ~50 % faster (emulator), stress echo38 6.05 us per strobe
   (was 10.99); FPGA bytes on the pins 7.25 -> 6.50 us per strobe (scope,
   as the emulator), through the DLL 9.69 -> 8.65; about 0.5 ms with no
-  strobes between two calls (USB and the PC side).
+  strobes between two calls (USB and the PC side). **v0.24**: ArrayTest
+  with period 1 without counting (`loop_every`), "due" in C otherwise, a
+  shorter test: test every byte 6.43 -> 5.44 us at Busy 2 us (emulator).
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 

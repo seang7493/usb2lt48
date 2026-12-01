@@ -737,6 +737,7 @@ t("ArrayTest, period 1, only bit 7 tested: passes",
   config(PERIOD, 0x60, 1) + config(IGNORE, 0x61, 0x7F)
   + data(opcode(ARRAY_TEST), 0x62, 3, [0x80, 0x81, 0xFF]),
   [SUCCESS, 0x60, SUCCESS, 0x61] + reply(SUCCESS, 0x62, 3))
+check("  period 1: the last strobe counted (1), then tested by \"last\" (0)", var("check_counter", 2), 0)
 t("only bit 7 tested: fails in bits 7..4, the errant byte unmasked",
   data(opcode(ARRAY_TEST), 0x63, 3, [0x80, 0x7E, 0x80]), reply(ASSERT_FAILED, 0x63, 2, [0x7E]))
 t("only bit 3 tested: fails in bits 3..0",
