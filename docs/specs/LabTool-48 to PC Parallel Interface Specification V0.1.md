@@ -149,13 +149,15 @@ If the PC does not require the return data (or padding), it does not need to be 
 | T_rise_0 |         | nStrobe 483..489 ns, Data 434..450 ns, nCommand 426..458 ns, BackMux 431..465 ns | nStrobe 1.02..1.16 us, Data 1.06..1.09 us, nCommand 0.67..0.82 us, BackMux 0.84..1.0 us | (1) Rise time (10..90 %) of the lines the PC drives (pull-up only)
 | T_fall_0 |         | 7.4..7.9 ns (nCommand 14 ns) | 3.3..4.8 ns (nCommand 3 ns) | (1) Fall time (10..90 %) of the lines the PC drives
 | T_rstmin |  5.3 us | | | Debounce time on nReset pin. Minimum pulse width.
+| T_blackout| T.B.D. | (does not depend on the cable) | strobes lost up to 33..41 ms after the nReset edge; the Schmitt trigger back at rest after 47 ms | (5) After the falling edge of **nReset**, and after power-on, a strobe is lost (**Busy** does not rise) until the CPLD's Schmitt trigger on the reset capacitor is back at rest
 | T_boot   |  240 ms | | | (2) Nominal time for firmware bootstrap to run, the same as **T_sreset**. (firmware dependent)
 | T_sreset |  240 ms | | | (2) Soft reset: **Busy** held high on the byte after **LABTOOL_OP_50**,AA,55 (section 7)
 
 (1) Driven by NXP 74LVC07A open-collector drivers on the PC side; the rising edge is set by the LT48's pull-ups and the capacitance of the inputs and the cable. Busy and BackData are driven both ways by the LT48: about 10..17 ns rise and fall at both lengths. \
 (2) Measured once, firmware version 2.20 (239 ms, after **LABTOOL_OP_50**). After a hard reset, **Busy** returned low about 326..355 ms after the nReset edge (section 5.3). \
 (3) The shortest pulse the PC side could make (2 cycles of the FX2 at 48 MHz): taken without error; the LT48's own minimum is lower and not known. At 1.8 m it was low about 340 ns at 1.5 V at the connector. \
-(4) Times from the PC releasing **nStrobe** (the start of its rising edge). The LT48 latches the data when **Busy** rises, so the window moves with the rise of **nStrobe**: about 0.21 us later per metre of cable (two lengths measured).
+(4) Times from the PC releasing **nStrobe** (the start of its rising edge). The LT48 latches the data when **Busy** rises, so the window moves with the rise of **nStrobe**: about 0.21 us later per metre of cable (two lengths measured). \
+(5) An RC time (the 10 uF and the 10K on the reset capacitor, section 9.2, and the trigger's threshold), so it differs from one LT48 to another with their tolerances (section 5.3). Measured on one LT48 after **nReset**. After power-on the capacitor starts from the full supply: on that LT48 it reached the trigger's level (about 1.9 V) about 86 ms after the 5 V rose; the loss of strobes after power-on was not measured.
 
 Timings are specified at the connector pins: with a cable, at the PC's end of it. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
 
@@ -179,7 +181,7 @@ One strategy to check for MCU reset is to measure the delay in processing comman
 
 Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2lpt-findings.md`, "Hard reset of the LT48"), times from the nReset pulses:
 
-- A strobe in the first 33..41 ms is lost: **Busy** does not rise. The PC must wait longer than that before sending the **LABTOOL_OP_00**. The loss lasts until the CPLD's Schmitt trigger on the reset capacitor is back at rest (47 ms measured, below). That is an RC time, set by the 10 uF, the 10K (section 9.2) and the trigger's threshold, so it differs from one LT48 to another with their tolerances.
+- A strobe in the first 33..41 ms is lost (**T_blackout**, section 5.1): **Busy** does not rise. The PC must wait longer than that before sending the **LABTOOL_OP_00**. The loss lasts until the CPLD's Schmitt trigger on the reset capacitor is back at rest (47 ms measured, below). That is an RC time, set by the 10 uF, the 10K (section 9.2) and the trigger's threshold, so it differs from one LT48 to another with their tolerances.
 - A **LABTOOL_OP_00** sent later keeps **Busy** high until about 326 ms after the pulses (355 ms on a later day, with the same LT48). **Busy** then returns low and the command interpreter runs.
 - Every reset with 4 pulses (about 10 us low, 10 us high) and **LABTOOL_OP_00** sent 66 ms after them kept **Busy** high for 260..268 ms (330 resets, in two runs). The bootstrap ran each time it was watched: the FPGA's DONE line, low from about 87 to 117 ms.
 - More nReset pulses while the LT48 is still in reset, or while it boots (at 75..317 ms), did not stop it from coming up.
