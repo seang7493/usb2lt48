@@ -238,7 +238,7 @@ STROBE_LOW_CYCLES   EQU 6       ; nStrobe low: 8 cycles, 0.67 us (T_strobe
                                 ; lengthens the pulse at the LT48: about
                                 ; 0.76 us at 1.5 V at 0 m)
 ; nStrobe released to the first Busy sample: at least 13 cycles, 1.08 us
-; (T_rise_0 + T_send = 1.03 us), from the work done after each release
+; (T_rise + T_send = 1.03 us), from the work done after each release
 ; (strobes_on_pins); the emulator checks it. SEND_EXTRA_CYCLES adds to it,
 ; for long cables, whose slow rising edge reaches the LT48 later: before
 ; the first Busy sample after a release, and on entering wait_on_pins.
@@ -264,7 +264,7 @@ BACK_DATA_CYCLES    EQU 6       ; Busy seen low to the first BackData
 BACK_MUX_CYCLES     EQU SET_BACK_MUX
         ELSE
 BACK_MUX_CYCLES     EQU 3       ; BackMux low to the second sample: 9
-        ENDIF                   ; cycles, 0.75 us (T_fall_0 400 ns + T_mux
+        ENDIF                   ; cycles, 0.75 us (T_fall 400 ns + T_mux
                                 ; 100 ns; measured about 50 ns)
 BACK_MUX_TEST_WAIT  EQU BACK_MUX_CYCLES + 1   ; the due ArrayTest has 5 cycles of
                                 ; its own after BackMux low, the read loop 6
@@ -1643,7 +1643,7 @@ next_out_same:
 ;
 ; One strobe, in this order:
 ;  1. Release nStrobe: the LT48 takes the byte at the rising edge.
-;  2. After the release, before Busy may be sampled (T_rise_0 + T_send,
+;  2. After the release, before Busy may be sampled (T_rise + T_send,
 ;     13 cycles): store the byte read before the release, count the strobe,
 ;     fetch the next byte into R3, then release the data bits that go high
 ;     in it, and nCommand if the later strobes have it high
@@ -1798,7 +1798,7 @@ read_busy_low:
         swap    A
         anl     A, #0Fh
         mov     B, A                    ; bits 3..0
-        DELAY_CYCLES BACK_MUX_CYCLES, R1    ; T_fall_0 + T_mux
+        DELAY_CYCLES BACK_MUX_CYCLES, R1    ; T_fall + T_mux
         mov     A, IOD                  ; bits 7..4
         setb    PIN_BACKMUX
         setb    PIN_NSTROBE             ; the LT48 takes the next byte
@@ -1845,7 +1845,7 @@ test_due_busy_low:
         mov     B, A                    ; kept for a failed test
         orl     A, test_mask_lo
         mov     R0, A                   ; FFh if bits 3..0 pass
-        DELAY_CYCLES BACK_MUX_TEST_WAIT, R1 ; T_fall_0 + T_mux: from clr
+        DELAY_CYCLES BACK_MUX_TEST_WAIT, R1 ; T_fall + T_mux: from clr
                                         ; to the next sample as before
                                         ; (version 0.20 put bits 3..0
                                         ; together here, 6 cycles)
@@ -1942,7 +1942,7 @@ read_back_byte:
         swap    A
         anl     A, #0Fh
         mov     B, A                    ; bits 3..0
-        DELAY_CYCLES BACK_MUX_CYCLES, R1    ; T_fall_0 + T_mux
+        DELAY_CYCLES BACK_MUX_CYCLES, R1    ; T_fall + T_mux
         mov     A, IOD
         setb    PIN_BACKMUX
         rl      A
@@ -2910,7 +2910,7 @@ reset_strobe_byte:
         mov     R3, #RESET_STROBE_LOOPS
         djnz    R3, $
         setb    PIN_NSTROBE
-        mov     R3, #RESET_STROBE_LOOPS ; T_hold; T_rise_0 + T_send
+        mov     R3, #RESET_STROBE_LOOPS ; T_hold; T_rise + T_send
         djnz    R3, $
         mov     IOB, #IDLE_DATA_BYTE
         setb    PIN_NCOMMAND

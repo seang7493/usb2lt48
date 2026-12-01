@@ -219,7 +219,7 @@ can hang until the adapter is unplugged.
   over byte with FinalRead and needs v0.6.
 - **Extension v0.7: the critical path** (Busy low to the next strobe).
   One tight loop per "mid" action on the pins (`strobes_on_pins`); all
-  per-strobe work moved after the release, into the T_rise_0 + T_send
+  per-strobe work moved after the release, into the T_rise + T_send
   window. Emulator at 4.5 us busy: 7.2 / 9.2 / 11.8 us per strobe for
   wait / read / test-every-byte (v0.6: 14.6 / 20.7 / 22.5). Real LT48:
   Echo Many 500 strobes 5.1 ms (was 9.5). `firmware/test/

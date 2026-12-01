@@ -633,7 +633,7 @@ driver).
 - **nStrobe rises slowly** (open collector, pull-up only), from the
   start of the rise: 0.8 V after 50 ns, 1.5 V after 90 ns, 2.0 V after
   120 ns, 3.0 V after 205 ns, 4.0 V after 350 ns, 4.5 V after 480 ns,
-  5.0 V after 740..790 ns. That fits T_rise_0 (830 ns to pin high) in the
+  5.0 V after 740..790 ns. That fits T_rise (830 ns to pin high) in the
   parallel spec, 5.1.
 - **Strobe low:** 0.93 us at 1.5 V (the firmware's 0.83 us plus the
   rise). T_strobe is 500 ns: about 1.9 times the minimum.
@@ -642,7 +642,7 @@ driver).
   rise. The LT48 acts on the rising edge, as the spec says. Busy's own
   edges are fast (one or two samples) and clean.
 - The firmware samples Busy no earlier than 1.03 us after the release
-  (T_rise_0 + T_send): about 0.8 us later than Busy is actually high at
+  (T_rise + T_send): about 0.8 us later than Busy is actually high at
   0 m. Room to shorten, but the 10 m cable needed SEND_EXTRA_CYCLES 3
   in the timing sweep, so not without cable measurements.
 - **Busy high 1.65..2.15 us** (in steps of about 170 ns) during the
@@ -730,7 +730,7 @@ different, so BackData 1 moved with both BackMux edges.
   At the pin it is low for 1.59 us at 1.5 V, which matches the B1 pairs.
 - The second sample is taken 14 cycles (1.17 us) after BackMux goes low;
   BackData 1 was valid about 25 ns after BackMux crossed 1.5 V, i.e.
-  about 50 ns after the FX2 drove it. BACK_MUX_CYCLES assumes T_fall_0
+  about 50 ns after the FX2 drove it. BACK_MUX_CYCLES assumes T_fall
   400 ns + T_mux 100 ns: at 0 m both are much shorter.
 - BackData 1 rises to about 4.1 V in 40 ns, dips to 3.6 V and is at
   4.4 V after about 150 ns (rising with BackMux low), and undershoots to about -0.5 V on falling.
@@ -900,7 +900,7 @@ to the LT48.
 ### Extension v0.11: T_back and BackMux trimmed (2026-11-27)
 
 `BACK_DATA_CYCLES` 11 -> 6, `BACK_MUX_CYCLES` 8 -> 3: about 1.5..2 times
-the spec (T_back 500 ns; T_fall_0 + T_mux 500 ns), against measured
+the spec (T_back 500 ns; T_fall + T_mux 500 ns), against measured
 needs of 0 (data out before Busy falls, B1) and about 50 ns (B2).
 
 | At the FX2 pins (emulator) | v0.10 | v0.11 |

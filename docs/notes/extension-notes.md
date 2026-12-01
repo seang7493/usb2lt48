@@ -139,7 +139,7 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 - Use a hardware timer for timing, not instruction counting. Stock opcode
   20h measured at ~1.33 µs per loop pass (16 cycles), not the 12 the source
   comment assumes.
-- After releasing nStrobe, wait about T_rise_0 + T_send (≈ 830 + 200 ns,
+- After releasing nStrobe, wait about T_rise + T_send (≈ 830 + 200 ns,
   use ~1.1 µs) before the first Busy sample: the driver board's open
   collector into the LT48's 1 kΩ + 180 pF rises slowly, so an early sample
   can still see the previous "not busy". Use a fixed delay, not "wait for
@@ -208,7 +208,7 @@ emulator per schedule.
 - One tight loop per "mid" action (wait, read, ArrayTest) in
   `strobes_on_pins`; loopback keeps the general loop.
 - Everything that is not needed before the strobe is done right after
-  the release, in the 13 cycles (T_rise_0 + T_send) the FX2 has to wait
+  the release, in the 13 cycles (T_rise + T_send) the FX2 has to wait
   before sampling Busy anyway: storing the byte just read, counting the
   strobe, fetching the next byte, setting data (after T_hold) and nCommand
   (Busy is high by then, so the Driver Board's latch holds the old level).
@@ -234,7 +234,7 @@ strobe:
 | read (both nibbles) | 15.2 / 20.7 µs | 3.7 / 9.2 µs |
 | ArrayTest, test every byte | 17.1 / 22.5 µs | 6.4 / 11.8 µs |
 
-The period includes T_rise_0 + T_send/2 + 4.5 µs at the LT48. On the real
+The period includes T_rise + T_send/2 + 4.5 µs at the LT48. On the real
 LT48 Echo Many Bytes through the DLL (500 strobes, USB round trips
 included) went from 9.5 ms to 5.1 ms.
 

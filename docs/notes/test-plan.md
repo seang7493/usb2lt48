@@ -463,8 +463,8 @@ maximum):
     (against T_setup 100 ns); nStrobe rising -> next change of D0 (against
     T_hold 300 ns); nCommand hold after nStrobe rising (with the board's
     latch, T_hold applies to nCommand, parallel spec 5.2).
-  - Rise and fall times of nStrobe, D0, nCommand (against T_rise_0
-    830 ns, T_fall_0 400 ns).
+  - Rise and fall times of nStrobe, D0, nCommand (against T_rise
+    830 ns, T_fall 400 ns).
   - nStrobe rising -> Busy rising (the LT48's reaction; T_send, T_persist).
   - Busy pulse width (the LT48's service time per byte; T_fpga in data
     mode).
@@ -543,7 +543,7 @@ FX2 cycle (83 ns).
 
 | What | How | Parallel spec | 1.8 m | 0 m |
 |---|---|---|---|---|
-| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 | done | done |
+| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise, T_fall | done | done |
 | nStrobe rising to Busy rising | Scope | T_send, T_persist | done | done |
 | Busy falling and BackData | Scope: BackData change to Busy falling | T_back | done | done |
 | BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux | done | done |

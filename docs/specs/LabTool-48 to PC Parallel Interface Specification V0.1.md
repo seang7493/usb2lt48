@@ -146,8 +146,8 @@ If the PC does not require the return data (or padding), it does not need to be 
 | T_mux    | T.B.D.  | 15..20 ns (BackMux falling); BackMux rising seen below 2 V | 41..44 ns; BackMux rising seen at about 1.1..1.3 V | Maximum propagation delay BackMux to BackData
 | T_turn   | T.B.D.  | | | Maximum PC delay between Busy Low and the next nStrobe rising edge for maximum throughput
 | T_fpga   | T.B.D.  | | Busy high 4.67..5.08 us per FPGA byte | Minimum FPGA data pump period, assumes PC response <= **T_turn**
-| T_rise_0 |         | nStrobe 483..489 ns, Data 434..450 ns, nCommand 426..458 ns, BackMux 431..465 ns | nStrobe 1.02..1.16 us, Data 1.06..1.09 us, nCommand 0.67..0.82 us, BackMux 0.84..1.0 us | (1) Rise time (10..90 %) of the lines the PC drives (pull-up only)
-| T_fall_0 |         | 7.4..7.9 ns (nCommand 14 ns) | 3.3..4.8 ns (nCommand 3 ns) | (1) Fall time (10..90 %) of the lines the PC drives
+| T_rise |         | nStrobe 483..489 ns, Data 434..450 ns, nCommand 426..458 ns, BackMux 431..465 ns | nStrobe 1.02..1.16 us, Data 1.06..1.09 us, nCommand 0.67..0.82 us, BackMux 0.84..1.0 us | (1) Rise time (10..90 %) of the lines the PC drives (pull-up only)
+| T_fall |         | 7.4..7.9 ns (nCommand 14 ns) | 3.3..4.8 ns (nCommand 3 ns) | (1) Fall time (10..90 %) of the lines the PC drives
 | T_rstmin |  5.3 us | | | Debounce time on nReset pin. Minimum pulse width.
 | T_blackout| T.B.D. | (does not depend on the cable) | strobes lost up to 33..41 ms after the nReset edge; the Schmitt trigger back at rest after 47 ms | (5) After the falling edge of **nReset**, and after power-on, a strobe is lost (**Busy** does not rise) until the CPLD's Schmitt trigger on the reset capacitor is back at rest
 | T_boot   |  240 ms | | | (2) Nominal time for firmware bootstrap to run, the same as **T_sreset**. (firmware dependent)
