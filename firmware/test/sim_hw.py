@@ -24,19 +24,25 @@ OEA, OEB, OED = 0xB2, 0xB3, 0xB5
 PORTS = (IOA, IOB, IOD)
 GPIFIDLECTL = 0xE6C2
 
-# LT48 timings at its connector (parallel interface spec, section 5.1) and
-# the edges through the Driver Board's open-collector outputs
-T_RISE = 0.83       # register high to pin high (pull-up)
-T_FALL = 0.40       # register low to pin low
-T_STROBE = 0.5      # minimum strobe width
-T_SETUP = 0.1       # data and nCommand before nStrobe's rising edge
-T_HOLD = 0.3        # data after nStrobe's rising edge
-T_SEND = 0.2        # Busy valid this long after nStrobe's rising edge
-T_BACK = 0.5        # BackData valid this long after Busy falls
-T_MUX = 0.1         # BackData valid this long after BackMux changes
+# LT48 timings as the firmware must keep them, measured from the FX2's own
+# pin changes: the parallel interface spec's limits (section 5.1), from
+# the measurements with the 150 % margin, at 2 m, the longest cable
+# supported (docs/notes/extension-notes.md, "Pin timing in FX2 cycles").
+# Every edge counts from the moment the FX2 changes its pin (T_RISE and
+# T_FALL 0); the slow rise through the pull-ups is in the limits.
+T_RISE = 0.0        # the LT48 side's edges, counted from the FX2's
+T_FALL = 0.0
+T_STROBE = 0.25     # strobe width (3 cycles)
+T_SETUP = 0.25      # data and nCommand before the release (3 cycles)
+T_HOLD = 0.917      # data and nCommand after the release (11 cycles)
+T_SEND = 0.917      # the first Busy sample after the release (11 cycles)
+BUSY_RISE = 0.59    # Busy rises this long after the release (2 m, measured)
+T_BACK = 0.0        # BackData valid when Busy falls (the CPLD loads both)
+MUX_FALL = 0.068    # BackData valid this long after BackMux falls
+MUX_RISE = 0.236    # ... and after it is released
 T_RSTMIN = 5.3      # nReset: shortest low pulse the LT48 acts on
 DETECT_TAU = 2.0    # 100K into ~20 pF on PD0
-PD2_SETTLE = 1.0    # divider on PD2 after the LT48's nStrobe rises
+PD2_SETTLE = 1.83   # divider on PD2 after the FX2 releases nStrobe
 
 
 class Hardware:
@@ -253,7 +259,7 @@ class Hardware:
                 self.reply = self.next_reply
             byte, command = self.out["data"], 0 if self.out["ncommand"] else 1
             self.received.append((byte, self.out["ncommand"]))
-            self.busy_from = t_lt + T_SEND / 2
+            self.busy_from = t_lt + BUSY_RISE
             self.busy_until = max(self.busy_from + self.busy_us, self.boot_until)
             self.reply_before = self.reply
             self.next_reply = self.response(byte, command)
@@ -283,7 +289,7 @@ class Hardware:
             return 0
         if self.board_powered():
             backmux = self.out["backmux"]
-            settle = (T_RISE if backmux else T_FALL) + T_MUX
+            settle = MUX_RISE if backmux else MUX_FALL
         else:
             backmux, settle = 1, 0      # unpowered open collectors: pulled high
         reply = self.reply if self.t >= self.busy_until else self.reply_before

@@ -6,7 +6,8 @@ sweep (tools/timing_sweep.py), so each step can be compared with the CRO.
   strobe_low  nStrobe low, in the wait loop (TT 2C): the instruction that
               pulls it low ends -> the instruction that releases it ends
   back_data   the read loop (TT 2E): the Busy sample that saw Busy low
-              starts -> the first BackData read starts
+              starts -> the first BackData read starts (0 from version
+              0.23: the read of port D that sees Busy low has bits 3..0)
   back_mux    BackMux pulled low (instruction ends) -> the second BackData
               read starts
   send        nStrobe released (instruction ends) -> the next Busy sample
@@ -27,6 +28,7 @@ from sim_hw import Hardware                                     # noqa: E402
 
 PIN_BUSY_BIT = 0xB7         # IOD.7
 PIN_BACKMUX_BIT = 0x83      # IOA.3
+ACC_7 = 0xE7
 IOD = 0xB0
 NOT_COMMAND = 1
 NIBBLES_NONE, NIBBLES_BOTH = 0, 3
@@ -43,6 +45,7 @@ def run(code, schedule, nibbles):
     marks = {"low": [], "high": [], "busy_low_seen": [], "iod_reads": [], "backmux_low": [],
              "busy_samples": []}
     step = cpu.step
+    last_iod = [None]
 
     def traced(pc):
         op, b1 = cpu.code[pc], cpu.code[pc + 1]
@@ -56,6 +59,10 @@ def run(code, schedule, nibbles):
                 marks["busy_low_seen"].append(start)
         if op == 0xE5 and b1 == IOD:                                    # mov A,IOD
             marks["iod_reads"].append(start)
+            marks["busy_samples"].append(start)
+            last_iod[0] = start
+        if op == 0x30 and b1 == ACC_7 and next_pc != pc + 3:            # jnb ACC.7 taken:
+            marks["busy_low_seen"].append(last_iod[0])                  # that read saw Busy low
         if op == 0xC2 and b1 == PIN_BACKMUX_BIT:                        # clr BackMux
             marks["backmux_low"].append(end)
         if nstrobe_before and not hw.out["nstrobe"]:

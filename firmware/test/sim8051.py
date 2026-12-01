@@ -183,14 +183,16 @@ class CPU:
         self.iram[DPH] = (a >> 8) & 0xFF
         self.iram[DPL] = a & 0xFF
 
-    def movx_read(self):
-        if self.iram[0] != XAUTODAT1_LOW:          # only @R0 is used
-            raise Exception("movx read from %02X" % self.iram[0])
+    def movx_read(self, ri=0):
+        """movx A,@Ri (register bank 0): only XAUTODAT1 is used."""
+        if self.iram[ri] != XAUTODAT1_LOW:
+            raise Exception("movx read from %02X" % self.iram[ri])
         return self.packet_in.pop(0) if self.packet_in else 0xEE
 
-    def movx_write(self, v):
-        if self.iram[0] != XAUTODAT2_LOW:
-            raise Exception("movx write to %02X" % self.iram[0])
+    def movx_write(self, v, ri=0):
+        """movx @Ri,A (register bank 0): only XAUTODAT2 is used."""
+        if self.iram[ri] != XAUTODAT2_LOW:
+            raise Exception("movx write to %02X" % self.iram[ri])
         self.xdata[self.autoptr2] = v
         self.autoptr2 = self.autoptr2 + 1
 
@@ -241,7 +243,7 @@ class CPU:
         0x20: 4, 0x30: 4,                           # jb jnb
         0xD5: 4,                                    # djnz direct
         0x93: 3, 0xA3: 3,                           # movc, inc DPTR
-        0xE0: 2, 0xF0: 2, 0xE2: 2, 0xF2: 2,         # movx
+        0xE0: 2, 0xF0: 2, 0xE2: 2, 0xF2: 2, 0xE3: 2, 0xF3: 2,     # movx
     }
 
     def step(self, pc):
@@ -251,7 +253,8 @@ class CPU:
         if hw:
             b1, b2 = self.code[pc + 1], self.code[pc + 2]
             dest = self.destination(op, b1, b2)
-            hw.before(self, op in (0x20, 0x30, 0xA2, 0x10) and b1 == PIN_BUSY_BIT)
+            hw.before(self, (op in (0x20, 0x30, 0xA2, 0x10) and b1 == PIN_BUSY_BIT)
+                      or (op == 0xE5 and b1 == 0xB0))     # mov A,IOD reads Busy too
             for port in PORTS:                      # pins, also for read-modify-write
                 self.iram[port] = hw.view(self, port)
         next_pc = self.execute(pc)
@@ -342,6 +345,8 @@ class CPU:
         if op == 0xF0: self.movx_write_dptr(self.A); return pc + 1      # movx @DPTR,A
         if op == 0xE2: self.A = self.movx_read(); return pc + 1         # movx A,@R0
         if op == 0xF2: self.movx_write(self.A); return pc + 1           # movx @R0,A
+        if op == 0xE3: self.A = self.movx_read(1); return pc + 1        # movx A,@R1
+        if op == 0xF3: self.movx_write(self.A, 1); return pc + 1        # movx @R1,A
 
         # Logic and arithmetic (only C is modelled)
         if op == 0x54: self.A &= b1; return pc + 2                      # anl A,#data

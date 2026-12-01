@@ -32,8 +32,11 @@ Driver Board and LT48 connected, LT48 powered, ZIF socket EMPTY):
                                  [--label TEXT]
     python tools/timing_sweep.py --set a=N,b=N,... [--base ...] [--rounds R]
                                  [--count N] [--label TEXT]
-NAME: strobe_low, back_data, back_mux, send; and for test plan 7.4 setup,
-late, hold and narrow (nStrobe low 2 cycles, the byte out before it) (variants of the wait loop, never shipped: the data changes
+NAME: strobe_low, back_data, back_mux, send (from version 0.23: extra
+cycles in the strobe, the BackMux wait and before the first Busy sample;
+back_data only in the slow read of the over/last opportunities); and for
+test plan 7.4 setup, late, hold and narrow, which exist only in version 0.22
+(the firmware refuses them since) (nStrobe low 2 cycles, the byte out before it) (variants of the wait loop, never shipped: the data changes
 N + 2 cycles before or after the release; hold only with the 00/FF and 55/AA
 patterns, whose next byte is the complement). --to defaults to the shipped
 value, or the base value if that is larger. The second form soaks one variant

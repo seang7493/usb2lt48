@@ -1875,3 +1875,27 @@ for that ("The reset blackout and component tolerance"). At most 3 x
   row all confirmed at the first attempt: Busy after the NOP 251.8..252.1
   ms (about 8 ms less than with 66 ms: the same boot, the NOP later), soft
   reset 239.0 ms, about 566 ms per reset.
+
+### Extension v0.23: the byte loops per kind of read (2026-12-01, test plan 7.5)
+
+The owner's design (`docs/notes/extension-notes.md`, "The byte loops per
+kind of read"): nCommand fixed after the first strobe, one loop per kind
+of read, bits 3..0 with the Busy sample, inline fetch and store, pin
+timing from the 150 % table. The emulator's LT48 model now checks the
+margined 2 m limits from the FX2's pin changes (strobe and setup 0.25 us,
+hold and first Busy sample 0.917 us, Busy rising 0.59 us after the
+release, BackData valid when Busy falls); v0.22 passed it unchanged.
+
+- Emulator: all 622 checks pass (new: ArrayRead with bits 3..0 only,
+  7..4 only, none; OverlappedWait's over byte; a 278-byte packet whose
+  OutBytes are taken across 256). Periods: the table in the extension
+  notes.
+- On the LT48 (1.8 m): loader self-test and damage test, `test_shim_hw`
+  (Echo Many 500 strobes in 2.3 ms), `test_timing check` (6 runs), a
+  120 s `test_shim_stress`: no failures, 14,394 planted failing vectors
+  reported exactly; echo38 6.05 us per strobe (v0.21 10.99), vectors 7.57
+  (9.92), 15.7 million strobes (10.6 million).
+- FPGA bytes D0h through the DLL, 256 per call (`fpga_pump`): TT 2C 8.54
+  us per strobe (v0.21 8.52: no change), 2E 9.81 (11.23), 2D 10.43
+  (11.30). The wait loop's gain does not show through the DLL; to be
+  looked at on the pins.

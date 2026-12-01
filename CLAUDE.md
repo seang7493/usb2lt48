@@ -414,6 +414,12 @@ can hang until the adapter is unplugged.
   cycles; the spec's limits and `extension-notes.md` ("Pin timing in FX2
   cycles") use it. **Extension v0.22**: LT48_RESET waits 74 ms (T_blackout
   71 ms with the margin; was 66 ms); 30 resets confirmed at the first try.
+  **Extension v0.23**: new byte loops (owner's design): nCommand fixed
+  after the first strobe, a loop per kind of read (send, low, high, both,
+  test), bits 3..0 with the Busy sample, inline fetch/store, pin timing
+  from the 150 % table; emulator LT48 model checks those limits. Command
+  bytes up to ~50 % faster (emulator), stress echo38 6.05 us per strobe
+  (was 10.99); FPGA wait loop through the DLL unchanged (to look at).
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 

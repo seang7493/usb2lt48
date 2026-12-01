@@ -585,6 +585,13 @@ read 8.58, test every byte 9.67, every 8th 7.25 us per strobe; at Busy
 Through the DLL: TT 2C 8.52, 2E 11.23, 2D 11.30 us per strobe. Every
 delay at its shortest passes at 1.8 m (300,000 strobes).
 
+After, extension v0.23 (the byte loops per kind of read; findings,
+"Extension v0.23"): emulator at Busy 4.8 us wait 6.50, read bits 3..0
+6.59, both 7.34, test every byte 8.17, every 8th 6.68 us; at Busy 2.0 us
+3.67, 4.09, 4.34, 6.43, 3.95 us. Through the DLL: TT 2C 8.54, 2E 9.81, 2D
+10.43 us per strobe; `test_shim_stress` echo38 6.05 (v0.21: 10.99),
+vectors 7.57 (9.92) us. On the pins (scope): to do.
+
 ## 8. Layer 5: LT48WDR.exe
 
 - Program, read and verify real chips from several device families.

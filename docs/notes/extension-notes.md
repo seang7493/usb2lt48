@@ -355,6 +355,49 @@ The hold, the latch point and the first Busy sample grow by about 2.5
 cycles per metre before the margin. Not measured: nCommand's setup and
 hold (taken as the data lines', behind the Driver Board's latch).
 
+### The byte loops per kind of read (v0.23)
+
+`strobes_on_pins` (first page) only jumps to `pins_first_strobe` in the
+second page, where the loops are (owner's design, 2026-12-01):
+
+- **nCommand out of the loops.** The first strobe of an operation (often
+  the only command byte) is made in `pins_first_strobe` with its own
+  nCommand level; a hold time after its release nCommand is set once to
+  the level for the rest (it only stays or rises: "cc"), then the loop
+  for the mid action runs with nCommand fixed.
+- **One loop per kind of read:** `send` (mid wait), `low` (bits 3..0 or
+  none), `high` (bits 7..4), `both`, and `test` (ArrayTest: a due test
+  decides before the strobe; the strobes in between as in `send`).
+- **Bits 3..0 with the Busy sample:** the read loops poll with
+  `mov A,IOD` / `jnb ACC.7`, so the read that sees Busy low holds bits
+  3..0 (T_back 0, parallel spec 5.1). Bits 7..4: BackMux low while
+  nStrobe is low, one read; BackMux high again after the release.
+- **Inline fetch and store:** R0 stays on XAUTODAT1, R1 on XAUTODAT2;
+  `take_out_bytes` takes the OutBytes off the packet count once, before
+  the loop. No calls in the loops but `wait_on_pins` after the fast poll.
+- **Pin timing** from the FX2-cycle table above (150 %, 2 m): the pads
+  (`LOOP_SETUP_PAD` and so on) add only what the instructions around them
+  do not give; the emulator's LT48 model now checks those limits from the
+  FX2's own pin changes and counts `mov A,IOD` as a Busy sample.
+  `measure_delays.py`: strobe 5, Busy low to bits 3..0 0, BackMux low to
+  bits 7..4 2, release to the first Busy sample 18 cycles.
+- The setup/hold sweep variants of 7.4 were in the v0.22 wait loop and
+  are gone; assembling with them stops with an error.
+
+Emulator periods per strobe (`measure_turnaround.py`), v0.22 -> v0.23:
+
+| Loop | Busy 2.0 us | Busy 4.8 us |
+|---|---|---|
+| wait | 4.75 -> 3.67 us | 7.25 -> 6.50 us |
+| read, bits 3..0 | 8.56 -> 4.09 | 8.58 -> 6.59 |
+| read, both nibbles | 8.56 -> 4.34 | 8.58 -> 7.34 |
+| test every byte | 9.00 -> 6.43 | 9.67 -> 8.17 |
+| test every 8th | 5.78 -> 3.95 | 7.25 -> 6.68 |
+
+The turnaround includes the poll's latency (a jnb samples, then takes its
+4 cycles to branch). The test loop's work after the release (count, due
+check, fetch, head start) is longer than a 2 us Busy: still to tighten.
+
 ### For the byte-loop optimisation (after test plan 7.4)
 
 To look at when the loops are reworked, once the timings are measured:

@@ -777,6 +777,26 @@ t("defaults again, then period 1 fails at the second byte",
   [SUCCESS, 0x72, SUCCESS, 0x73] + reply(ASSERT_FAILED, 0x74, 2, [0x00]))
 check("  counter reset by the test", var("check_counter", 2), 0)
 
+# Version 0.23: the byte loops per kind of read (loop_low, loop_high, and
+# loop_both above), and take_out_bytes across a multiple of 256.
+t("ArrayRead, bits 3..0 only: they come with the Busy sample (loop_low)",
+  data(opcode(ARRAY_READ, nibbles=NIBBLE_LOW), 0x75, 3, [0x12, 0x34, 0x56]),
+  reply(SUCCESS, 0x75, 3, [0xF2, 0xF4, 0xF6]))
+t("ArrayRead, bits 7..4 only: BackMux low in the strobe (loop_high)",
+  data(opcode(ARRAY_READ, nibbles=NIBBLE_HIGH), 0x76, 3, [0x12, 0x34, 0x56]),
+  reply(SUCCESS, 0x76, 3, [0x1F, 0x3F, 0x5F]))
+t("ArrayRead, no nibble: all 1s",
+  data(opcode(ARRAY_READ, nibbles=NIBBLES_NONE), 0x77, 2, [0x12, 0x34]),
+  reply(SUCCESS, 0x77, 2, [0xFF, 0xFF]))
+t("OverlappedWait: the over byte (the last reply, 34h), then both nibbles",
+  data(opcode(OVERLAPPED_WAIT), 0x78, 3, [0x5A]), reply(SUCCESS, 0x78, 3, [0x34, 0x5A, 0x5A]))
+check("BackMux left high", hw.out["backmux"], 1)
+long1 = [(i * 7) & 0xFE for i in range(150)]
+long2 = [(i * 11 + 1) & 0xFF for i in range(120)]
+t("two operations in a 278-byte packet: the OutBytes taken across 256",
+  data(opcode(FINAL_WAIT), 0x79, 150, long1) + data(opcode(ARRAY_READ), 0x7A, 120, long2),
+  reply(SUCCESS, 0x79, 150) + reply(SUCCESS, 0x7A, 120, long2))
+
 hw.busy_us = 5000
 t("BusyDurationTimeout 250 (1 ms)", config(BUSY, 24, 250), [SUCCESS, 24])
 timed("the LT48 stays busy 5 ms: BUSY_TIMEOUT after >= 1 ms",
@@ -947,7 +967,9 @@ check("stock operands", led_operands(), STOCK_OPERANDS)
 
 group("CHECK_EXTENSION outside the mode")
 check("the hex file carries the CRC (CRC over everything = 0)", add_crc.crc16(checked), 0)
-timed("pure check: CRC matches", config(CHANGE_MODE, 1, LEAVE | CHECK), [SUCCESS, 1], 10000, 30000)
+# The CRC runs over all of the extension's code: the time grows with it
+# (version 0.23: about 35 ms).
+timed("pure check: CRC matches", config(CHANGE_MODE, 1, LEAVE | CHECK), [SUCCESS, 1], 10000, 50000)
 t("check, then loopback", config(CHANGE_MODE, 2, ENTER_LOOPBACK | CHECK), [SUCCESS, 2])
 check("in loopback", var("mode_flags"), ENTER_LOOPBACK)
 t("leave with the check", config(CHANGE_MODE, 3, LEAVE | CHECK), [SUCCESS, 3])
