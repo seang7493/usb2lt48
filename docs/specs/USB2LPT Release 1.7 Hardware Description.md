@@ -103,7 +103,13 @@ Pin allocations have been made such that **PA** has the same bit layout as the t
 
 The Driver Board has two LVC07A Hex Open Collector driver ICs and one LVC02A Quad NOR logic gate to implement a latch on the nCommand signal as described in [1], section "5.2 External nCommand latch". These ICs draw extremely little power and are powered directly from the PD1 logic driver output.
 
-**Why open-collector drivers.** The LT48 pulls its inputs up to 5V with its own resistors. Connected directly to the FX2, every data and control line that the FX2 drives high conducts current from those pull-ups into the FX2's 3.3V supply rail, and the rail rises (footnote (1) in section 4). This was observed on the USB2LPT connected directly to the LT48, before the Driver Board was built. The open-collector outputs of the Driver Board only ever pull a line low or release it, so the LT48's pull-ups never reach the FX2's supply.
+**Why open-collector drivers.** The LT48 pulls its inputs up to 5V with its own resistors, 1000 Ohms on each of the twelve lines the PC drives (eight data lines, nStrobe, nReset, nCommand and BackMux; [1] section 3). The Driver Board stands between them and the FX2 for three reasons:
+
+1. **No current into the FX2's supply.** Connected directly to the FX2, every line that the FX2 drives high conducts current from those pull-ups into the FX2's 3.3V supply rail, and the rail rises (footnote (1) in section 4). This was observed on the USB2LPT connected directly to the LT48, before the Driver Board was built.
+2. **No current into an LT48 that is switched off.** A line driven high into an unpowered LT48 would feed current through its input protection diodes into its 5V rail, which [1] (section 3) warns can damage it.
+3. **The FX2's pins kept within their current rating.** A line held low sinks the pull-up's current: 5mA per line at 0V, up to 60mA with all twelve low. That is more than the FX2's port pins are rated to sink (4mA each, CY7C68013A datasheet; T.B.C.).
+
+The open-collector outputs of the Driver Board only ever pull a line low or release it: the LT48's pull-ups never reach the FX2's supply, nothing drives an unpowered LT48, and the low-level current flows through the LVC07A drivers instead of the FX2's pins.
 
 **CAUTION** DB25 pins 21, 22 and 23 are normally ground connections for regular parallel devices (including the LT48). As such, if any regular parallel device is connected to the DB25 connector without the Driver Board present, these pins will be short-circuited to ground. Setting pin PD1 to logic high while it is short circuited to ground will cause excessing currents to flow and could damage the MCU. In light of this some checks are required before setting PD1 logic high to power the driver board.
 

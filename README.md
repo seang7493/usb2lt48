@@ -33,8 +33,11 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   whole block costs one USB round trip instead of one per byte. Nothing is
   flashed: unplug the adapter and it's back to stock.
 - **Driver board** (`driver_board/`): sits between the adapter and the LT48.
-  74LVC07 open-collector drivers towards the LT48, a latch on the return
-  path, and detection of the board and of a powered LT48.
+  74LVC07 open-collector drivers towards the LT48, a latch on nCommand,
+  and detection of the board and of a powered LT48. The open-collector
+  drivers keep the LT48's 1 kOhm pull-ups from feeding the FX2's 3.3 V
+  supply, never drive an LT48 that is switched off, and sink the pull-ups'
+  current instead of the FX2's pins (hardware description, section 5).
 
 ## Current state
 
