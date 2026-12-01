@@ -340,8 +340,18 @@ To look at when the loops are reworked, once the timings are measured:
   nStrobe release instead; the test loop's failure exit must then release
   it too. The LT48 sees BackMux high at about 1.1..1.3 V, about 0.1 us
   after release (findings, "Timing characterisation at 1.8 m").
-- The T_back and BackMux-low waits, from the measured values and a margin
-  rule instead of the spec's guesses.
+- **The first nibble comes with Busy** (owner, 2026-12-01): the CPLD
+  loads the back data register and clears Busy in one operation, so
+  BackData are valid when Busy falls (parallel spec 5.1, T_back 0; on the
+  pins the data is there about 0.1 us before Busy, at 0 m and 1.8 m: both
+  are push-pull from the LT48 through the same path). Busy (PD7) and
+  BackData 4..1 (PD6..PD3) are on one port: the poll's own read of port D
+  that sees Busy low already holds bits 3..0 (BackMux rests high). Poll
+  with `mov A,IOD` and keep A instead of `jnb PIN_BUSY`; the T_back wait
+  and the first nibble read go away, only BackMux low, T_mux and the
+  second read remain.
+- The BackMux-low wait, from the measured values (15..44 ns) and a margin
+  rule instead of the spec's guess.
 - Specialised loops per mid action with the byte fetch and store inlined
   (the work after a release ran past short Busy times).
 

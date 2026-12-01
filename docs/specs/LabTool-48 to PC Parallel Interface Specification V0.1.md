@@ -124,7 +124,7 @@ n.b. The value on the **Data N** pins is clocked into a register inside the LT48
 >
 > So... when sending data to the LT48, Setup the data and let it settle **T_setup**. Generate a strobe, then spin for a while to let the strobe be received and the Busy signal to come back. Only then start polling the Busy signal.   
 
-After the **Busy** pin returns low and before another rising edge is applied to the **nStrobe** pin, return data may be read by the PC. Nibbles can be read in any order and there are no side-effects inside the LT48 associated with reading a nibble (or not). **BackData N** becomes valid **T_back** maximum after **Busy** returns low. After a change to **BackMux**, **BackData N** becomes valid **T_mux** later. The return data is held in a byte-wide register that will be loaded by the LT48 firmware coincident with the **Busy** pin being cleared. Continued reading of the same nibble-pair will return the same data byte. For a new data byte to become available, a new **nStobe** rising edge must be applied and **Busy** must once again return low.
+After the **Busy** pin returns low and before another rising edge is applied to the **nStrobe** pin, return data may be read by the PC. Nibbles can be read in any order and there are no side-effects inside the LT48 associated with reading a nibble (or not). **BackData N** are valid when **Busy** returns low (**T_back** 0 ns): the CPLD loads the back data register and clears **Busy** in one operation, whatever supplies the data (the command interpreter, the FPGA, or code run by the interpreter). Measured, the new data is on the pins about 0.1 us before **Busy** falls. After a change to **BackMux**, **BackData N** becomes valid **T_mux** later. The return data is held in a byte-wide register that will be loaded by the LT48 firmware coincident with the **Busy** pin being cleared. Continued reading of the same nibble-pair will return the same data byte. For a new data byte to become available, a new **nStobe** rising edge must be applied and **Busy** must once again return low.
 
 The LT48 has a best-case turn-around time from returning data to the PC and accepting new data. This turn-around time **T_turn** defines the maximum transfer rate when streaming data to or from the FPGA. The command interpreter will often be slower. **T_fpga** is the minimum period for the transfer of bytes to and from the FPGA. This sets the maximum theoretical transfer rate over the interface, assuming the LT48 never has to wait for the PC to provide data.
 
@@ -134,33 +134,32 @@ If the PC does not need to send data while receiving bytes from the LT48, it wil
 
 If the PC does not require the return data (or padding), it does not need to be read or acknowledged in any way. In many cases, faster throughput can be obtained by not reading returned data, or only reading one of the high or low nibbles.
 
-| Name     |   Value | Description
-|:---------|--------:|:------------------------
-| T_strobe |  500 ns | Minimum stobe pulse width, nStrobe falling edge to nStrobe rising edge
-| T_setup  |  100 ns | Minimum setup time, Data N and nCommand before nStobe rising edge
-| T_hold   |  300 ns | Minimum hold time, Data N after nStrobe rising edge
-| T_chold  |    0 ns | Minimum hold time, nCommand after Busy falling edge
-| T_persist|   50 ns | Minimum reaction delay, nStrobe rising to (previous cycle) Busy invalid  
-| T_send   |  200 ns | Minimum wait time after nStrobe rising edge before sampling Busy
-| T_back   |  500 ns | Minimum wait time after Busy falling before sampling BackData N
-| T_mux    |  100 ns | Maximum propagation delay BackMux to BackData
-| T_turn   |  250 ns | Maximum PC delay between Busy Low and the next nStrobe rising edge for maximum throughput
-| T_fpga   |  4.5 us | Minimum FPGA data pump period, assumes PC response <= **T_turn**
-| T_rise_0 |  830 ns | (1) Typical latency from register hign to pin high voltage.
-| T_fall_0 |  400 ns | (1) Typical latency from register low to pin low voltage. 0 meters of cable.
-| T_rstmin |  5.3 us | Debounce time on nReset pin. Minimum pulse width.
-| T_boot   |  240 ms | (2) Nominal time for firmware bootstrap to run, the same as **T_sreset**. (firmware dependent)
-| T_sreset |  240 ms | (2) Soft reset: **Busy** held high on the byte after **LABTOOL_OP_50**,AA,55 (section 7)
+| Name     |   Value | Measured, 0 m | Measured, 1.8 m | Description
+|:---------|--------:|:--------------|:----------------|:------------------------
+| T_strobe | T.B.D.  | 167 ns taken (3) | 167 ns taken (3) | Minimum strobe pulse width, nStrobe falling edge to nStrobe rising edge
+| T_setup  | T.B.D.  | a change 167 ns before the release taken (4) | the same (4) | Minimum setup time, Data N and nCommand before the nStrobe rising edge (a change while nStrobe is low is allowed)
+| T_hold   | T.B.D.  | 250 ns: the byte is taken 167..250 ns after the release (4) | 667 ns: taken 500..667 ns after the release (4) | Minimum hold time, Data N after the nStrobe rising edge (the release)
+| T_chold  |    0 ns | | | Minimum hold time, nCommand after Busy falling edge
+| T_persist| T.B.D.  | Busy rises 171 ns after nStrobe passes 1.5 V (50..57 ns after 3.0 V) | 351 ns (90..98 ns after 3.0 V) | Minimum reaction delay, nStrobe rising to (previous cycle) Busy invalid
+| T_send   | T.B.D.  | as T_persist | as T_persist | Minimum wait time after nStrobe rising edge before sampling Busy
+| T_back   |    0 ns | BackData change 99 ns before Busy falls | 94..96 ns before | BackData N are valid when Busy falls (see above): no wait after Busy falling
+| T_mux    | T.B.D.  | 15..20 ns (BackMux falling); BackMux rising seen below 2 V | 41..44 ns; BackMux rising seen at about 1.1..1.3 V | Maximum propagation delay BackMux to BackData
+| T_turn   | T.B.D.  | | | Maximum PC delay between Busy Low and the next nStrobe rising edge for maximum throughput
+| T_fpga   | T.B.D.  | | Busy high 4.67..5.08 us per FPGA byte | Minimum FPGA data pump period, assumes PC response <= **T_turn**
+| T_rise_0 |         | nStrobe 483..489 ns, Data 434..450 ns, nCommand 426..458 ns, BackMux 431..465 ns | nStrobe 1.02..1.16 us, Data 1.06..1.09 us, nCommand 0.67..0.82 us, BackMux 0.84..1.0 us | (1) Rise time (10..90 %) of the lines the PC drives (pull-up only)
+| T_fall_0 |         | 7.4..7.9 ns (nCommand 14 ns) | 3.3..4.8 ns (nCommand 3 ns) | (1) Fall time (10..90 %) of the lines the PC drives
+| T_rstmin |  5.3 us | | | Debounce time on nReset pin. Minimum pulse width.
+| T_boot   |  240 ms | | | (2) Nominal time for firmware bootstrap to run, the same as **T_sreset**. (firmware dependent)
+| T_sreset |  240 ms | | | (2) Soft reset: **Busy** held high on the byte after **LABTOOL_OP_50**,AA,55 (section 7)
 
-(1) rise and fall times specified for 0 meters of cable, NXP LVC07A Open-Collector driver ICs. \
-(2) Measured once, firmware version 2.20 (239 ms, after **LABTOOL_OP_50**). After a hard reset, **Busy** returned low about 326..355 ms after the nReset edge (section 5.3). 
-Timings are specified at the connector pins. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
+(1) Driven by NXP 74LVC07A open-collector drivers on the PC side; the rising edge is set by the LT48's pull-ups and the capacitance of the inputs and the cable. Busy and BackData are driven both ways by the LT48: about 10..17 ns rise and fall at both lengths. \
+(2) Measured once, firmware version 2.20 (239 ms, after **LABTOOL_OP_50**). After a hard reset, **Busy** returned low about 326..355 ms after the nReset edge (section 5.3). \
+(3) The shortest pulse the PC side could make (2 cycles of the FX2 at 48 MHz): taken without error; the LT48's own minimum is lower and not known. At 1.8 m it was low about 340 ns at 1.5 V at the connector. \
+(4) Times from the PC releasing **nStrobe** (the start of its rising edge). The LT48 latches the data when **Busy** rises, so the window moves with the rise of **nStrobe**: about 0.21 us later per metre of cable (two lengths measured).
 
-What the measurements say about these values (one LT48, firmware version 2.20, at the LT48's connector with no cable unless stated; `docs/notes/usb2lpt-findings.md`, test plan 7.3):
+Timings are specified at the connector pins: with a cable, at the PC's end of it. Any program should take into account, latencies between setting a register bit and that bit appearing on the pin.
 
-- **Agree with measurements:** **T_send** (**Busy** rose about 160 ns after **nStrobe** crossed 1.5 V rising), **T_back** (the new back data was on the pins about 0.1 us *before* **Busy** fell, on command and FPGA strobes), **T_mux** (about 25 ns), **T_rise_0** (**nStrobe** at 5.0 V about 740..790 ns after its release), **T_rstmin** (the reset starts about 5.4 us after the falling edge of **nReset**), **T_boot** and **T_sreset**.
-- **T_fpga:** **Busy** was high for 4.67..5.08 us per FPGA byte (section 6), a little more than the 4.5 us given.
-- **Not measured as limits:** **T_strobe**, **T_setup**, **T_hold**, **T_chold**, **T_persist**, **T_turn** and **T_fall_0** (T.B.C.). The USB2LT48 firmware keeps well clear of them: strobes about 0.9 us low, setup and hold of several microseconds, all of it run without errors through 1.8 m and 3 m cables.
+The measured columns are from one LT48, firmware version 2.20, at the connector, times at 1.5 V unless stated (`docs/notes/usb2lpt-findings.md`, test plan 7.4). The values marked T.B.D. are limits a PC must keep; they will be set from the measurements with a safety margin, still to be decided. **T_rstmin**, **T_boot** and **T_sreset** agree with the measurements (section 5.3).
 
 ### 5.2. External nCommand latch (optional)
 
