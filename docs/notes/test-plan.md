@@ -507,16 +507,16 @@ the delay defaults with a safety margin (how much is T.B.D.), the
 hardware description FIXMEs, and whether the measured LT48 reactions
 confirm the T.B.C. values of the parallel spec.
 
-### 7.4 Timing characterisation at 0 m and 1.8 m
+### 7.4 Physical timing characterisation at 0 m and 1.8 m
 
 The timings of the parallel spec (section 5.1) are guesses, and the
-shipped delays follow them: every delay at the firmware's shortest setting
-already passes from 0 m to 3 m (7.2, `docs/notes/cable-length.md`). Before
-the byte loops are optimised further, each timing is measured as
-accurately as the equipment allows, with no cable and with the 1.8 m
-cable, so the spec gets measured values and the firmware's delays can be
-set from them (owner, 2026-12-01). Two cable lengths give a straight-line
-estimate for others, checked against the 3 m result.
+shipped delays follow them. Before the byte loops are optimised, what the
+LT48 and the cable physically do is measured as accurately as the
+equipment allows, with no cable and with the 1.8 m cable, so the spec
+gets measured values and the firmware's delays can be set from them
+(owner, 2026-12-01). Two cable lengths give a straight-line estimate for
+others. Only what does not depend on the firmware belongs here; how fast
+the firmware is goes to 7.5 (owner, 2026-12-01).
 
 **Reference point: the Driver Board's LT48 connector**, at both lengths
 (owner). With no cable it is the LT48's own connector, the spec's
@@ -538,28 +538,51 @@ separately for a bit going high (pull-up only, slow) and going low
 alone 1 ns per sample from 500 ns/div, CH1 + CH2 2 ns from 1 us/div, one
 channel from each pair or all four 4 ns; the record is tb/500 per sample
 down to that limit. So captures use CH1 alone or CH1 + CH2, the others
-off, and take the interval from that table. Several shots per point
-(minimum, mean, maximum); the traffic runs as long as needed.
+off. Several shots per point (minimum, mean, maximum). Sweeps resolve one
+FX2 cycle (83 ns).
 
-| What | How | Parallel spec |
-|---|---|---|
-| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 |
-| Shortest strobe | Firmware variants, strobe low from 2 cycles (167 ns at the FX2) up: pass or fail with the LT48's own check (`test_timing`), and the pulse's width and depth on the scope | T_strobe |
-| Data and nCommand setup | New variant: the byte (or nCommand) changes d cycles before nStrobe rises (while it is low, strobe width fixed); sweep d down to 0 and past the release: the LT48's check tells which byte it took. Rising and falling bits separately | T_setup |
-| Hold | New variant: the next byte goes out d cycles after nStrobe rises; sweep d from 0 | T_hold, T_chold (the board's latch) |
-| nStrobe rising to Busy rising | Scope | T_send, T_persist |
-| Busy falling and BackData | Scope: BackData change to Busy falling (96 ns before, at 1.8 m) | T_back |
-| BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux |
-| Fastest turnaround the LT48 takes | Busy falling to the next nStrobe rising, as short as the FX2 can make it; the FPGA byte period then | T_turn, T_fpga |
+| What | How | Parallel spec | 1.8 m | 0 m |
+|---|---|---|---|---|
+| Rise and fall of nStrobe, Data, nCommand, BackMux (FX2 driven), Busy, BackData (LT48 driven) | Scope: 10-90 % and the threshold crossings | T_rise_0, T_fall_0 | done | to do |
+| nStrobe rising to Busy rising | Scope | T_send, T_persist | done | to do |
+| Busy falling and BackData | Scope: BackData change to Busy falling | T_back | done | to do |
+| BackMux to BackData | Scope, both directions (rising: pull-up only) | T_mux | done | to do |
+| When the LT48 takes the byte (setup, hold) | Wait-loop variants `setup`, `late`, `hold` (`tools/timing_sweep.py`): the data changes N + 2 cycles before or after the release; the LT48's own receive check tells which byte it took | T_setup, T_hold | done | to do |
+| Narrowest strobe the LT48 takes | A variant as short as the FX2 can make it (2 cycles, 167 ns: the byte out before the strobe); pass or fail, and the pulse on the scope. Only a bound if it passes | T_strobe | to do | to do |
 
 The FX2's own sample moments are not visible; they are cycle counts from
-visible edges (7.3).
+visible edges (7.3). The LT48's own turnaround limit (T_turn, T_fpga)
+cannot be found from the FX2 side beyond what Busy shows: Busy high per
+FPGA byte is the LT48's figure (findings: 4.67..5.08 us).
 
 **Results** go to `docs/notes/usb2lpt-findings.md`, one table per cable
-length. Then, with the owner: a margin rule (T.B.D.), the parallel spec's
-table rewritten with measured values (marked as measured on one LT48,
-firmware 2.20), and the firmware delays set from it. Only after that the
-byte-loop work (specialised loops per mid action).
+length (1.8 m: "Timing characterisation at 1.8 m", "Shortest strobe,
+setup and hold at 1.8 m"). Then, with the owner: a margin rule (T.B.D.),
+the parallel spec's table rewritten with measured values (marked as
+measured on one LT48, firmware 2.20), and the firmware delays set from
+it.
+
+### 7.5 Performance: before and after the byte-loop optimisation
+
+How fast the firmware moves bytes, measured on the same set-up before and
+after the byte-loop work (specialised loops per mid action, the delays
+from 7.4, the BackMux order: `docs/notes/extension-notes.md`, "For the
+byte-loop optimisation"), so the improvement is quantified (owner,
+2026-12-01). 1.8 m cable, shipped build of each version.
+
+| What | How |
+|---|---|
+| Turnaround (Busy falling to the next release) and period per strobe, for each mid action (wait, read, test every byte, test every 8th byte) | Emulator: `firmware/test/measure_turnaround.py` at Busy 2.0 us (command bytes) and 4.8 us (FPGA bytes) |
+| The same on the pins | Scope, nStrobe and Busy (CH1 + CH2): Echo Many (command bytes) and FPGA bytes D0h with TT 2C, 2D (vectors of 1), 2E |
+| Per strobe through the DLL, USB included | `fpga_pump` modes 2c, 2d, 2e (5 s each), Echo Many; `test_shim_stress` rates per round type |
+| The firmware's shortest delays | `tools/timing_sweep.py --set` with every delay at its shortest: passes or not |
+
+Baseline, extension v0.21 (findings, "FPGA bytes with a read on every
+byte", "Echo Many on the scope"): emulator at Busy 4.8 us wait 7.25,
+read 8.58, test every byte 9.67, every 8th 7.25 us per strobe; at Busy
+2.0 us wait 4.75, read 8.56, test every byte 9.00, every 8th 5.78 us.
+Through the DLL: TT 2C 8.52, 2E 11.23, 2D 11.30 us per strobe. Every
+delay at its shortest passes at 1.8 m (300,000 strobes).
 
 ## 8. Layer 5: LT48WDR.exe
 

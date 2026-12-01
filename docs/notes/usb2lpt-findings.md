@@ -1741,9 +1741,10 @@ stated; 10-90 % between the measured low and high levels.
 - A high D0 dips to 3.2..3.8 V for about 20 ns when nStrobe falls, then
   overshoots to about 6 V and rings about 4.2..4.4 V until the byte goes
   out; early in the strobe, long before Busy latches the data.
-- Still to do for 7.4 at 1.8 m: the firmware-variant sweeps (shortest
-  strobe; setup and hold from nStrobe rising) and the fastest
-  turnaround. Then all of it at 0 m.
+- Setup and hold: "Shortest strobe, setup and hold at 1.8 m" below.
+  Still to do for 7.4: the narrowest strobe the LT48 takes, then all of
+  it at 0 m. The firmware's speed (turnaround, periods) is test plan 7.5,
+  before and after the byte-loop work.
 
 ### Shortest strobe, setup and hold at 1.8 m (2026-12-01, test plan 7.4)
 
