@@ -543,9 +543,6 @@ receive_fill:       DS  1       ; 1 bits for the nibbles not read
 test_mask_lo:       DS  1       ; 1 bits where bits 3..0 are not tested, in
 test_mask_hi:       DS  1       ; the BackData layout (bit j on PD(j+3)), and
                                 ; on the other port D bits; the same for 7..4
-array_test_byte:    DS  1       ; ArrayTest: the byte of the last test this
-                                ; operation performed, 00h if none (the
-                                ; reply's one InByte, version 0.26)
 variables_end:                  ; must stay at or below 20h
         IF variables_end > 20h
         $ERROR (variables overflow register banks 1..3)
@@ -583,6 +580,10 @@ test_count:         DS  2       ; AssertionCheckCounter - AssertionCheckPeriod
                                 ; (little-endian): a test is due when it
                                 ; counts up to 0 (test_counter_back)
 minus_period:       DS  2       ; 0 - AssertionCheckPeriod: test_count again
+; Per ArrayTest operation
+array_test_byte:    DS  1       ; the byte of the last test this operation
+                                ; performed, 00h if none (the reply's one
+                                ; InByte, version 0.26)
 more_variables_end:             ; must stay at or below 80h
         IF more_variables_end > 80h
         $ERROR (variables overflow into the stock firmware's stack)

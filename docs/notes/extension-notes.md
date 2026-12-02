@@ -430,8 +430,8 @@ Cost (emulator, `measure_turnaround.py`): one cycle before the strobe
 (`mov R7, A`) and two after the release, per tested byte. Test every byte at
 Busy 2.0 us 5.44 -> 5.69 us per strobe (the work after the release is
 past Busy there); averaged over Busy 3.0..5.6 us the turnaround is 0.05 us
-longer; period 8 unchanged within the poll's jitter. `array_test_byte` took
-the last free byte below 20h (1Fh); 7Eh and 7Fh are still free.
+longer; period 8 unchanged within the poll's jitter. `array_test_byte` is at 7Eh
+(only 7Fh is left above 60h); 1Fh, the last byte below 20h, stays free.
 
 ### For the byte-loop optimisation (after test plan 7.4)
 
