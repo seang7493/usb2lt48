@@ -479,8 +479,8 @@ can hang until the adapter is unplugged.
   VirtualQuery shows readable memory without PAGE_GUARD (owner). Other
   `\\.\` device names pass to Windows as before but are recorded (log and
   capture). Readers: `tools/u48_capture_dump.py`; Wireshark Lua dissector
-  `tools/wireshark/usb2lt48.lua`, **not yet tried in Wireshark** (not
-  installed). Tried: test_shim_hw with capture, a test of the other paths
+  `tools/wireshark/usb2lt48.lua`, tried with Wireshark 4.6.10 (installed
+  2026-12-02, file-only, no Npcap; `C:\Program Files\Wireshark\tshark.exe`). Tried: test_shim_hw with capture, a test of the other paths
   (other device, unknown IOCTL, undefined TT, NULL / unset / guard-page
   pointers); XP build passes (GetVersionExA, VirtualQuery added to the
   reviewed list). **Pass-through** (owner, for compatibility checks):

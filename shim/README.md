@@ -84,8 +84,10 @@ wireshark -X lua_script:tools\wireshark\usb2lt48.lua CAPTURE.pcapng
 ```
 
 The Lua dissectors (`u48di` for the driver interface, `usb2lt48` for the
-USB packets; filters such as `u48di.tt == 0x2c`) are not yet tried in
-Wireshark.
+USB packets; filters such as `u48di.tt == 0x2c`, `u48di.kind == 6`,
+`usb2lt48.rc != 0`) are tried with Wireshark 4.6.10 (`tshark -X
+lua_script:...`). Reading captures needs no Npcap: Wireshark installed
+without it opens files.
 
 A capture grows quickly (about 1 KB per transfer with its packets, each
 written and flushed at once): use it for a run that shows the problem, not

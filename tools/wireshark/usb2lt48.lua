@@ -131,8 +131,8 @@ function di.dissector(tvb, pinfo, tree)
     local at = 12
     local info = KINDS[kind] or ("kind " .. kind)
     if kind == 7 then
-        local text = tvb(at):string()
-        t:add(f.text, tvb(at))
+        local text = tvb(at):string():gsub("%s+$", "")    -- the log line's own newline
+        t:add(f.text, tvb(at), text)
         info = "NOTE " .. text
     elseif kind == 1 then
         t:add_le(f.handle, tvb(at, 4)); t:add_le(f.taken, tvb(at + 4, 4))
