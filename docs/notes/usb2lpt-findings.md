@@ -1963,3 +1963,20 @@ a call with one short operation (echo23) costs about 260 us, nearly all
 of it the USB round trip and the PC side; the per-operation work matters
 only when several operations share a USB packet. The parsing and checks
 (about 22 us) were left as they are.
+
+### Overnight run on extension v0.25 (2026-12-01/02)
+
+8 hours over the 1.8 m cable, through the DLL, ZIF socket empty: 9 rounds
+of `test_shim_stress` (50 min each, the last shorter) and, between them,
+`fpga_pump` 2c, 2d and 2e (3 min each).
+
+- `test_shim_stress`: 3.33 billion strobes, every byte checked, no
+  failures; all 3,026,076 planted failing vectors reported exactly. By
+  round type: echo38 (the low-nibble read loop) 1.59 billion strobes,
+  vectors (the ArrayTest loop) 1.59 billion, ver2E/ver35 (both nibbles)
+  150 million, echo23 12 million.
+- `fpga_pump` (FPGA bytes: the send loop, test every byte, receive): 24
+  runs, 448 million strobes, no failures.
+- The `test_timing check` between rounds did not run: the script started
+  it from `build\`, where it does not find `build\lt48_timing.hex` (a
+  fault of the script, not a result).

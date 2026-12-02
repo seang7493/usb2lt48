@@ -427,7 +427,10 @@ can hang until the adapter is unplugged.
   **v0.25**: less work between operations (Driver Board check 3.2 us by
   the 150 % rule, no over-wait when Busy is low, inline reply header):
   69.6 -> 56.1 us per boundary (emulator); through the DLL a short call is
-  ~260 us of USB round trip, so it hardly shows.
+  ~260 us of USB round trip, so it hardly shows. **Overnight on v0.25**
+  (2026-12-01/02, 8 h, 1.8 m): 3.33 billion strobes through the DLL, every
+  byte checked, no failures, 3,026,076 planted failures reported exactly;
+  448 million FPGA strobes clean.
   Test plan 7.4 done at both lengths (findings, "Timing characterisation
   at 0 m, and per metre of cable"); 7.5 is the before/after performance.
 
