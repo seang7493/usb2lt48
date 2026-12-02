@@ -1434,6 +1434,75 @@ The scope's accuracy: 8-bit samples, 25 counts per division (0.08 V at
 above), and a gain checked only against a 3.3 V line ("The scope over
 USB"): good to a few percent, not a calibration.
 
+### The four rail DACs at the regulator test points (2026-12-02)
+
+The owner's four probes (10x) on the test points beside the four
+programming-voltage regulators inside the LT48 (each has a trimpot).
+Seen from the back of the unit: CH1 rightmost, CH2 right of centre, CH3
+left of centre, CH4 leftmost. Nothing routed to a pin, ZIF socket empty. Each
+DAC (LABTOOL_OP_10, through `lt48_debug`) was stepped 0..255, one code
+every ~0.6 s, and its test point read as the mean of 4,000 samples.
+
+- **Which test point is which** (one DAC at a time to code 100; the
+  silkscreen read by the owner afterwards):
+
+  | DAC (LABTOOL_OP_10) | Spec section 8 | CH | Test point | Silkscreen |
+  |---|---|---|---|---|
+  | Vn 0 | VCCP | 2 | TP5 | "VCCP" |
+  | Vn 1 | VHH1B | 1 | TP4 | "VHH1A(EVEN)" |
+  | Vn 2 | VHH1A | 4 | TP7 | "VHH1B(ODD)" |
+  | Vn 3 | VHH2 | 3 | TP6 | "VHH2" |
+
+  The board's A/B names are the other way round from section 8's; the
+  memory map (spec 9.4: C001 VHH1A, C002 VHH1B) uses the board's. Section
+  8 routes VHH1A to pins {1,3,5,...} (LABTOOL_OP_20) and VHH1B to
+  {2,4,6,...} (OP_21). The silkscreen's EVEN/ODD may count pins from 0 or
+  from 1 (owner: not known), so it does not settle which rail reaches
+  which pins:
+  - counted from 1: TP4 (Vn 1) feeds the even pins, as section 8's VHH1B;
+    section 8 is right and the board's names are swapped against it;
+  - counted from 0: TP4 (Vn 1) feeds pins 1, 3, 5, ..., as section 8's
+    VHH1A; the board's names and the memory map are right, and section
+    8's Vn numbers 1 and 2 are swapped.
+
+  To be worked out on a socket pin once VHH1 can be routed to one.
+- **Every rail settles within one reading** (< 0.2 s), up and down, with
+  no load.
+- **Results** (scope windows of 0.5 V/div for VCCP and 1 V/div for VHH,
+  the offset moved in steps; each window change read the same code in both
+  windows, which agreed to 50 mV; above 24.9 V read again at 2 V/div):
+
+  | DAC | CH | Code 0 | Flat up to code | Slope (nominal) | Steps (DNL) | Top |
+  |---|---|---|---|---|---|---|
+  | Vn 0 VCCP (TP5) | 2 | 1.09 V | ~22 | 50.6 mV (50) | -0.1..+0.2 LSB | 10.67 V from code 212 |
+  | Vn 1 (TP4) | 1 | 1.26 V | ~13 | 101.5 mV (100) | -0.13..+0.22 LSB | 26.0 V at 255 |
+  | Vn 2 (TP7) | 4 | 1.35 V | ~13 | 101.7 mV (100) | -0.14..+0.17 LSB | 26.0 V at 255 |
+  | Vn 3 VHH2 (TP6) | 3 | 1.12 V | ~11 | 100.0 mV (100) | -0.16..+0.19 LSB | 25.6 V at 255 |
+
+  Monotonic everywhere; the line through the linear part passes within
+  0.1 V of 0 V at code 0, so the floor at low codes is the regulators'
+  minimum output (about 1.1..1.35 V), not the DAC. The largest steps are
+  at the binary carries (codes 64, 128, 192: +0.2 LSB). The slope errors
+  (+1.3..+1.7 %) are within the scope's accuracy (about 1 %; different
+  scales and offsets read the same voltage up to ~1 % apart): not proof
+  that the trimpots are off. A meter is needed for that.
+- **No interaction**: while one DAC was swept, the other three test
+  points stayed within 30 mV of their floor (read every 8 codes).
+- **Noise**: 15..30 mV RMS on every rail at every code, the same at code
+  0, so mostly the scope's own; no ripple growing with the voltage.
+- **Compared with the pins** (section above): VCCP's limit (10.67 V here,
+  10.60 V on pin 40) is the rail's own. VHH2 reaches 25.1 V at code 250
+  here but only 21.3 V on pin 40, and is ~2.2 V lower there across the
+  range: the drop and the limit are in the path to the pin. The VHH1
+  regulators follow their DACs, so VHH1A/VHH1B not reaching a pin is in
+  the routing, not the supply. Whether anything (the FPGA, for example)
+  loads a rail once it is routed was not tested here.
+
+One VHH1 overlap reading (code 40, right after the scope's offset change)
+came out 1.3 V high with three times the usual spread: the scope had not
+settled. Codes 30..50 read again in one window gave clean steps of
+92..115 mV.
+
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 
 Scope CH1 (10X probe, ground at the FX2 USB connector shell) on socket

@@ -91,6 +91,11 @@ Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
 
 - DAC numbers 1 and 2: section 8 gives Vn 1 = VHH1B, 2 = VHH1A (the tool
   follows it); the memory map (spec 9.4) has C001 = VHH1A, C002 = VHH1B.
+  The board's silkscreen names them like the memory map: Vn 1 moves TP4
+  "VHH1A(EVEN)", Vn 2 TP7 "VHH1B(ODD)". Whether EVEN/ODD counts pins
+  from 0 or from 1 is not known, so which rail reaches pins 1, 3, 5, ...
+  is still open: to be seen on a pin (findings, "The four rail DACs at
+  the regulator test points").
 - `eeprom`: Nn taken as a count of bytes. If it counts words, a read
   leaves the LT48 out of step.
 - `ilimit`'s enable byte and `pulldir`'s meaning are sent raw.
@@ -116,3 +121,11 @@ did not reach a pin** (`connect vhh1a` on pin 39, `connect vhh1b` on pin
 routing command change the shift-register copies in internal RAM 28h..2Fh:
 not understood yet (findings). The figures are from the scope: good to a few percent, 0.2 V per ADC
 count at 5 V/div (findings, "The LT48 debugging tool").
+
+At the regulator test points inside the LT48 (2026-12-02, nothing routed):
+all four DACs swept 0..255, monotonic, 50.6 / 101.5 / 101.7 / 100.0 mV per
+code for Vn 0..3 (within the scope's ~1 %), floor 1.1..1.35 V at low
+codes, VCCP limited at 10.67 V, the VHH rails up to 25.6..26.0 V at code
+255; no rail moved another (findings, "The four rail DACs at the
+regulator test points"). So the VHH2 drop and limit on the pin, and VHH1
+not reaching a pin, are in the routing.
