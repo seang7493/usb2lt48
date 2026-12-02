@@ -3,7 +3,8 @@
  * shim mode).
  *
  * Usage:
- *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [--capture FILE] [--passthrough]
+ *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [--log FILE] [--capture FILE]
+ *                [--passthrough]
  *                [PROGRAM [ARGUMENTS...]]
  *     --extension HEXFILE  load this firmware extension into the adapter
  *              instead of the one built into usb2lt48.dll (sets the
@@ -11,6 +12,8 @@
  *     --force-firmware  load the extension even if the adapter's stock
  *              firmware is not the one USB2LT48 is built for, at your own
  *              risk (sets USB2LT48_FORCE_FIRMWARE=1 for the program)
+ *     --log FILE  log every call, transfer type and result, and what the
+ *              shim does with the adapter, appended to FILE (USB2LT48_LOG)
  *     --capture FILE  write a capture (pcapng) of everything the program
  *              asks the driver and what comes back (USB2LT48_CAPTURE)
  *     --passthrough  take nothing over: the program uses the real
@@ -89,6 +92,15 @@ int main(int argc, char **argv)
             SetEnvironmentVariableA("USB2LT48_FORCE_FIRMWARE", "1");
             printf("usb2lt48_run: any stock firmware accepted (--force-firmware)\n");
             first += 1;
+        } else if (argc > first + 1 && strcmp(argv[first], "--log") == 0) {
+            char full[MAX_PATH];
+            if (!GetFullPathNameA(argv[first + 1], sizeof full, full, NULL)) {
+                fail("The log file name given with --log is not valid");
+                return 1;
+            }
+            SetEnvironmentVariableA("USB2LT48_LOG", full);
+            printf("usb2lt48_run: log into %s\n", full);
+            first += 2;
         } else if (argc > first + 1 && strcmp(argv[first], "--capture") == 0) {
             char full[MAX_PATH];
             if (!GetFullPathNameA(argv[first + 1], sizeof full, full, NULL)) {

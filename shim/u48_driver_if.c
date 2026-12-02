@@ -24,6 +24,7 @@
 #include "u48_usb.h"
 #include "u48_notice.h"
 #include "u48_capture.h"
+#include "u48_version.h"            /* build\shim, tools/make_version.py */
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -262,7 +263,7 @@ void u48_driver_if_init(void)
         HANDLE f;
         DWORD size = 0;
         u48_log = log_printf;
-        log_printf("---- USB2LT48 shim loaded%s\n", u48_capture_on() ? " (capturing)" : "");
+        log_printf("---- USB2LT48 shim %s loaded%s\n", U48_VER_FULL, u48_capture_on() ? " (capturing)" : "");
         if (passthrough)
             log_printf("Pass-through: %s goes to the real driver, recorded; the USB2LPT adapter is not used\n",
                        passthrough_name);

@@ -111,10 +111,11 @@ build\lt48_debug.exe ["dac vccp 5.00V" "connect vccp 40" ...]   LT48 hardware de
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through the DLL, every
                                               byte checked (ZIF socket empty; Ctrl+C stops)
 build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with the shim
-                                              (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX;
+                                              (--log FILE / USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX;
                                               --force-firmware / USB2LT48_FORCE_FIRMWARE=1:
                                               load even on an unrecognised stock firmware;
-                                              USB2LT48_CAPTURE=file.pcapng: capture, shim/README.md)
+                                              --capture / USB2LT48_CAPTURE=file.pcapng: capture, shim/README.md;
+                                              from a shortcut: tools/usb2lt48_setup/README.md)
 python tools\u48_capture_dump.py CAP.pcapng [--usb] [--notes]   a capture as text (or Wireshark
                                               with tools\wireshark\usb2lt48.lua)
 build\usb2lt48_run.exe --passthrough --capture real.pcapng   on a PC with the real driver and a
@@ -130,6 +131,9 @@ tools\build_xp.cmd                            everything for Windows XP into bui
 tools\build_setup.cmd [--no-shim]              build\usb2lt48_setup.exe: installs the application from
                                               its original installer with the shim, per user
                                               (Start menu, Add/Remove Programs; --quiet for tests)
+                                              DLL, launchers and setup carry a version (VERSIONINFO,
+                                              log): 0.1.<git commit count> (commit), extension;
+                                              tools/make_version.py, BASE_VERSION for releases
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per

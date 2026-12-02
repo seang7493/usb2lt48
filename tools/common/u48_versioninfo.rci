@@ -1,0 +1,38 @@
+/* u48_versioninfo.rci - the VERSIONINFO resource shared by the USB2LT48
+   binaries. A .rc file defines, before including it:
+     U48_FILE_DESCRIPTION   "what this file is"
+     U48_ORIGINAL_FILENAME  "name.exe"
+     U48_FILE_TYPE          VFT_APP or VFT_DLL
+   The version comes from u48_version.h, written by tools/make_version.py
+   at build time (base version, git commit count, commit, extension), so it
+   follows every commit by itself. */
+#include <winresrc.h>
+#include "u48_version.h"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION U48_VER_MAJOR, U48_VER_MINOR, U48_VER_BUILD, 0
+ PRODUCTVERSION U48_VER_MAJOR, U48_VER_MINOR, U48_VER_BUILD, 0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE U48_FILE_TYPE
+ FILESUBTYPE 0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", U48_FILE_DESCRIPTION
+      VALUE "ProductName", "USB2LT48"
+      VALUE "FileVersion", U48_VER_FULL
+      VALUE "ProductVersion", U48_VER_TEXT
+      VALUE "OriginalFilename", U48_ORIGINAL_FILENAME
+      VALUE "InternalName", U48_ORIGINAL_FILENAME
+      VALUE "Comments", "Runs the LabTool-48 software through a USB2LPT adapter"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

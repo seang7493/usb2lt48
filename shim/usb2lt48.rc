@@ -1,0 +1,5 @@
+/* Version information of usb2lt48.dll (tools\build_shim.cmd). */
+#define U48_FILE_DESCRIPTION  "USB2LT48 shim: the LT48 software through a USB2LPT adapter"
+#define U48_ORIGINAL_FILENAME "usb2lt48.dll"
+#define U48_FILE_TYPE         VFT_DLL
+#include "u48_versioninfo.rci"

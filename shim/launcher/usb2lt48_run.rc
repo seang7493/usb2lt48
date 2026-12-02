@@ -1,0 +1,12 @@
+/* Version information of the launcher: usb2lt48_run.exe (console), and
+   with U48_LAUNCHER_WINDOWED defined the windowed copy usb2lt48_launch.exe
+   that the setup installs under the application's name. */
+#ifdef U48_LAUNCHER_WINDOWED
+#define U48_FILE_DESCRIPTION  "USB2LT48 launcher: starts the LT48 software with the shim"
+#define U48_ORIGINAL_FILENAME "usb2lt48_launch.exe"
+#else
+#define U48_FILE_DESCRIPTION  "USB2LT48 launcher (console): starts the LT48 software with the shim"
+#define U48_ORIGINAL_FILENAME "usb2lt48_run.exe"
+#endif
+#define U48_FILE_TYPE         VFT_APP
+#include "u48_versioninfo.rci"

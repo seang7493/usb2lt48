@@ -70,6 +70,45 @@ Double-clicking `<Name>.exe` in the folder works too; double-clicking the
 original exe starts it without the shim (it then reports that it cannot
 open its driver).
 
+## Logs and captures
+
+For a problem report, the shim can write a log (text: every call, transfer
+type and result, and what it does with the adapter) and a capture (pcapng
+for Wireshark or `tools/u48_capture_dump.py`; `shim/README.md`, "Capture
+files"). Both files are appended to: the log gets a header line per run with
+the shim's version, the capture a new section per run. Delete them when
+done.
+
+**For one shortcut**: the launcher takes the same options as
+`usb2lt48_run`. In the shortcut's Properties, add them to the end of
+Target, after the quoted launcher path:
+
+```
+"...\USB2LT48\DataMan-48\DataMan-48.exe" --log "C:\Users\me\Documents\u48.log" --capture "C:\Users\me\Documents\u48.pcapng"
+```
+
+Use full paths: a relative name is taken from the shortcut's "Start in"
+folder (the install folder). Copy the shortcut first to keep a plain one.
+
+**For every start** (any shortcut, the desktop, the folder): set user
+environment variables once, in PowerShell:
+
+```
+setx USB2LT48_LOG "$env:USERPROFILE\Documents\u48.log"
+setx USB2LT48_CAPTURE "$env:USERPROFILE\Documents\u48.pcapng"
+```
+
+Programs started afterwards from the Start menu pick them up (programs
+already running do not). An empty value is ignored. To stop, remove them:
+
+```
+[Environment]::SetEnvironmentVariable("USB2LT48_LOG", $null, "User")
+[Environment]::SetEnvironmentVariable("USB2LT48_CAPTURE", $null, "User")
+```
+
+or System Properties, Environment Variables. A launcher option overrides
+the variable for that start.
+
 ## Uninstall
 
 Add/Remove Programs runs `usb2lt48_setup.exe --uninstall` from the install

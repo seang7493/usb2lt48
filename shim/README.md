@@ -29,9 +29,20 @@ build\test_shim.exe [N] [SEED]       N random sequences of transfers, compared w
 build\test_shim_hw.exe               against the real LT48 (extension loaded, ZIF socket empty)
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF socket empty)
 build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim (no argument: LT48WDR.exe
-                                     or DatamanWDR.exe beside the launcher, else LT48WDR.exe here)
+                                     or DatamanWDR.exe beside the launcher, else LT48WDR.exe here);
+                                     --log FILE, --capture FILE, --extension HEX, --force-firmware
 tools\build_setup.cmd                 also a windowed launcher, embedded in usb2lt48_setup.exe
 ```
+
+**Version.** The DLL, both launchers and the setup carry a VERSIONINFO
+resource (Explorer, Properties, Details), and the log's first line gives
+the same: `0.1.122 (ad6c9fd), extension 0.26`. `tools/make_version.py`
+writes it at every build: the base version 0.1 (`BASE_VERSION` in the
+script, changed by hand for a release), the number of git commits as the
+third field, the commit (`-dirty` with uncommitted changes) and the bundled
+extension's version. Nothing else to keep in step. The resource itself is
+`tools/common/u48_versioninfo.rci`; each binary's `.rc` names its file and
+description.
 
 Set `USB2LT48_LOG` to a file name to log every IOCTL and transfer type
 with its results, and what the shim does with the adapter and the extension.
