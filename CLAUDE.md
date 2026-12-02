@@ -208,7 +208,8 @@ can hang until the adapter is unplugged.
   and launcher. `test_shim` compares it with a reference model of the old
   driver written from the driver spec's phase table and pseudo-code (all
   TTs, hangs, resumes, sequences on one session): 270,000 transfers, all
-  equal. One known difference: CheckBitsActual after a 2D timeout.
+  equal. (The one known difference, CheckBitsActual after a 2D timeout,
+  is gone since extension v0.26, below.)
   `test_shim_hw` passes on the real LT48 (version string, echo, 500-strobe
   Echo Many in 9.6 ms, a real timeout with code 6 and its resume).
   Decisions for shim spec 5.8 (T.B.D. there) are listed in the README.
@@ -492,6 +493,15 @@ can hang until the adapter is unplugged.
 - **Rail DACs** (2026-12-02): the four DACs at the regulator test points,
   findings "The four rail DACs at the regulator test points"; which VHH1
   rail reaches which pins is still open.
+- **Extension v0.26: the ArrayTest reply byte** (2026-12-02, owner): every
+  executed ArrayTest reply carries exactly one InByte, the byte of its last
+  test as received (ignored bits included), or 00h if it made none; none
+  when rejected before starting. The shim works out from the strobes
+  whether a test was made (`tested_in_op`; CheckBitsIgnore FFh allowed),
+  drops its trailing FinalRead, and now matches the old driver's
+  CheckBitsActual after timeouts too (test_shim checks it always; shim and
+  stress tool need 0.26). Cost: test every byte at Busy 2 us 5.44 -> 5.69
+  us per strobe (emulator); shim spec 4.2, `extension-notes.md`.
 
 ## Next steps
 

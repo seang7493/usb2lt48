@@ -15,8 +15,8 @@ how far BufferPtr moved, and the buffer bytes after. Pointer values
 (BufferPtr, VersionInfoPtr) are never compared, only the movement.
 
 Fields for --ignore: result, ret, rs, cf, cba, moved, buffer (e.g.
---ignore cba: the shim's known difference in CheckBitsActual after a
-timeout, shim spec 5.8). Transfers only one side made are listed as such:
+--ignore cba: CheckBitsActual, which a shim with extension 0.25 or older
+left unchanged after a timeout). Transfers only one side made are listed as such:
 timing (a timeout on one side only) changes what the application does next.
 Exit code 0 if no differences, 1 otherwise.
 """

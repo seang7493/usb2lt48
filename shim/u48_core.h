@@ -66,7 +66,6 @@ typedef struct {
 } U48Op;
 #define U48_ROLE_MAIN     0
 #define U48_ROLE_PRE      1     /* over read before the main part (resume) */
-#define U48_ROLE_TRAILING 2     /* over read after it (CheckBitsActual) */
 
 typedef struct {
     int tt;                 /* second-generation number */
@@ -82,7 +81,6 @@ typedef struct {
     u32 total;              /* strobes in the main part */
     int max_per_op;
     int pre_read;           /* a 0-strobe over-read operation first */
-    int trailing_read;      /* a 0-strobe over-read operation last */
     int read_kind;          /* R_... in u48_core.c */
     int resume;             /* resume TT: BufferPtr is incremented first */
     u32 n;                  /* RequestSize at the start */
@@ -100,8 +98,9 @@ typedef struct {
     u32 strobes_done;
     int rc;                 /* RC_SUCCESS, or why the transfer stopped */
     u8 errant;              /* the failing byte of an assertion test */
-    int have_trailing;
-    u8 trailing;
+    int have_tested;        /* 2D/3F: a test was made (CheckBitsActual) */
+    u8 tested;              /* ... and the byte it tested */
+    u32 c0;                 /* AssertionCheckCounter at the start */
     u8 bus_byte;            /* the byte on the data lines */
     u32 read_after;         /* 38/45: the last strobe whose byte was replaced */
     u8 sent_before_read;    /* ... and the byte it sent */

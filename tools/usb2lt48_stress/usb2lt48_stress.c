@@ -27,14 +27,14 @@
  *                       fault detection and recovery. Injected faults and
  *                       the packets discarded after them are counted apart.
  *     --busy US         simulated Busy of US microseconds after every strobe
- *                       (LoopbackBusyDuration; needs extension 0.4). The
+ *                       (LoopbackBusyDuration). The
  *                       random BusyDurationTimeout values are then kept
  *                       above 131 ms, so they never time out.
  *     --inject-timeouts N  make every N-th packet end in BUSY_TIMEOUT: a Busy
- *                       that never clears, a 1 ms timeout and one strobe
- *                       (needs extension 0.4). Counted like --inject-faults.
+ *                       that never clears, a 1 ms timeout and one strobe.
+ *                       Counted like --inject-faults.
  *
- * The extension (version 0.3 or later, 0.4 for --busy and --inject-timeouts)
+ * The extension (version 0.26 or later: the ArrayTest reply byte)
  * must be loaded first with
  * usb2lt48_load. The adapter is assumed to run at high speed (512-byte
  * packets). The extension is left outside USB2LT48_MODE at the end.
@@ -194,8 +194,11 @@ static int room_in(const Builder *b)  { return PACKET_SIZE - (int)b->p->expectle
 /* Appends a data transfer operation (a = 0) with random OutBytes, and its
    expected reply from the loopback model: every read returns the last byte
    sent with a strobe, nibbles not read are 1s, and AssertionCheckIgnoreBits
-   is FFFFh (set at resync) so assertion tests never fail and return
-   nothing. The caller has checked that it fits. */
+   is FFFFh (set at resync) so assertion tests never fail. ArrayTest
+   returns the byte of its last test (extension 0.26): with the default
+   AssertionCheckPeriod 1 the last strobed byte, 00h without strobes (the
+   counter is 0 at every operation's start, so the over byte is not tested).
+   The caller has checked that it fits. */
 static void add_data_op(Builder *b, int command, int nibbles, int schedule, int strobes, int n_out)
 {
     Packet *p = b->p;
@@ -223,6 +226,8 @@ static void add_data_op(Builder *b, int command, int nibbles, int schedule, int 
         if (action == ACT_READ)
             e[4 + n_in++] = (BYTE)(b->last_sent | fill);
     }
+    if (schedule == ARRAY_TEST)
+        e[4 + n_in++] = strobes ? (BYTE)(b->last_sent | fill) : 0;
     e[2] = (BYTE)(1 + n_in);
 
     p->outlen += 4 + n_out;
@@ -756,8 +761,7 @@ static void print_summary(double seconds, DWORD seed)
 /* ---- The extension ----------------------------------------------------------- */
 #define VERSION_ADDR    0x0008
 #define HOOK_ADDR       0x002F
-#define MIN_VERSION     0x0003
-#define MIN_VERSION_BUSY 0x0004     /* LoopbackBusyDuration */
+#define MIN_VERSION     0x001A      /* 0.26: the ArrayTest reply byte */
 
 static int extension_ok(unsigned min_version)
 {
@@ -851,7 +855,7 @@ int main(int argc, char **argv)
         return 1;
     }
     if (!usb2lpt_check_firmware(dev)
-        || !extension_ok(loopback_busy_us || inject_timeout_every ? MIN_VERSION_BUSY : MIN_VERSION)) {
+        || !extension_ok(MIN_VERSION)) {
         CloseHandle(dev);
         return 1;
     }

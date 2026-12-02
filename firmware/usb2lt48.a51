@@ -79,6 +79,9 @@
 ;             waits 3.2 us for PD0 (150 % rule), no Busy wait for an
 ;             "over" wait when Busy is low, the reply header inline
 ;             (version 0.25).
+;             ArrayTest returns one InByte in every reply of an executed
+;             operation: the byte of its last test, as received, or 00h
+;             if it made none (version 0.26).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -108,7 +111,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     0019h   ; version 0.25 (high byte major, low byte minor)
+EXT_VERSION     EQU     001Ah   ; version 0.26 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -350,8 +353,6 @@ BACK_MUX_EXTRA      EQU SET_BACK_MUX
         ELSE
 BACK_MUX_EXTRA      EQU 0
         ENDIF
-FAILED_MUX_WAIT     EQU 3       ; loop_test's failure: BackMux released ->
-                                ; bits 3..0 (rising: 3 cycles)
 BACK_MUX_WAIT       EQU 1 + BACK_MUX_EXTRA  ; loop_high: BackMux low ->
                                 ; bits 7..4 (loop_both and loop_test have
                                 ; mov B,A in between: 2 cycles)
@@ -542,6 +543,9 @@ receive_fill:       DS  1       ; 1 bits for the nibbles not read
 test_mask_lo:       DS  1       ; 1 bits where bits 3..0 are not tested, in
 test_mask_hi:       DS  1       ; the BackData layout (bit j on PD(j+3)), and
                                 ; on the other port D bits; the same for 7..4
+array_test_byte:    DS  1       ; ArrayTest: the byte of the last test this
+                                ; operation performed, 00h if none (the
+                                ; reply's one InByte, version 0.26)
 variables_end:                  ; must stay at or below 20h
         IF variables_end > 20h
         $ERROR (variables overflow register banks 1..3)
@@ -1566,6 +1570,7 @@ execute_operation:
         mov     R2, #0
         mov     R5, strobe_count
         mov     R3, #IDLE_DATA_BYTE
+        mov     array_test_byte, #0     ; ArrayTest: no test yet
 
         ; nCommand levels from the Command Mode options "cc" (nCommand low =
         ; command byte): the first strobe is a command byte with
@@ -1650,6 +1655,12 @@ operation_completed:
 ; -----------------------------------------------------------------------------
 data_transfer_done:
         mov     R1, A
+        mov     A, over_action          ; ArrayTest: one InByte, always
+        cjne    A, #ACT_TEST_IF_DUE, done_header
+        mov     A, array_test_byte
+        acall   append_in_byte
+done_header:
+        mov     A, R1
         movx    @DPTR, A                ; ReturnCode
         inc     DPTR
         inc     DPTR
@@ -1754,6 +1765,11 @@ not_test_action:
         cjne    A, check_period+1, nothing_read
         mov     check_counter, #0
         mov     check_counter+1, #0
+        ; The byte tested becomes the reply's one InByte, passed or not
+        ; (appended by data_transfer_done; section 4.2, version 0.26).
+        acall   received_byte
+        mov     array_test_byte, A
+        sjmp    test_the_byte
 assertion_test:
         ; Pass if every pass/fail bit (a 0 in AssertionCheckIgnoreBits)
         ; is 1. The errant byte is returned unmasked.
@@ -1764,6 +1780,12 @@ assertion_test:
         jz      nothing_read            ; all bits 1: passed
         mov     A, B
         acall   append_in_byte
+        sjmp    assertion_failed
+test_the_byte:                          ; ArrayTest: A = the byte, kept
+        orl     A, ignore_bits
+        cpl     A
+        jz      nothing_read
+assertion_failed:
         mov     A, #RC_ASSERT_FAILED
         setb    C
         ret
@@ -2224,10 +2246,12 @@ second_page:
 ; and on PD0..PD2 and PD7.
 ; In:  check_counter (below check_period), check_period, ignore_bits,
 ;      receive_fill
-; Out: test_count, minus_period, test_mask_lo, test_mask_hi
+; Out: test_count, minus_period, test_mask_lo, test_mask_hi; R7 = FFh (no
+;      test made in the loops yet, test_byte_back)
 ; Uses: A, B, C
 ; -----------------------------------------------------------------------------
 test_loop_setup:
+        mov     R7, #0FFh
         clr     C
         mov     A, check_counter
         subb    A, check_period
@@ -2260,7 +2284,8 @@ test_loop_setup:
 
 ; -----------------------------------------------------------------------------
 ; test_counter_back - after the ArrayTest loop: check_counter again from
-; test_count, check_counter = check_period + test_count.
+; test_count, check_counter = check_period + test_count; then
+; test_byte_back.
 ; Uses: nothing (A and C are kept)
 ; -----------------------------------------------------------------------------
 test_counter_back:
@@ -2274,7 +2299,7 @@ test_counter_back:
         mov     check_counter+1, A
         pop     PSW
         pop     ACC
-        ret
+        ajmp    test_byte_back          ; the last test's byte too
 
 ; =============================================================================
 ; The byte loops on the pins (version 0.23). One loop per kind of read
@@ -2303,7 +2328,9 @@ test_counter_back:
 ;   R5 = strobes still to produce     R4 = OutBytes not read yet
 ;   R3 = the byte for the next strobe R2 = InBytes in the reply
 ;   R0 = LOW(XAUTODAT1): OutBytes     R1 = LOW(XAUTODAT2): InBytes
-;   R6 = poll rounds, delays, a nibble kept for a failed test
+;   R6 = poll rounds, delays, port D with bits 7..4 of a due test
+;   R7 = port D with bits 3..0 of the last due test, FFh before the
+;        first (the opcode is not needed any more)
 ;   B  = a nibble kept between reads  DPTR = the reply header (untouched)
 ; The packet count (ep2lh:ep2ll) is reduced once, by take_out_bytes,
 ; for the OutBytes the strobes take.
@@ -2555,12 +2582,14 @@ both_resume:
 ; A due test: Busy seen low with bits 3..0 in A -> mask them while BackMux
 ; settles -> bits 7..4 -> test -> nStrobe low only if it passed. Each
 ; nibble is tested as read, ORed with 1s where nothing is tested
-; (test_mask_lo/hi); only a failed byte is put together (append_errant).
+; (test_mask_lo/hi); the reads of the last test are kept
+; for test_byte_back (version 0.26).
 ; The count: test_count (version 0.21); counting leaves "due" in C, which
 ; the fetch and the head start keep (version 0.24).
 test_due_busy_low:                      ; A = port D: bits 3..0
-        orl     A, test_mask_lo
         clr     PIN_BACKMUX
+        mov     R7, A                   ; bits 3..0 as read (version 0.26)
+        orl     A, test_mask_lo
         mov     B, A                    ; bits 3..0, masked (BackMux settles)
         DELAY_CYCLES BACK_MUX_EXTRA, R6
         mov     A, IOD                  ; bits 7..4
@@ -2574,7 +2603,8 @@ test_due_busy_low:                      ; A = port D: bits 3..0
         DELAY_CYCLES LOOP_SETUP_PAD, R6
         setb    PIN_NSTROBE             ; the LT48 takes the byte
         setb    PIN_BACKMUX
-        sjmp    test_released
+        mov     array_test_byte, R6     ; the test's byte: bits 7..4 as read
+        sjmp    test_released           ; (R7 bits 3..0; test_byte_back)
 test_busy_low:                          ; not due: as loop_send
         clr     PIN_NSTROBE
         mov     IOB, R3
@@ -2638,7 +2668,7 @@ test_not_due:
         jnc     test_busy_low
         sjmp    test_ended
 test_failed:
-        acall   append_errant
+        acall   keep_errant
         mov     A, #RC_ASSERT_FAILED
 test_ended:                             ; A = ReturnCode
         acall   test_counter_back       ; A is kept
@@ -2650,8 +2680,9 @@ test_ended:                             ; A = ReturnCode
 ; opportunity tests it), 0 after a failed test or a timeout (the test that
 ; was due reset it). The test as in loop_test.
 every_busy_low:                         ; A = port D: bits 3..0
-        orl     A, test_mask_lo
         clr     PIN_BACKMUX
+        mov     R7, A                   ; bits 3..0 as read (version 0.26)
+        orl     A, test_mask_lo
         mov     B, A                    ; bits 3..0, masked (BackMux settles)
         DELAY_CYCLES BACK_MUX_EXTRA, R6
         mov     A, IOD                  ; bits 7..4
@@ -2665,9 +2696,11 @@ every_busy_low:                         ; A = port D: bits 3..0
         DELAY_CYCLES LOOP_SETUP_PAD, R6
         setb    PIN_NSTROBE             ; the LT48 takes the byte
         setb    PIN_BACKMUX
-        djnz    R5, every_next
+        mov     array_test_byte, R6     ; the test's byte: bits 7..4 as read
+        djnz    R5, every_next          ; (R7 bits 3..0; test_byte_back)
         mov     check_counter, #1       ; the last strobe, counted
         mov     check_counter+1, #0
+        acall   test_byte_back
         ljmp    last_strobe_sent
 every_next:
         mov     A, R4
@@ -2695,37 +2728,59 @@ every_poll:
         mov     A, IOD
         sjmp    every_busy_low
 every_failed:
-        acall   append_errant
+        acall   keep_errant
         mov     A, #RC_ASSERT_FAILED
 every_ended:                            ; A = ReturnCode
         mov     check_counter, #0       ; reset by the test that was due
         mov     check_counter+1, #0
+        acall   test_byte_back          ; A is kept
         ljmp    data_transfer_done
 
 ; -----------------------------------------------------------------------------
-; append_errant - after a failed test: the errant byte, unmasked, into the
-; reply. Bits 7..4 as read (R6); bits 3..0 read again with BackMux high (no
-; strobe followed, so the LT48 still offers the same byte).
-; In:  R6 = port D with BackMux low, BackMux low, R1 = LOW(XAUTODAT2)
-; Out: BackMux high, R2 + 1
-; Uses: A, B, R0 (set to LOW(XAUTODAT1) again)
+; keep_errant - after a failed test in the loops: keep the errant byte as
+; read, for test_byte_back (version 0.26; before, append_errant put it into
+; the reply here).
+; In:  R7 = port D with bits 3..0 (the Busy sample, kept there), R6 = port
+;      D with bits 7..4, BackMux low
+; Out: array_test_byte = R6; BackMux high
+; Uses: nothing else
 ; -----------------------------------------------------------------------------
-append_errant:
+keep_errant:
         setb    PIN_BACKMUX
-        DELAY_CYCLES FAILED_MUX_WAIT, R0
-        mov     R0, #LOW(XAUTODAT1)     ; (in case the delay used R0)
-        mov     A, IOD
+        mov     array_test_byte, R6
+        ret
+
+; -----------------------------------------------------------------------------
+; test_byte_back - on the way out of the ArrayTest loops: the last test's
+; byte, from the port D reads kept in R7 and array_test_byte (if a loop
+; made a test), into array_test_byte, exactly as received (put together as
+; read_back_byte does: BackData 4..1 on PD6..PD3, nibbles not read filled
+; with 1s).
+; In:  R7 = port D with bits 3..0 (bit 7 = 1: no test in the loops; a
+;      test's read has Busy low, 0), array_test_byte = port D with bits
+;      7..4, receive_fill
+; Out: array_test_byte; R7 = FFh
+; Uses: nothing else (A and PSW are kept)
+; -----------------------------------------------------------------------------
+test_byte_back:
+        push    ACC
+        push    PSW
+        mov     A, R7
+        jb      ACC.7, test_byte_none
+        mov     A, array_test_byte
+        rl      A
+        anl     A, #0F0h                ; bits 7..4
+        orl     A, receive_fill
+        mov     array_test_byte, A
+        mov     A, R7
         rl      A
         swap    A
-        anl     A, #0Fh
-        mov     B, A
-        mov     A, R6
-        rl      A
-        anl     A, #0F0h
-        orl     A, B
-        orl     A, receive_fill
-        movx    @R1, A
-        inc     R2
+        anl     A, #0Fh                 ; bits 3..0
+        orl     array_test_byte, A
+        mov     R7, #0FFh
+test_byte_none:
+        pop     PSW
+        pop     ACC
         ret
 
 ; -----------------------------------------------------------------------------

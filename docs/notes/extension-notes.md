@@ -410,6 +410,29 @@ a failed byte together for both. Test every byte: Busy 2.0 us 6.43 ->
 5.44 us, Busy 4.8 us 8.17 -> 7.92 us per strobe; the work after the
 release now ends 1.67 us after it.
 
+### The ArrayTest reply byte (v0.26)
+
+Every executed ArrayTest returns one byte (shim spec 4.2): the byte of its
+last test as received, or 00h. Kept in `array_test_byte`, which
+`data_transfer_done` appends for every ArrayTest (an operation rejected
+before it starts goes through `data_error_reply` and has none). The generic
+test (`read_opportunity`, loopback and the "over" and "last" opportunities
+on the pins) stores the assembled byte. In `loop_test` / `loop_every` the
+port D read with bits 3..0 (the Busy sample) stays in R7, and the read with
+bits 7..4 is stored in `array_test_byte` after the release (2 cycles); on
+every way out of the loops `test_byte_back` puts the two together (R7 bit 7
+is Busy, 0 in a test's sample; FFh, set by `test_loop_setup`, means no test
+yet). A failed test keeps them the same way (`keep_errant`), so the errant
+byte is now the one actually tested, from the Busy sample, instead of bits
+3..0 read again after BackMux went high (`append_errant`).
+
+Cost (emulator, `measure_turnaround.py`): one cycle before the strobe
+(`mov R7, A`) and two after the release, per tested byte. Test every byte at
+Busy 2.0 us 5.44 -> 5.69 us per strobe (the work after the release is
+past Busy there); averaged over Busy 3.0..5.6 us the turnaround is 0.05 us
+longer; period 8 unchanged within the poll's jitter. `array_test_byte` took
+the last free byte below 20h (1Fh); 7Eh and 7Fh are still free.
+
 ### For the byte-loop optimisation (after test plan 7.4)
 
 To look at when the loops are reworked, once the timings are measured:

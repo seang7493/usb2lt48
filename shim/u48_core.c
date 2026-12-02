@@ -288,9 +288,10 @@ void u48_job_start(U48Job *j, int tt, U48Transfer *x, u8 bus_byte)
             add_config(j, OPT_IGNORE_BITS, (u16)(0xFF00 | x->check_bits_ignore));
             add_config(j, OPT_CHECK_PERIOD, (u16)j->vs);        /* counter := 0 */
             if (j->resume) add_config(j, OPT_CHECK_COUNTER, (u16)(j->vs - j->k0));
-            /* CheckBitsActual: the read of the last check, if there is one
-               (a resume always checks the vector it finishes) */
-            j->trailing_read = j->n > 0 || j->resume;
+            /* CheckBitsActual: every ArrayTest reply carries the byte of
+               its last test (shim spec 4.2); tested_in_op says if there
+               was one */
+            j->c0 = j->resume ? j->vs - j->k0 : 0;
         } else {
             j->nn = NN_LOW;
             add_config(j, OPT_IGNORE_BITS, 0xFFFE);             /* bit 0 only */
@@ -325,7 +326,7 @@ static int fill_over_read(U48Job *j, U48Op *op, int role, int out_room, int in_r
     memset(op, 0, sizeof *op);
     op->kind = U48_OP_DATA;
     op->opcode = (u8)(CC_NOT_COMMAND | (j->nn ? j->nn : NN_BOTH) | RS_FINAL_READ);
-    op->first_strobe = role == U48_ROLE_TRAILING ? j->total : 0;
+    op->first_strobe = 0;
     op->max_in = 1;
     op->role = role;
     return 4 <= out_room && 5 <= in_room;
@@ -363,7 +364,7 @@ int u48_job_next(U48Job *j, U48Op *op, int out_room, int in_room)
             u32 left = j->total - j->emitted;
             int s;
             if (left == 0 && (j->main_ops > 0 || j->pre_read)) {
-                j->stage = 3;
+                j->stage = 3;           /* done */
                 break;
             }
             s = left > (u32)j->max_per_op ? j->max_per_op : (int)left;
@@ -384,17 +385,6 @@ int u48_job_next(U48Job *j, U48Op *op, int out_room, int in_room)
             j->main_ops++;
             return 1;
         }
-
-        case 3:                                 /* CheckBitsActual */
-            j->stage = 4;
-            if (j->trailing_read) {
-                if (!fill_over_read(j, op, U48_ROLE_TRAILING, out_room, in_room)) {
-                    j->stage = 3;
-                    return 0;
-                }
-                return 1;
-            }
-            break;
 
         default:
             return -1;
@@ -429,12 +419,34 @@ static void store_read(U48Job *j, const U48Op *op, u32 r, u8 b)
         x->buffer[r] = b;
         break;
     case K_VEC_PERIODIC:
-        /* the read after the last vector (CheckBitsActual), or with
-           TestVecSize 0 the byte the checks look at */
-        j->have_trailing = 1;
-        j->trailing = b;
+        /* TestVecSize 0: the byte the checks look at */
+        j->have_tested = 1;
+        j->tested = b;
         break;
     }
+}
+
+/* 2D/3F: did this ArrayTest operation make a test? Its read opportunity
+   after t strobes of the transfer (t from 0) tests when the counter gets to
+   the period there: (c0 + t) a non-zero multiple of TestVecSize. The
+   opportunities it completed: from its "over" (unless the operation before
+   it already had that one as its "last") up to its last strobe, or the one
+   before if the wait after that one failed. */
+static int tested_in_op(const U48Job *j, const U48Op *op, int rc, int strobes)
+{
+    u32 lo = op->first_strobe == 0 ? 0 : op->first_strobe + 1;
+    u32 hi = op->first_strobe + (u32)strobes;
+    u32 first;
+    if (rc != RC_SUCCESS) {
+        if (strobes == 0) return 0;
+        hi--;
+    }
+    if (hi < lo) return 0;
+    lo += j->c0;
+    hi += j->c0;
+    if (lo == 0) lo = 1;
+    first = (lo + j->vs - 1) / j->vs * j->vs;
+    return first <= hi;
 }
 
 int u48_job_result(U48Job *j, const U48Op *op, int rc, int strobes, const u8 *in, int n_in)
@@ -461,6 +473,11 @@ int u48_job_result(U48Job *j, const U48Op *op, int rc, int strobes, const u8 *in
         j->errant = in[n_in - 1];
         j->rc = rc;
         return 0;
+    }
+    if ((op->opcode & 7) == RS_ARRAY_TEST && j->kind == K_VEC_PERIODIC && n_in > 0
+        && tested_in_op(j, op, rc, strobes)) {
+        j->have_tested = 1;
+        j->tested = in[n_in - 1];
     }
     if ((op->opcode & 7) != RS_ARRAY_TEST && (op->opcode & 7) != RS_FINAL_TEST)
         for (k = 0; k < n_in; k++)
@@ -532,9 +549,9 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
         u32 vs = j->vs, n = j->n;
         if (vs == 0) {
             /* No strobes: 2D checks the byte already there N times. */
-            if (j->kind == K_VEC_PERIODIC && n > 0 && j->have_trailing) {
-                x->check_bits_actual = j->trailing;
-                if ((u8)(j->trailing | x->check_bits_ignore) != 0xFF) {
+            if (j->kind == K_VEC_PERIODIC && n > 0 && j->have_tested) {
+                x->check_bits_actual = j->tested;
+                if ((u8)(j->tested | x->check_bits_ignore) != 0xFF) {
                     x->check_failed = 1;
                     x->request_size = (u16)(n - 1);
                     return 1;
@@ -551,7 +568,7 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
             if (!(j->kind == K_VEC_CONTINUOUS && n == 0 && !j->resume))
                 x->request_size = 0xFFFF;
             x->buffer_advance = (long)(off + j->k0 + n * vs);
-            if (j->have_trailing) x->check_bits_actual = j->trailing;
+            if (j->have_tested) x->check_bits_actual = j->tested;
             return 1;
         }
         if (failed) {
@@ -565,7 +582,9 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
             }
             return 1;
         }
-        /* timed out in the wait after strobe w */
+        /* timed out in the wait after strobe w; CheckBitsActual is the
+           byte of the last vector that passed, if there was one */
+        if (j->have_tested) x->check_bits_actual = j->tested;
         if (w <= j->k0) {
             x->request_size = (u16)n;
             x->return_data = j->p0 + w;

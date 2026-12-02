@@ -381,7 +381,7 @@ t("ArrayTest with the default period 1 tests every strobe",
 check("counter reset by the test", var("check_counter", 2), 0)
 t("ArrayTest, period 2: tests after strobes 2, 4, ...",
   config(PERIOD | A_BIT, 14, 2) + data(opcode(ARRAY_TEST, a=1), 15, 3, [0, 1, 0]),
-  [SUCCESS, 14] + reply(SUCCESS, 15, 3))
+  [SUCCESS, 14] + reply(SUCCESS, 15, 3, [0x01]))
 check("counter after 3 strobes", var("check_counter", 2), 1)
 t("non-ArrayTest operations leave the counter alone",
   data(opcode(FINAL_READ, a=1), 16, 5, [1]), reply(SUCCESS, 16, 5, [1]))
@@ -394,7 +394,7 @@ t("counter = period: the over byte is tested first",
 t("counter = period, over byte passes",
   config(COUNTER | A_BIT, 20, 2) + data(opcode(FINAL_SKIP, a=1), 21, 1, [1])
   + data(opcode(ARRAY_TEST, a=1), 22, 1, [1]),
-  [SUCCESS, 20] + reply(SUCCESS, 21, 1) + reply(SUCCESS, 22, 1))
+  [SUCCESS, 20] + reply(SUCCESS, 21, 1) + reply(SUCCESS, 22, 1, [0x01]))
 check("counter: tested at over, then one strobe", var("check_counter", 2), 1)
 t("FinalTest without strobes tests the over byte: fails",
   data(opcode(FINAL_SKIP, a=1), 23, 1, [0xF6]) + data(opcode(FINAL_TEST, a=1), 24, 0, []),
@@ -522,7 +522,8 @@ t("an ArrayTest that times out keeps its strobe count",
   config(LOOPBACK_BUSY | A_BIT, 34, 0) + config(PERIOD | A_BIT, 35, 10)
   + data(opcode(ARRAY_TEST, a=1), 36, 3, [1]) + config(LOOPBACK_BUSY | A_BIT, 37, 1000)
   + data(opcode(ARRAY_TEST, a=1), 38, 3, [1]),
-  [SUCCESS, 34, SUCCESS, 35] + reply(SUCCESS, 36, 3) + [SUCCESS, 37] + reply(BUSY_TIMEOUT, 38, 1))
+  [SUCCESS, 34, SUCCESS, 35] + reply(SUCCESS, 36, 3, [0x00]) + [SUCCESS, 37]
+  + reply(BUSY_TIMEOUT, 38, 1, [0x00]))
 check("  counter: 3 + 1 strobes", var("check_counter", 2), 4)
 
 t("LoopbackBusyDuration FFFFh, timeout 1000 (>= 4 ms)",
@@ -718,12 +719,12 @@ t("FinalTest passes", data(opcode(FINAL_TEST), 16, 2, [0x00, 0x01]), reply(SUCCE
 t("FinalTest fails: the errant byte", data(opcode(FINAL_TEST), 17, 1, [0xF6]), reply(ASSERT_FAILED, 17, 1, [0xF6]))
 t("ArrayTest, vectors of 3 bytes: only the third byte of each is tested",
   config(PERIOD | A_BIT, 18, 3) + data(opcode(ARRAY_TEST, a=1), 19, 6, [0, 0, 1, 0, 0, 1]),
-  [SUCCESS, 18] + reply(SUCCESS, 19, 6))
+  [SUCCESS, 18] + reply(SUCCESS, 19, 6, [0x01]))
 t("ArrayTest fails exactly at the end of the second vector",
   data(opcode(ARRAY_TEST, a=1), 20, 6, [1, 1, 1, 0, 0, 0]), reply(ASSERT_FAILED, 20, 6, [0]))
 t("a vector split across operations is tested at its end",
   config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
-  [SUCCESS, 21] + reply(SUCCESS, 22, 1) + reply(SUCCESS, 23, 2))
+  [SUCCESS, 21] + reply(SUCCESS, 22, 1, [0x00]) + reply(SUCCESS, 23, 2, [0x11]))
 check("counter: one byte into the next vector", var("check_counter", 2), 1)
 check("ArrayTest and FinalTest: no data or nCommand falling while released", hw.released_changes, [])
 t("FinalTest without strobes tests the byte the LT48 presents",
@@ -736,7 +737,7 @@ t("FinalTest without strobes tests the byte the LT48 presents",
 t("ArrayTest, period 1, only bit 7 tested: passes",
   config(PERIOD, 0x60, 1) + config(IGNORE, 0x61, 0x7F)
   + data(opcode(ARRAY_TEST), 0x62, 3, [0x80, 0x81, 0xFF]),
-  [SUCCESS, 0x60, SUCCESS, 0x61] + reply(SUCCESS, 0x62, 3))
+  [SUCCESS, 0x60, SUCCESS, 0x61] + reply(SUCCESS, 0x62, 3, [0xFF]))
 check("  period 1: the last strobe counted (1), then tested by \"last\" (0)", var("check_counter", 2), 0)
 t("only bit 7 tested: fails in bits 7..4, the errant byte unmasked",
   data(opcode(ARRAY_TEST), 0x63, 3, [0x80, 0x7E, 0x80]), reply(ASSERT_FAILED, 0x63, 2, [0x7E]))
@@ -746,20 +747,20 @@ t("only bit 3 tested: fails in bits 3..0",
 t("every bit tested, bits 3..0 read: bits 7..4 count as 1s",
   config(IGNORE, 0x66, 0x00)
   + data(opcode(ARRAY_TEST, nibbles=NIBBLE_LOW), 0x67, 2, [0x0F, 0x3F]),
-  [SUCCESS, 0x66] + reply(SUCCESS, 0x67, 2))
+  [SUCCESS, 0x66] + reply(SUCCESS, 0x67, 2, [0xFF]))
 t("bits 3..0 read: a 0 there fails, the errant byte with 1s in 7..4",
   data(opcode(ARRAY_TEST, nibbles=NIBBLE_LOW), 0x68, 2, [0x0F, 0x0E]),
   reply(ASSERT_FAILED, 0x68, 2, [0xFE]))
 t("bits 7..4 read: bits 3..0 count as 1s",
-  data(opcode(ARRAY_TEST, nibbles=NIBBLE_HIGH, a=1), 0x69, 2, [0xF0, 0xF1]), reply(SUCCESS, 0x69, 2))
+  data(opcode(ARRAY_TEST, nibbles=NIBBLE_HIGH, a=1), 0x69, 2, [0xF0, 0xF1]), reply(SUCCESS, 0x69, 2, [0xFF]))
 t("period 300, counter from 0: no test in 200 strobes",
   config(IGNORE | A_BIT, 0x6A, 0xFE) + config(PERIOD | A_BIT, 0x6B, 300)
   + data(opcode(ARRAY_TEST, a=1), 0x6C, 200, [0x00] * 200),
-  [SUCCESS, 0x6A, SUCCESS, 0x6B] + reply(SUCCESS, 0x6C, 200))
+  [SUCCESS, 0x6A, SUCCESS, 0x6B] + reply(SUCCESS, 0x6C, 200, [0x00]))
 check("  counter 200 (past 255 in the count's low byte)", var("check_counter", 2), 200)
 t("then the 100th strobe is tested, and only that one",
   data(opcode(ARRAY_TEST, a=1), 0x6D, 120, [0x00] * 99 + [0x01] + [0x00] * 20),
-  reply(SUCCESS, 0x6D, 120))
+  reply(SUCCESS, 0x6D, 120, [0x01]))
 check("  counter 20", var("check_counter", 2), 20)
 t("counter 299: the next strobe is tested and fails there",
   config(COUNTER | A_BIT, 0x6E, 299) + data(opcode(ARRAY_TEST, a=1), 0x6F, 3, [0x00, 0x01, 0x01]),
@@ -768,7 +769,7 @@ check("  counter reset by the test", var("check_counter", 2), 0)
 hw.busy_us = 5000
 t("ArrayTest timing out on the pins keeps its strobe count",
   config(BUSY, 0x70, 250) + data(opcode(ARRAY_TEST), 0x71, 3, [0x00]),
-  [SUCCESS, 0x70] + reply(BUSY_TIMEOUT, 0x71, 1))
+  [SUCCESS, 0x70] + reply(BUSY_TIMEOUT, 0x71, 1, [0x00]))
 check("  counter 1", var("check_counter", 2), 1)
 cpu.idle(6000)
 hw.busy_us = 3.0
@@ -777,6 +778,40 @@ t("defaults again, then period 1 fails at the second byte",
   + data(opcode(ARRAY_TEST, a=1), 0x74, 3, [0x01, 0x00, 0x01]),
   [SUCCESS, 0x72, SUCCESS, 0x73] + reply(ASSERT_FAILED, 0x74, 2, [0x00]))
 check("  counter reset by the test", var("check_counter", 2), 0)
+
+# Version 0.26: every ArrayTest reply carries the byte of its last test, as
+# received (ignored bits too), or 00h; after a timeout that is the byte of
+# the last vector that passed. The LT48 hangs on the strobe after the
+# trigger byte.
+def hang_after(trigger):
+    def response(byte, command):
+        if byte == trigger:
+            hw.busy_us = 5000.0
+        return byte
+    return response
+
+
+check("  expected a is 0 here", var("expected_a"), 0)
+hw.response = hang_after(0x61)
+t("ArrayTest, vectors of 3, timeout in the third: the second vector's byte",
+  config(BUSY, 0x7B, 250) + config(PERIOD, 0x7C, 3)
+  + data(opcode(ARRAY_TEST), 0x7D, 9, [0x10, 0x20, 0x31, 0x40, 0x50, 0x61, 0x70, 0x80, 0x91]),
+  [SUCCESS, 0x7B, SUCCESS, 0x7C] + reply(BUSY_TIMEOUT, 0x7D, 7, [0x61]))
+cpu.idle(6000)
+hw.busy_us = 3.0
+hw.response = hang_after(0x05)
+t("ArrayTest, period 1, timeout at the fourth byte: the third byte (loop_every)",
+  config(PERIOD | A_BIT, 0x7E, 1)
+  + data(opcode(ARRAY_TEST, a=1), 0x7F, 6, [0x01, 0x03, 0x05, 0x07, 0x09, 0x0B]),
+  [SUCCESS, 0x7E] + reply(BUSY_TIMEOUT, 0x7F, 4, [0x05]))
+cpu.idle(6000)
+hw.busy_us = 3.0
+hw.response = lambda byte, command: byte
+t("ArrayTest without strobes and no test due: 00h",
+  config(BUSY, 0x80, 20000) + config(PERIOD, 0x81, 1) + data(opcode(ARRAY_TEST), 0x82, 0, []),
+  [SUCCESS, 0x80, SUCCESS, 0x81] + reply(SUCCESS, 0x82, 0, [0x00]))
+t("ArrayTest, bits 7..4 read: the byte with 1s in 3..0",
+  data(opcode(ARRAY_TEST, nibbles=NIBBLE_HIGH), 0x83, 2, [0x20, 0x41]), reply(SUCCESS, 0x83, 2, [0x4F]))
 
 # Version 0.23: the byte loops per kind of read (loop_low, loop_high, and
 # loop_both above), and take_out_bytes across a multiple of 256.

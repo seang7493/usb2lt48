@@ -339,6 +339,7 @@ typedef struct {
     u16 high_word;
     u8 ignore;
     u16 period, counter;
+    u8 tested;                  /* ArrayTest: the byte of the op's last test */
     u8 bus;
     int ncommand;
     int max_packet;
@@ -365,8 +366,10 @@ static int fx2_opportunity(SoftFx2 *f, int action, u8 fill, int *n_in, u8 *in)
     if (action == 'A') {
         if (f->counter != f->period) return RC_SUCCESS;
         f->counter = 0;
+        f->tested = b;          /* the reply's one byte (shim spec 4.2) */
+        return (u8)(b | f->ignore) != 0xFF ? RC_ASSERT_FAILED : RC_SUCCESS;
     }
-    if (action == 'T' || action == 'A') {
+    if (action == 'T') {
         if ((u8)(b | f->ignore) != 0xFF) { in[(*n_in)++] = b; return RC_ASSERT_FAILED; }
     }
     return RC_SUCCESS;
@@ -424,6 +427,7 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
                 || f->reply_len + 4 + u48_max_in_bytes(rrr, strobes) > f->max_packet
                 || (strobes && n_out < 1) || pos > len)
                 f->limit_violations++;
+            f->tested = 0;
             /* no strobes: FinalTest and FinalRead apply "last" to the over byte */
             rc = fx2_opportunity(f, fx2_actions[rrr][strobes == 0 && (rrr == RS_FINAL_TEST || rrr == RS_FINAL_READ)
                                                      ? 2 : 0], fill, &n_in, in);
@@ -438,6 +442,7 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
                 rc = fx2_opportunity(f, fx2_actions[rrr][k + 1 < strobes ? 1 : 2], fill, &n_in, in);
             }
             if (rc == RC_SUCCESS && n_out > strobes) f->bus = out[strobes];
+            if (rrr == RS_ARRAY_TEST) in[n_in++] = f->tested;  /* always one byte */
             fx2_reply(f, (u8)rc);
             fx2_reply(f, seq);
             fx2_reply(f, (u8)(1 + n_in));
@@ -615,10 +620,9 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
         fail("BufferPtr advance", tt, seed, (u32)(rx.buffer - (ref_side.buffer + offset)), (u32)ux.buffer_advance);
     if (rx.return_data != ux.return_data) fail("ReturnData_ResumeData", tt, seed, rx.return_data, ux.return_data);
     if (rx.check_failed != ux.check_failed) fail("CheckFailed", tt, seed, rx.check_failed, ux.check_failed);
-    /* Known difference: after a timeout the old driver's CheckBitsActual
-       holds the read of the last vector that passed; the FX2 does not
-       return reads that pass, so the shim leaves it unchanged. */
-    if (rx.check_bits_actual != ux.check_bits_actual && r_ref == 1)
+    /* CheckBitsActual after a timeout too: every ArrayTest reply carries
+       the byte of its last test (extension 0.26) */
+    if (rx.check_bits_actual != ux.check_bits_actual)
         fail("CheckBitsActual", tt, seed, rx.check_bits_actual, ux.check_bits_actual);
     for (i = 0; i < BUFFER_SIZE; i++)
         if (ref_side.buffer[i] != shim_side.buffer[i]) {
@@ -778,11 +782,10 @@ static void golden_tests(void)
     ux.test_vec_size = 3;
     ux.check_bits_ignore = 0xF0;
     u48_session_transfer(&session, 0x2D, &ux);
-    {   /* ignore bits, period, ArrayTest of 6 strobes, read for CheckBitsActual */
+    {   /* ignore bits, period, ArrayTest of 6 strobes (its reply byte: CheckBitsActual) */
         static const u8 e[] = { 0x33, 0x05, 0xF0, 0xFF, 0x34, 0x06, 0x03, 0x00,
-                                0x76, 0x07, 0x07, 0x06, 0x11, 0x22, 0x33, 0x00, 0x00, 0x00,
-                                0x73, 0x08, 0x01, 0x00 };   /* FinalRead, no strobes */
-        expect_packets("TT 2D (2 vectors of 3): assertion settings, ArrayTest, CheckBitsActual read", e, sizeof e);
+                                0x76, 0x07, 0x07, 0x06, 0x11, 0x22, 0x33, 0x00, 0x00, 0x00 };
+        expect_packets("TT 2D (2 vectors of 3): assertion settings, ArrayTest", e, sizeof e);
     }
     lt48_free(&shim_side.lt);
 }

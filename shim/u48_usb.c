@@ -91,8 +91,8 @@ static int get_extension(char *why, int why_size)
         if (!u48_ext_parse(&extension, U48_BUNDLED_HEX, U48_BUNDLED_NAME, why, why_size)) return 0;
         LOG(("u48: extension %u.%u, %s\n", extension.version >> 8, extension.version & 0xFF, U48_BUNDLED_NAME));
     }
-    if (extension.version < 0x0008) {
-        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension must be version 0.8 or later "
+    if (extension.version < 0x001A) {   /* 0.26: the ArrayTest reply byte */
+        _snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension must be version 0.26 or later "
                   "(this one is %u.%u).", extension.version >> 8, extension.version & 0xFF);
         return 0;
     }

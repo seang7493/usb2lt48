@@ -244,7 +244,7 @@ If the FX2 does determine that the Busy Duration has exceeded the effective Busy
 
 ### 4.2. Assertion Testing
 
-A feature of the LT48 system is the ability to check assertions. These may be used for program verification or logic test vectors. When an opcode is specified with a **Receive Schedule** value of **FinalTest** or **ArrayTest**, The FX2 compares bits in the received data from the LT48 with an expected bit pattern and if the received bits are not as expected, the received byte giving rise to the failed assertion is appended to **InBytes** and returned to the PC, **ReturnCode** is set to **ASSERT_FAILED**  and an abort sequence, described below, is initiated. 
+A feature of the LT48 system is the ability to check assertions. These may be used for program verification or logic test vectors. When an opcode is specified with a **Receive Schedule** value of **FinalTest** or **ArrayTest**, The FX2 compares bits in the received data from the LT48 with an expected bit pattern and if the received bits are not as expected, the received byte giving rise to the failed assertion is returned to the PC in **InBytes** (for **ArrayTest** as its one reply byte, see below), **ReturnCode** is set to **ASSERT_FAILED**  and an abort sequence, described below, is initiated. 
 
 The actual assertion test takes place in the LT48 FPGA. The FPGA reports pass/fail bits. It is these pass/fail bits that the FX2 is verifying. Not all bits need to be pass/fail bits. By default, only the least significant bit is valid but this can be specified explicitly. The **AssertionCheckIgnoreBits** command provides a mask of bits to include in the assertion check. For any '1' bits in **AssertionCheckIgnoreBits**, the corresponding bit in the data received from the LT48 is NOT a pass/fail bit and is ignored in the assertion test. If the assertion test fails, i.e. one or more pass/fail bits is '0' - false, the ignored bits will also be sent to the PC exactly as they were received from the LT48. i.e. The **AssertionCheckIgnoreBits** do not mask the returned data, only the check itself. The configuration commands take 16 bit value parameters. The upper 8 bits of **AssertionCheckIgnoreBits** will be ignored, but should be sent as '1's. 
 
@@ -253,6 +253,8 @@ The **Receive Nibble Options** field specified in the opcode should be set such 
 For a **Receive Schedule** of **ArrayTest**, the assertion test may be applied after every strobe, or only after the last byte of each test vector. Periodic testing is not sampling: every byte sent drives the pins of the test socket, the bytes within a vector set up the logic inputs of the device under test, and the byte at the end of the vector is the one whose returned pass/fail bits check its outputs. The test must therefore happen after exactly the strobes the transfer request specifies, never earlier, later or skipped. The vector length and the position within the vector are set with two configuration commands, **AssertionCheckPeriod** and **AssertionCheckCounter**. After every **AssertionCheckPeriod** generated data strobes to the LT48, counted exactly, a byte is read and assertion tested. An **AssertionCheckPeriod** of one is the default. It requests that every byte read from the LT48 be assertion tested. An **AssertionCheckPeriod** of zero is non-sensical, especially if Strobe-Count is non-zero. Such an operation could never finish. The FX2 will respond to an **AssertionCheckPeriod** of zero with a **ReturnCode** of **BAD_PARAMETER** and initiate an abort sequence. 
 
 The number of generated strobes before the first assertion test can also be specified with the **AssertionCheckCounter** operation. By default the assertion test data strobe counter is initialized to zero whenever an **AssertionCheckPeriod** is specified. If both are to be specified, **AssertionCheckPeriod** must be specified before **AssertionCheckCounter**. The counter increments after each data strobe and when it reaches **AssertionCheckPeriod**, the assertion check is performed and the counter is reset to zero. specifying an **AssertionCheckCounter** equal to **AssertionCheckPeriod** means that the value readable before the first strobe is generated has a pending assertion test. This may be useful for recovering from a timeout of a previous assertion testing operation. Specifying an **AssertionCheckCounter** greater than **AssertionCheckPeriod** is illegal and will cause the FX2 to abort with a **ReturnCode** of **BAD_PARAMETER**.
+
+**The ArrayTest reply byte.** Every reply to an **ArrayTest** operation that was executed carries exactly one **InByte**, whatever its **ReturnCode** (SUCCESS, ASSERT_FAILED, BUSY_TIMEOUT, or on the pins NO_DRIVER_BOARD or LT48_UNPOWERED found while waiting): the byte used in the last assertion test this operation performed, exactly as received (nibbles not read filled with '1's, **AssertionCheckIgnoreBits** not applied), or 00h if it performed none. After a failed test it is the errant byte. An operation rejected before it starts (the checks of section 4.7.2, and on the pins the Driver Board and LT48 power checks; **StrobeCount** 0 in the reply) has no **InBytes**. The value 00h does not tell that no test was performed, since it can also be a real byte: the shim DLL works that out from the strobes produced, **AssertionCheckPeriod** and **AssertionCheckCounter**.
 
 Like every configuration value (section 4.4), the assertion counter persists across operations and USB packets, so a long vector split into many operations is checked at the same period as one long operation. Unlike the other values, it also changes by itself: it counts every data strobe produced by an **ArrayTest** operation. Operations with other Receive Schedules leave it unchanged. After an abort it holds the count reached at the point the transfer stopped; the shim DLL may set it explicitly with **AssertionCheckCounter** before resuming.
 
@@ -487,7 +489,7 @@ There are various ways the PC deals with incomming bytes. A new byte potentially
 |      | After a data strobe is generated ...
 | skip | Return immediately
 | wait | Poll for not Busy, waiting for the operation to complete but do not collect, test or return any data
-| test | Apply the assertion tests to this byte. Normally nothing is returned. The operation terminates if the test fails - returning the errant byte.
+| test | Apply the assertion tests to this byte. Normally nothing is returned. The operation terminates if the test fails - returning the errant byte. (ArrayTest returns one byte in every reply instead: section 4.2, "The ArrayTest reply byte".)
 | read | Read the data byte from the LT48, append it to InBytes[] and return it to the PC
 ```
 
@@ -561,7 +563,7 @@ The largest number of **InBytes** an operation can return, used for the reply si
 | FinalSkip, FinalWait          | 0
 | FinalTest, FinalRead          | 1
 | OverlappedSkip, OverlappedWait| S, but at least 1
-| ArrayTest                     | 1
+| ArrayTest                     | 1 (always exactly 1 once executed, section 4.2)
 | ArrayRead                     | S
 ```
 

@@ -126,8 +126,8 @@ and buffer bytes going in) and compares what came back: dwResult, the
 fields after the call, how far `BufferPtr` moved and the buffer bytes
 after (pointer values themselves are never compared). Transfers only one
 side made are listed separately: a timeout on one side changes what the
-application does next. `--ignore cba` leaves out the known difference in
-CheckBitsActual after a timeout (shim spec 5.8). Tried so far: two shim
+application does next. `--ignore cba` leaves out CheckBitsActual (a shim
+with extension 0.25 or older left it unchanged after a timeout). Tried so far: two shim
 captures of `test_shim_hw` compare equal, a changed byte is found, and the
 pass-through decoding was run with `\\.\NUL` standing in for the driver;
 not yet on a PC with the real driver.
@@ -225,7 +225,8 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   Receive overlapped (35): OverlappedWait. Send/receive nibbles (38):
   ArrayRead on the low nibble, returned as status images (shim spec 5.5).
 - Test vectors (2D): ArrayTest with AssertionCheckPeriod = TestVecSize and
-  CheckBitsIgnore; a read at the end gives CheckBitsActual. Continuous
+  CheckBitsIgnore; every ArrayTest reply carries the byte of its last test
+  (extension 0.26), which gives CheckBitsActual. Continuous
   (34): ArrayTest with period 1, low nibble, only bit 0.
 - Resumes (3E..45): the same, starting where the timeout left off: a read
   for the strobe that timed out, or AssertionCheckCounter set to the
@@ -284,11 +285,17 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   builds on what the last one set). If the reset is not
   confirmed, a message box says so and the session goes on.
 
-## Known difference from the old driver
+## CheckBitsActual
 
-After a **timeout** in TT 2D/3F, CheckBitsActual is left unchanged. The old
-driver's holds the read of the last vector that passed; the FX2 does not
-return reads that pass. After success and after a failed test it is exact.
+Every ArrayTest reply carries one byte: the byte of the last test the
+operation made, or 00h if it made none (shim spec 4.2, extension 0.26). The
+core works out from the strobes produced, TestVecSize and the starting
+counter whether a test was made (`tested_in_op`), so 00h is never taken for
+a real byte and CheckBitsIgnore FFh needs no special case. CheckBitsActual
+then matches the old driver after success, a failed test and a timeout
+alike (a timeout leaves the byte of the last vector that passed, or the
+value passed in if none passed in this call). Until 0.26 it was left
+unchanged after a timeout.
 
 ## Not done yet
 

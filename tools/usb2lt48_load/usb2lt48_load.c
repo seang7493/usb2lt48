@@ -54,7 +54,7 @@ typedef struct {
 } TestCase;
 
 /* Every packet produces a reply, so a missing reply means a fault. Expected
-   replies are for extension version 0.8. The pin mode is only entered with
+   replies are for extension version 0.26. The pin mode is only entered with
    the Driver Board unpowered: nothing reaches the LT48.
    The timed tests check the simulated Busy and BUSY_TIMEOUT against the PC's
    clock; their upper limits allow for the USB round trip.
@@ -96,6 +96,10 @@ static const TestCase tests[] = {
     { "ArrayRead, 255 strobes -> BAD_PACKING, a := 0",
                                                  { 0x7F, 0x19, 0x02, 0xFF, 0x00 }, 5, { 0x04, 0x19, 0x01, 0x00 }, 4, 0 },
     { "FinalTest passes (bit 0 = 1)",            { 0x72, 0x1A, 0x02, 0x01, 0x01 }, 5, { 0x00, 0x1A, 0x01, 0x01 }, 4, 0 },
+    /* 76h ArrayTest, a = 0; period 2, counter 1 (set above): strobes 1 and
+       3 tested, the reply byte is the last one tested (version 0.26) */
+    { "ArrayTest, 4 strobes: the last test's byte", { 0x76, 0x1C, 0x05, 0x04, 0x21, 0x30, 0x43, 0x50 }, 8,
+                                                 { 0x00, 0x1C, 0x02, 0x04, 0x43 }, 5, 0 },
     { "FinalTest fails: errant byte, a := 1",    { 0x72, 0x1B, 0x02, 0x01, 0xFE }, 5,
                                                  { 0x01, 0x1B, 0x02, 0x01, 0xFE }, 5, 0 },
     /* Simulated Busy (LoopbackBusyDuration 3Eh, a = 1). 49h FinalWait a = 1,
