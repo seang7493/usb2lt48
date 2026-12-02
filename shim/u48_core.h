@@ -110,6 +110,14 @@ typedef struct {
 /* 1 if this TT is handled by the core (a hardware transfer type). */
 int u48_is_hardware_tt(int tt);
 
+/* How many bytes from BufferPtr a transfer may read or write, from its TT
+   and fields as they are before the call (the most it can touch; a
+   timeout or failed test touches less). 0 for the TTs that do not use the
+   buffer (fixed-length, test vectors with TestVecSize 0) and for those the
+   core does not handle. Up to about 4 GB for test vectors (RequestSize
+   times TestVecSize, both 16 bits): a reader must cap what it copies. */
+u32 u48_buffer_extent(int tt, const U48Transfer *x);
+
 /* Starts a transfer. bus_byte is the byte the data lines hold (used by the
    transfer types that do not load them). */
 void u48_job_start(U48Job *j, int tt, U48Transfer *x, u8 bus_byte);

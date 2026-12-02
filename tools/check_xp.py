@@ -34,7 +34,7 @@ XP_API = {
         GetFileAttributesA GetFileSize GetFileSizeEx GetFileType GetFullPathNameA GetLastError
         GetModuleFileNameA GetModuleFileNameW GetModuleHandleA GetModuleHandleW GetOEMCP
         GetOverlappedResult GetProcAddress GetProcessHeap GetStartupInfoW GetStdHandle
-        GetStringTypeW GetSystemTimeAsFileTime GetTempPathA GetTickCount HeapAlloc HeapFree
+        GetStringTypeW GetSystemTimeAsFileTime GetTempPathA GetTickCount GetVersionExA HeapAlloc HeapFree
         HeapReAlloc HeapSize InitializeCriticalSection InitializeCriticalSectionAndSpinCount
         InterlockedExchange IsDebuggerPresent IsProcessorFeaturePresent IsValidCodePage
         LCMapStringW LeaveCriticalSection LoadLibraryA LoadLibraryExA LoadLibraryExW LoadResource
@@ -44,7 +44,7 @@ XP_API = {
         SetEnvironmentVariableA SetEnvironmentVariableW SetEvent SetFilePointerEx SetFileTime
         SetLastError SetStdHandle SetThreadPriority SetUnhandledExceptionFilter SizeofResource
         Sleep TerminateProcess TlsAlloc TlsFree TlsGetValue TlsSetValue TryEnterCriticalSection
-        UnhandledExceptionFilter VirtualAllocEx VirtualFreeEx VirtualProtect WaitForSingleObject
+        UnhandledExceptionFilter VirtualAllocEx VirtualFreeEx VirtualProtect VirtualQuery WaitForSingleObject
         WideCharToMultiByte WriteConsoleW WriteFile WriteProcessMemory lstrcmpA
         GetModuleHandleExW InitializeSListHead InterlockedFlushSList
         DecodePointer EncodePointer

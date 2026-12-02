@@ -13,6 +13,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: loads it, finds the adapter again after a disconnect |
 | `u48_notice.c/.h` | The Retry / Ignore box shown while the adapter is disconnected |
 | `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
+| `u48_capture.c/.h` | The capture file (`USB2LT48_CAPTURE`): pcapng with the driver interface records and the USB packets |
 | `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
 | `usb2lt48.def` | Exports |
 | `launcher/usb2lt48_run.c` | Starts `LT48WDR.exe` suspended, injects the DLL, installs the hooks |
@@ -34,6 +35,100 @@ tools\build_setup.cmd                 also a windowed launcher, embedded in usb2
 
 Set `USB2LT48_LOG` to a file name to log every IOCTL and transfer type
 with its results, and what the shim does with the adapter and the extension.
+
+## Capture files
+
+Set `USB2LT48_CAPTURE` to a file name for a capture in pcapng, Wireshark's
+file format: everything the log has, and the bytes. Each run of a program
+adds a section to the file. Meant for reports from systems we cannot test,
+such as a later LabTool-48 model or another version of its software. It
+holds, on one time line in microseconds:
+
+- **The driver interface** (pcapng interface 0, `LINKTYPE_USER0`): every
+  open and close of `\\.\WINDRVR`; every IOCTL with its input buffer before
+  and after, and its output buffer; every transfer type with its whole
+  `LtTransfer_t` before and after, and the application's buffer before and
+  after over the transfer type's extent (what the core knows it can read
+  or write: `u48_buffer_extent`, checked against the reference model in
+  `test_shim`; none for the types that do not use it, cut at 64 KB); the
+  lines of the text log;
+  the program's path and size, and the Windows version.
+- **The USB packets** (interface 1, USBPcap layout): every request to EP2
+  and every reply from EP6.
+- **Other devices**: a device name (`\\.\...`) other than `\\.\WINDRVR`
+  goes to Windows unchanged, as always, but its open, IOCTLs and close are
+  recorded (log and capture). A program that wants another driver (a later
+  WinDriver, or a later model's own) shows what it asks for.
+
+Transfer types the shim does not define are refused as before
+(`TT_UNDEFINED_RESULT`), and an IOCTL it does not know is accepted with
+nothing done, as before; both are recorded with their buffers (up to 64
+bytes at `BufferPtr` for an undefined transfer type, which may never have
+been set).
+
+Pointers into the application (`BufferPtr`, IOCTL buffers, the plug-in's
+name and path) are followed only if they are not NULL (nor in the lowest
+64 KB) and `VirtualQuery` shows committed, readable memory without
+`PAGE_GUARD`; touching a guard page would take the guard away from the
+thread that owns it. A pointer that fails these checks records nothing
+("NULL" or "not readable" in the log). The copy still runs under
+`__try`, in case the memory changes meanwhile. The shim only sees
+what the program sends through `CreateFileA/W`, `DeviceIoControl` and
+`CloseHandle` from kernel32 (shim mode) or the `U48_` exports.
+
+The record format is in `u48_capture.h`. To read a capture:
+
+```
+python tools\u48_capture_dump.py CAPTURE.pcapng [--usb] [--notes] [--all]
+wireshark -X lua_script:tools\wireshark\usb2lt48.lua CAPTURE.pcapng
+```
+
+The Lua dissectors (`u48di` for the driver interface, `usb2lt48` for the
+USB packets; filters such as `u48di.tt == 0x2c`) are not yet tried in
+Wireshark.
+
+A capture grows quickly (about 1 KB per transfer with its packets, each
+written and flushed at once): use it for a run that shows the problem, not
+for long tests.
+
+### The real driver, for comparison
+
+On a PC that still has the original WinDriver driver and a parallel port
+(Windows XP or older, with the LabTool-48 on the printer port), the same
+DLL records what the real driver does:
+
+```
+usb2lt48_run --passthrough --capture real.pcapng [LT48WDR.exe]
+```
+
+`--passthrough` (`USB2LT48_PASSTHROUGH=1`) takes nothing over: the
+program opens the real `\\.\WINDRVR` and every call goes to it unchanged.
+The calls are recorded as the shim records its own: IOCTLs with their
+buffers, every KP_CALL decoded as a transfer (TT_BEGIN / TT_END with
+`LtTransfer_t` and the buffer over the TT's extent), KP_OPEN's plug-in
+name and open data and the driver's version in the log. The USB2LPT
+adapter is not used. `USB2LT48_PASSTHROUGH=\\.\NAME` decodes another
+device name as the WinDriver device instead (a later WinDriver version);
+its IOCTLs are recognised only if they have the same codes. Recording adds
+a little time to every call (each record is flushed to disk at once).
+
+Then run the same steps in the application through the shim with
+`--capture shim.pcapng`, and compare:
+
+```
+python tools\u48_capture_compare.py real.pcapng shim.pcapng [--ignore cba] [--max N]
+```
+
+It lines up the transfers by what the application asked for (TT, fields
+and buffer bytes going in) and compares what came back: dwResult, the
+fields after the call, how far `BufferPtr` moved and the buffer bytes
+after (pointer values themselves are never compared). Transfers only one
+side made are listed separately: a timeout on one side changes what the
+application does next. `--ignore cba` leaves out the known difference in
+CheckBitsActual after a timeout (shim spec 5.8). Tried so far: two shim
+captures of `test_shim_hw` compare equal, a changed byte is found, and the
+pass-through decoding was run with `\\.\NUL` standing in for the driver;
+not yet on a PC with the real driver.
 
 ## The firmware extension
 

@@ -3,13 +3,21 @@
  * shim mode).
  *
  * Usage:
- *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [PROGRAM [ARGUMENTS...]]
+ *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [--capture FILE] [--passthrough]
+ *                [PROGRAM [ARGUMENTS...]]
  *     --extension HEXFILE  load this firmware extension into the adapter
  *              instead of the one built into usb2lt48.dll (sets the
  *              environment variable USB2LT48_EXTENSION for the program)
  *     --force-firmware  load the extension even if the adapter's stock
  *              firmware is not the one USB2LT48 is built for, at your own
  *              risk (sets USB2LT48_FORCE_FIRMWARE=1 for the program)
+ *     --capture FILE  write a capture (pcapng) of everything the program
+ *              asks the driver and what comes back (USB2LT48_CAPTURE)
+ *     --passthrough  take nothing over: the program uses the real
+ *              WinDriver driver (a PC with the original driver and a
+ *              parallel port), and its calls are recorded (with --capture
+ *              or USB2LT48_LOG), to compare with the shim's
+ *              (USB2LT48_PASSTHROUGH=1; =NAME for another device name)
  *     PROGRAM  default: the first of LT48WDR.exe and DatamanWDR.exe found
  *              in this launcher's own folder (then started with that
  *              folder as its working directory), else LT48WDR.exe in the
@@ -80,6 +88,19 @@ int main(int argc, char **argv)
         } else if (argc > first && strcmp(argv[first], "--force-firmware") == 0) {
             SetEnvironmentVariableA("USB2LT48_FORCE_FIRMWARE", "1");
             printf("usb2lt48_run: any stock firmware accepted (--force-firmware)\n");
+            first += 1;
+        } else if (argc > first + 1 && strcmp(argv[first], "--capture") == 0) {
+            char full[MAX_PATH];
+            if (!GetFullPathNameA(argv[first + 1], sizeof full, full, NULL)) {
+                fail("The capture file name given with --capture is not valid");
+                return 1;
+            }
+            SetEnvironmentVariableA("USB2LT48_CAPTURE", full);
+            printf("usb2lt48_run: capture into %s\n", full);
+            first += 2;
+        } else if (argc > first && strcmp(argv[first], "--passthrough") == 0) {
+            SetEnvironmentVariableA("USB2LT48_PASSTHROUGH", "1");
+            printf("usb2lt48_run: pass-through: the real driver, recorded; the adapter is not used\n");
             first += 1;
         } else
             break;

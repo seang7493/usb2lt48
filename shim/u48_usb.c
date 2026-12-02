@@ -38,6 +38,7 @@
 #include "u48_usb.h"
 #include "usb2lpt_dev.h"
 #include "u48_ext.h"
+#include "u48_capture.h"
 #include "u48_bundled.h"            /* generated: build\shim\u48_bundled.h */
 
 #include <string.h>
@@ -157,6 +158,7 @@ static int receive_one(U48Usb *u, u8 *reply, int *len, u32 timeout_ms)
     }
     memcpy(reply, r->buf, n);
     *len = (int)n;
+    u48_capture_usb(1, r->buf, n, 0);
     post_read(u, r);
     u->next = (u->next + 1) % READS;
     return 1;
@@ -470,6 +472,7 @@ static int usb_send(void *ctx, const u8 *packet, int len)
     if (!ready(u)) return 0;
     ResetEvent(u->write_ov.hEvent);
     u->write_ov.Internal = u->write_ov.InternalHigh = 0;
+    u48_capture_usb(0, packet, (DWORD)len, 0);
     if (DeviceIoControl(u->h, IOCTL_VLPT_OutIn, (void *)packet, (DWORD)len, NULL, 0, &n, &u->write_ov))
         return 1;
     err = GetLastError();

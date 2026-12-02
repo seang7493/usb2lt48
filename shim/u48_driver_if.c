@@ -13,11 +13,17 @@
  * these functions.
  *
  * Logging: set the environment variable USB2LT48_LOG to a file name to
- * record every call, transfer type and result.
+ * record every call, transfer type and result, and USB2LT48_CAPTURE to a
+ * file name for a capture in pcapng (u48_capture.h): the same and more,
+ * with the bytes of every buffer and every USB packet. Both also record
+ * the device names (\\.\...) the program opens other than \\.\WINDRVR,
+ * which go to Windows unchanged, and the IOCTLs it sends on them: a program
+ * that wants another driver shows what it wants.
  */
 #include "u48_driver_if.h"
 #include "u48_usb.h"
 #include "u48_notice.h"
+#include "u48_capture.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -166,14 +172,54 @@ static int process_reset_done;  /* the LT48 was reset (or the reset given
 
 static FILE *log_file;
 
+/* A line for the text log and the capture (a NOTE record) */
 static void log_printf(const char *format, ...)
 {
+    char line[1024];
     va_list ap;
-    if (!log_file) return;
+    if (!log_file && !u48_capture_on()) return;
     va_start(ap, format);
-    vfprintf(log_file, format, ap);
+    _vsnprintf(line, sizeof line - 1, format, ap);
     va_end(ap);
-    fflush(log_file);
+    line[sizeof line - 1] = 0;
+    if (log_file) {
+        fputs(line, log_file);
+        fflush(log_file);
+    }
+    u48_capture_note(line);
+}
+
+/* A string the application points to, for the log: "(null)" for NULL,
+   "(unreadable)" if nothing can be read, cut at size - 1 */
+static const char *safe_string(char *dst, DWORD size, const char *p)
+{
+    DWORD got;
+    if (!p) return "(null)";
+    got = u48_safe_copy(dst, p, size - 1);
+    if (!got) return "(unreadable)";
+    dst[got] = 0;
+    return dst;
+}
+
+/* Up to 64 bytes of a buffer the shim does not know, in hex, to the log */
+static void log_hex(const char *what, const void *p, DWORD n)
+{
+    unsigned char b[64];
+    char text[64 * 3 + 1];
+    DWORD i, got;
+    if (!log_file && !u48_capture_on()) return;
+    if (!p) {
+        log_printf("  %s: NULL, points to nothing\n", what);
+        return;
+    }
+    got = u48_safe_copy(b, p, n < sizeof b ? n : sizeof b);
+    if (!got && n) {
+        log_printf("  %s: %p is not readable memory (not followed)\n", what, p);
+        return;
+    }
+    for (i = 0; i < got; i++) sprintf(text + 3 * i, " %02X", b[i]);
+    text[3 * got] = 0;
+    log_printf("  %s (%lu bytes%s):%s\n", what, (unsigned long)n, got < n ? ", first ones" : "", text);
 }
 
 static DWORD options;               /* U48_OPTION_*, from U48_SetOptions */
@@ -190,17 +236,44 @@ DWORD WINAPI U48_SetOptions(DWORD new_options)
     return old;
 }
 
+/* Pass-through (USB2LT48_PASSTHROUGH): the shim takes nothing over. The
+   WinDriver device (\\.\WINDRVR, or the name given) goes to the real
+   driver, and its calls are recorded as the shim's own are, transfers
+   decoded: captures from a machine with the original driver and parallel
+   port, to compare with the shim's (tools\u48_capture_compare.py). The
+   USB2LPT adapter is not touched. */
+static int passthrough;
+static char passthrough_name[MAX_PATH];
+
 void u48_driver_if_init(void)
 {
     char path[MAX_PATH];
     if (lock_ready) return;
     InitializeCriticalSection(&lock);
     lock_ready = 1;
-    if (GetEnvironmentVariableA("USB2LT48_LOG", path, sizeof path) && path[0]) {
+    if (GetEnvironmentVariableA("USB2LT48_LOG", path, sizeof path) && path[0])
         log_file = fopen(path, "a");
-        if (log_file) {
-            u48_log = log_printf;
-            log_printf("---- USB2LT48 shim loaded\n");
+    if (GetEnvironmentVariableA("USB2LT48_PASSTHROUGH", path, sizeof path) && path[0] && strcmp(path, "0")) {
+        passthrough = 1;
+        strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
+    }
+    u48_capture_init(passthrough ? "pass-through to the real driver" : "USB2LT48 over USB");
+    if (log_file || u48_capture_on()) {
+        HANDLE f;
+        DWORD size = 0;
+        u48_log = log_printf;
+        log_printf("---- USB2LT48 shim loaded%s\n", u48_capture_on() ? " (capturing)" : "");
+        if (passthrough)
+            log_printf("Pass-through: %s goes to the real driver, recorded; the USB2LPT adapter is not used\n",
+                       passthrough_name);
+        /* which program, so a report says which version it was */
+        if (GetModuleFileNameA(NULL, path, sizeof path)) {
+            f = CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            if (f != INVALID_HANDLE_VALUE) {
+                size = GetFileSize(f, NULL);
+                CloseHandle(f);
+            }
+            log_printf("Program %s, %lu bytes\n", path, (unsigned long)size);
         }
     }
 }
@@ -215,14 +288,22 @@ static int find_handle(HANDLE h)
 }
 
 /* ---- CreateFile / CloseHandle ------------------------------------------------- */
+static void record_open(const char *name, HANDLE h, int taken, DWORD access, DWORD error);
+/* The device the shim takes over: \\.\WINDRVR, except in pass-through */
 static int is_windrvr_a(const char *name)
 {
-    return name && _stricmp(name, "\\\\.\\WINDRVR") == 0;
+    return !passthrough && name && _stricmp(name, "\\\\.\\WINDRVR") == 0;
 }
 
 static int is_windrvr_w(const wchar_t *name)
 {
-    return name && _wcsicmp(name, L"\\\\.\\WINDRVR") == 0;
+    return !passthrough && name && _wcsicmp(name, L"\\\\.\\WINDRVR") == 0;
+}
+
+/* In pass-through: the device whose calls are decoded as WinDriver's */
+static int is_passthrough_name(const char *name)
+{
+    return passthrough && name && _stricmp(name, passthrough_name) == 0;
 }
 
 static HANDLE open_windrvr(void)
@@ -244,6 +325,72 @@ static HANDLE open_windrvr(void)
         return INVALID_HANDLE_VALUE;
     }
     log_printf("CreateFile \\\\.\\WINDRVR -> %p\n", (void *)h);
+    record_open("\\\\.\\WINDRVR", h, 1, GENERIC_READ | GENERIC_WRITE, 0);
+    return h;
+}
+
+/* ---- Other devices: passed to Windows, recorded -------------------------------------- */
+/* Device names (\\.\...) other than \\.\WINDRVR go to Windows unchanged;
+   with a log or a capture their opens, IOCTLs and closes are recorded, so
+   a program that wants another driver (a later WinDriver, or a later
+   LabTool-48's own) shows its name and what it sends. */
+#define MAX_OTHERS 16
+static HANDLE others[MAX_OTHERS];
+static int others_windriver[MAX_OTHERS];    /* the real WinDriver device (pass-through) */
+
+static int is_device_name_a(const char *name)
+{
+    return name && !strncmp(name, "\\\\.\\", 4);
+}
+
+static int is_device_name_w(const wchar_t *name)
+{
+    return name && !wcsncmp(name, L"\\\\.\\", 4);
+}
+
+static int find_other(HANDLE h)
+{
+    int i;
+    if (h == NULL || h == INVALID_HANDLE_VALUE) return -1;
+    for (i = 0; i < MAX_OTHERS; i++)
+        if (others[i] == h) return i;
+    return -1;
+}
+
+static void record_open(const char *name, HANDLE h, int taken, DWORD access, DWORD error)
+{
+    if (u48_capture_on()) {
+        u48_cap_start(U48_CAP_OPEN, u48_capture_call());
+        u48_cap_u32((DWORD)(ULONG_PTR)h);
+        u48_cap_u32((DWORD)taken);
+        u48_cap_u32(access);
+        u48_cap_u32(error);
+        u48_cap_text(name);
+        u48_cap_send();
+    }
+    if (!taken)
+        log_printf("CreateFile %s (%s) -> %p%s\n", name,
+                   is_passthrough_name(name) ? "pass-through: the real driver" : "not the shim's: to Windows",
+                   (void *)h, h == INVALID_HANDLE_VALUE ? ", failed" : "");
+}
+
+static HANDLE open_other(const char *name, DWORD access, HANDLE h)
+{
+    DWORD error = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    int i;
+    u48_driver_if_init();
+    if (!log_file && !u48_capture_on()) return h;
+    EnterCriticalSection(&lock);
+    if (h != INVALID_HANDLE_VALUE)
+        for (i = 0; i < MAX_OTHERS; i++)
+            if (!others[i]) {
+                others[i] = h;
+                others_windriver[i] = is_passthrough_name(name);
+                break;
+            }
+    record_open(name, h, 0, access, error);
+    LeaveCriticalSection(&lock);
+    SetLastError(error);
     return h;
 }
 
@@ -252,6 +399,8 @@ HANDLE WINAPI U48_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY
 {
     /* FILE_FLAG_OVERLAPPED is accepted and ignored (shim spec 5.4) */
     if (is_windrvr_a(name)) return open_windrvr();
+    if (is_device_name_a(name))
+        return open_other(name, access, CreateFileA(name, access, share, sa, disposition, flags, template_file));
     return CreateFileA(name, access, share, sa, disposition, flags, template_file);
 }
 
@@ -259,6 +408,15 @@ HANDLE WINAPI U48_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURIT
                               DWORD disposition, DWORD flags, HANDLE template_file)
 {
     if (is_windrvr_w(name)) return open_windrvr();
+    if (is_device_name_w(name)) {
+        HANDLE h = CreateFileW(name, access, share, sa, disposition, flags, template_file);
+        DWORD error = GetLastError();
+        char utf8[600];
+        if (!WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, sizeof utf8, NULL, NULL))
+            strcpy(utf8, "(name not convertible)");
+        SetLastError(error);
+        return open_other(utf8, access, h);
+    }
     return CreateFileW(name, access, share, sa, disposition, flags, template_file);
 }
 
@@ -353,11 +511,21 @@ void u48_driver_if_shutdown(int process_exit)
         fclose(log_file);
         log_file = NULL;
     }
+    u48_capture_close();
+}
+
+static void record_close(HANDLE h, int taken)
+{
+    if (!u48_capture_on()) return;
+    u48_cap_start(U48_CAP_CLOSE, u48_capture_call());
+    u48_cap_u32((DWORD)(ULONG_PTR)h);
+    u48_cap_u32((DWORD)taken);
+    u48_cap_send();
 }
 
 BOOL WINAPI U48_CloseHandle(HANDLE h)
 {
-    int i, others = 0;
+    int i, more = 0;
     if (lock_ready) {
         EnterCriticalSection(&lock);
         i = find_handle(h);
@@ -365,9 +533,15 @@ BOOL WINAPI U48_CloseHandle(HANDLE h)
             /* out of the table before the handle is really closed: Windows
                may reuse the value at once */
             handles[i] = NULL;
-            for (i = 0; i < MAX_HANDLES; i++) others |= handles[i] != NULL;
-            if (!others) close_session();
+            for (i = 0; i < MAX_HANDLES; i++) more |= handles[i] != NULL;
+            if (!more) close_session();
             log_printf("CloseHandle %p\n", (void *)h);
+            record_close(h, 1);
+        } else if ((i = find_other(h)) >= 0) {
+            others[i] = NULL;
+            others_windriver[i] = 0;
+            log_printf("CloseHandle %p (not the shim's)\n", (void *)h);
+            record_close(h, 0);
         }
         LeaveCriticalSection(&lock);
     }
@@ -411,8 +585,13 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
         if (!port_base_from_tt && ((LTPortSpec_t *)kp->pOpenData)->PortIoBaseAddress)
             port_base = ((LTPortSpec_t *)kp->pOpenData)->PortIoBaseAddress;
     }
-    log_printf("KP_OPEN %s, timeout %lu\n", kp->pcDriverName ? kp->pcDriverName : "(null)",
-               (unsigned long)timeout);
+    {
+        char name[100], path[MAX_PATH];
+        log_printf("KP_OPEN %s, timeout %lu\n", safe_string(name, sizeof name, kp->pcDriverName),
+                   (unsigned long)timeout);
+        if (kp->pcDriverPath)
+            log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
+    }
     if (!usb) {
         usb = u48_usb_open(ask_retry, tell, why, sizeof why);
         if (!usb) {
@@ -461,14 +640,115 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
     kp->hKernelPlugIn = (DWORD)plugins_open;
 }
 
+/* For the capture: the class of a TT (u48_capture.h, TT_BEGIN) */
+static int tt_class(int tt)
+{
+    switch (tt) {
+    case 0x0E: case 0x2A: case 0x0F: case 0x2B: case 0x13: case 0x2F: return 2;
+    default: return u48_is_hardware_tt(tt) ? 1 : 0;
+    }
+}
+
+/* ---- Transfers in the log and the capture (shim and pass-through) ------------ */
+/* The capture of one transfer: TT_BEGIN before it runs, TT_END after. The
+   application's LtTransfer_t and buffer are read through u48_safe_copy
+   only. The buffer is taken only as far as the TT can reach (the core
+   knows, from the fields before the call), so a TT that does not use it,
+   and whose BufferPtr may never have been set, records nothing; an
+   undefined TT records up to 64 bytes in TT_BEGIN, in case they mean
+   something. */
+typedef struct {
+    DWORD call;                     /* 0: not capturing */
+    DWORD extent, n_before;
+    BYTE *buffer_in;
+    unsigned char *before;          /* the buffer over the extent, before (malloc) */
+    unsigned request_size_in;
+} TtCapture;
+
+static void tt_begin(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
+{
+    LtTransfer_t t;
+    int tt = (int)call->dwMessage, cls = tt_class(tt);
+    int have = u48_safe_copy(&t, call->pData, sizeof t) == sizeof t;
+    memset(c, 0, sizeof *c);
+    if (!have) memset(&t, 0, sizeof t);
+    c->buffer_in = t.BufferPtr;
+    c->request_size_in = t.RequestSize;
+    if (have && cls == 0) {
+        log_printf("TT %02X: not defined; BufferPtr %p\n", tt, (void *)t.BufferPtr);
+        log_hex("LtTransfer_t", &t, sizeof t);
+        log_hex("at BufferPtr (may never have been set)", t.BufferPtr, 64);
+    }
+    if (!u48_capture_on()) return;
+    if (have && cls == 1) {
+        U48Transfer x;
+        memset(&x, 0, sizeof x);
+        x.return_data = t.ReturnData_ResumeData;
+        x.opcode_byte = (u8)t.OpcodeByte;
+        x.padding_byte = (u8)t.PaddingByte;
+        x.buffer = t.BufferPtr;
+        x.test_vec_size = t.TestVecSize;
+        x.request_size = t.RequestSize;
+        c->extent = u48_buffer_extent(tt, &x);
+    }
+    c->call = u48_capture_call();
+    u48_cap_start(U48_CAP_TT_BEGIN, c->call);
+    u48_cap_u32(call->hKernelPlugIn);
+    u48_cap_u32(call->dwMessage);
+    u48_cap_u32((DWORD)cls);
+    u48_cap_sized(call->pData, sizeof t);
+    u48_cap_u32(c->extent);
+    u48_cap_sized(have ? t.BufferPtr : NULL, cls == 0 ? 64 : 0);
+    u48_cap_send();
+    if (c->extent) {
+        DWORD n = c->extent < 65536 ? c->extent : 65536;
+        c->before = malloc(n);
+        if (c->before) c->n_before = u48_safe_copy(c->before, c->buffer_in, n);
+    }
+}
+
+static void tt_end(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
+{
+    LtTransfer_t t;
+    int tt = (int)call->dwMessage;
+    if (u48_safe_copy(&t, call->pData, sizeof t) == sizeof t)
+        log_printf("TT %02X op %02X p %02X %02X %02X pad %02X rs %u vs %u -> %lu rd %08lX rs %u cf %lu\n",
+                   tt, (unsigned)t.OpcodeByte & 0xFF, (unsigned)t.ParamByte_1 & 0xFF,
+                   (unsigned)t.ParamByte_2 & 0xFF, (unsigned)t.ParamByte_3 & 0xFF,
+                   (unsigned)t.PaddingByte & 0xFF, c->request_size_in,
+                   (unsigned)t.TestVecSize, (unsigned long)call->dwResult,
+                   (unsigned long)t.ReturnData_ResumeData, (unsigned)t.RequestSize,
+                   (unsigned long)t.CheckFailed);
+    else
+        log_printf("TT %02X -> %lu (LtTransfer_t not readable)\n", tt, (unsigned long)call->dwResult);
+    if (c->call) {
+        /* the buffer over the TT's extent (cut at 64 KB, or where it stops
+           being readable), before and after */
+        DWORD n = c->n_before;
+        unsigned char *after = n ? malloc(n) : NULL;
+        n = after ? u48_safe_copy(after, c->buffer_in, n) : 0;   /* still readable after the call? */
+        u48_cap_start(U48_CAP_TT_END, c->call);
+        u48_cap_u32(call->dwMessage);
+        u48_cap_u32(call->dwResult);
+        u48_cap_sized(call->pData, sizeof t);
+        u48_cap_u32(c->extent);
+        u48_cap_u32(n);
+        u48_cap_bytes(c->before, n);
+        u48_cap_bytes(after, n);
+        u48_cap_send();
+        free(after);
+    }
+    free(c->before);
+    c->before = NULL;
+}
 static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
 {
     LtTransfer_t *t = call->pData;
     int tt = (int)call->dwMessage;
-    unsigned request_size_in;
+    TtCapture cap;
 
     if (!t) { call->dwResult = TT_UNDEFINED_RESULT; return; }
-    request_size_in = t->RequestSize;
+    tt_begin(&cap, call);
     switch (tt) {
     case 0x0E: case 0x2A:                       /* base address: kept, to recognise */
         port_base = t->ConfigTimeout_BaseAddr;  /* the control register (nReset) */
@@ -523,14 +803,7 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
         }
         break;
     }
-    if (log_file)
-        log_printf("TT %02X op %02X p %02X %02X %02X pad %02X rs %u vs %u -> %lu rd %08lX rs %u cf %lu\n",
-                   tt, (unsigned)t->OpcodeByte & 0xFF, (unsigned)t->ParamByte_1 & 0xFF,
-                   (unsigned)t->ParamByte_2 & 0xFF, (unsigned)t->ParamByte_3 & 0xFF,
-                   (unsigned)t->PaddingByte & 0xFF, request_size_in,
-                   (unsigned)t->TestVecSize, (unsigned long)call->dwResult,
-                   (unsigned long)t->ReturnData_ResumeData, (unsigned)t->RequestSize,
-                   (unsigned long)t->CheckFailed);
+    tt_end(&cap, call);
 }
 
 /* ---- Card lock ------------------------------------------------------------------ */
@@ -582,24 +855,122 @@ static void control_write(DWORD value)
     in_transfer = 0;
 }
 
+/* ---- IOCTL records ------------------------------------------------------------------ */
+static void record_ioctl_begin(DWORD call, HANDLE h, DWORD code, const void *in, DWORD in_size,
+                               DWORD out_size, int taken)
+{
+    u48_cap_start(U48_CAP_IOCTL_BEGIN, call);
+    u48_cap_u32((DWORD)(ULONG_PTR)h);
+    u48_cap_u32(code);
+    u48_cap_u32(in_size);
+    u48_cap_u32(out_size);
+    u48_cap_u32((DWORD)taken);
+    u48_cap_sized(in, in_size);
+    u48_cap_send();
+}
+
+static void record_ioctl_end(DWORD call, HANDLE h, DWORD code, BOOL ok, DWORD error, DWORD returned,
+                             const void *in, DWORD in_size, const void *out, DWORD out_size)
+{
+    u48_cap_start(U48_CAP_IOCTL_END, call);
+    u48_cap_u32((DWORD)(ULONG_PTR)h);
+    u48_cap_u32(code);
+    u48_cap_u32((DWORD)ok);
+    u48_cap_u32(error);
+    u48_cap_u32(returned);
+    u48_cap_sized(in, in_size);
+    u48_cap_sized(out, out_size);
+    u48_cap_send();
+}
+
+/* Pass-through, after a call on the real WinDriver device: what the
+   program asked and what the driver answered, as the shim logs its own */
+static void log_real_driver(DWORD code, const void *in, DWORD in_size)
+{
+    if (code == IOCTL_1A_KP_OPEN && in_size >= sizeof(WD_KERNEL_PLUGIN)) {
+        WD_KERNEL_PLUGIN kp;
+        LTPortSpec_t spec;
+        char name[100], path[MAX_PATH];
+        if (u48_safe_copy(&kp, in, sizeof kp) != sizeof kp) return;
+        log_printf("KP_OPEN %s (real driver) -> hKernelPlugIn %lu\n",
+                   safe_string(name, sizeof name, kp.pcDriverName), (unsigned long)kp.hKernelPlugIn);
+        if (kp.pcDriverPath) log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp.pcDriverPath));
+        if (u48_safe_copy(&spec, kp.pOpenData, sizeof spec) == sizeof spec)
+            log_printf("  open data: base %lX, timeout %lu\n", (unsigned long)spec.PortIoBaseAddress,
+                       (unsigned long)spec.PortInitialTimeout);
+    } else if (code == IOCTL_0F_WINDRIVER_VERSION && in_size >= sizeof(WD_VERSION)) {
+        WD_VERSION v;
+        if (u48_safe_copy(&v, in, sizeof v) != sizeof v) return;
+        v.cVer[sizeof v.cVer - 1] = 0;
+        log_printf("WINDRIVER_VERSION (real driver): %lu \"%s\"\n", (unsigned long)v.dwVer, v.cVer);
+    }
+}
+
+/* An IOCTL on another device (not the shim's): to Windows, recorded. On
+   the real WinDriver device in pass-through (windriver = 1) a KP_CALL is
+   also recorded as a transfer (TT_BEGIN / TT_END), as the shim's are. */
+static BOOL other_ioctl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, LPVOID out, DWORD out_size,
+                        LPDWORD returned, LPOVERLAPPED overlapped, int windriver)
+{
+    DWORD call = 0, error, n = 0;
+    BOOL ok;
+    WD_KERNEL_PLUGIN_CALL kcall;
+    TtCapture cap;
+    int transfer = windriver && code == IOCTL_1C_KP_CALL
+                   && u48_safe_copy(&kcall, in, sizeof kcall) == sizeof kcall;
+    if (u48_capture_on()) {
+        call = u48_capture_call();
+        record_ioctl_begin(call, h, code, in, in_size, out_size, 0);
+    }
+    if (transfer) tt_begin(&cap, &kcall);
+    ok = DeviceIoControl(h, code, in, in_size, out, out_size, returned ? returned : &n, overlapped);
+    error = ok ? 0 : GetLastError();
+    if (returned) n = *returned;
+    if (transfer) {
+        u48_safe_copy(&kcall, in, sizeof kcall);        /* dwResult, from the driver */
+        tt_end(&cap, &kcall);
+        if (!ok) log_printf("  KP_CALL refused by the driver: error %lu\n", (unsigned long)error);
+    }
+    if (!transfer) {
+        log_printf("IOCTL %08lX on %p (%s): %lu bytes in, %lu out%s -> %s %lu, %lu returned\n",
+                   (unsigned long)code, (void *)h, windriver ? "the real driver" : "not the shim's",
+                   (unsigned long)in_size, (unsigned long)out_size,
+                   overlapped ? ", OVERLAPPED" : "", ok ? "ok" : "error", (unsigned long)error, (unsigned long)n);
+        log_hex("input", in, in_size);
+        if (ok) log_hex("output", out, n < out_size ? n : out_size);
+        if (windriver && ok) log_real_driver(code, in, in_size);
+    }
+    if (call) record_ioctl_end(call, h, code, ok, error, n, in, in_size, out, out_size);
+    SetLastError(error);
+    return ok;
+}
+
 BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, LPVOID out,
                                 DWORD out_size, LPDWORD returned, LPOVERLAPPED overlapped)
 {
     int mine;
+    DWORD cap_call = 0;
     if (!lock_ready) return DeviceIoControl(h, code, in, in_size, out, out_size, returned, overlapped);
     EnterCriticalSection(&lock);
     mine = find_handle(h) >= 0;
     if (!mine) {
+        int other = find_other(h);
+        int windriver = other >= 0 && others_windriver[other];
         LeaveCriticalSection(&lock);
+        if (other >= 0) return other_ioctl(h, code, in, in_size, out, out_size, returned, overlapped, windriver);
         return DeviceIoControl(h, code, in, in_size, out, out_size, returned, overlapped);
     }
     if (overlapped) {                           /* shim spec 5.4 */
+        log_printf("IOCTL %08lX with an OVERLAPPED: refused (ERROR_NOT_SUPPORTED)\n", (unsigned long)code);
         LeaveCriticalSection(&lock);
         SetLastError(ERROR_NOT_SUPPORTED);
         return FALSE;
     }
     if (returned) *returned = 0;
-    (void)out; (void)out_size;
+    if (u48_capture_on()) {
+        cap_call = u48_capture_call();
+        record_ioctl_begin(cap_call, h, code, in, in_size, out_size, 1);
+    }
 
     switch (code) {
     case IOCTL_0F_WINDRIVER_VERSION:
@@ -654,9 +1025,15 @@ BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, 
             log_printf("CARD_UNLOCK (%lu bytes)\n", (unsigned long)in_size);
         break;
     default:
-        log_printf("IOCTL %08lX: not known, accepted\n", (unsigned long)code);
+        log_printf("IOCTL %08lX: not known, accepted (WINDRVR %02lXh, %lu bytes in, %lu out)\n",
+                   (unsigned long)code, (unsigned long)(((code >> 2) & 0xFFF) - FUNCTION_WINDRVR),
+                   (unsigned long)in_size,
+                   (unsigned long)out_size);
+        log_hex("input", in, in_size);
         break;
     }
+    if (cap_call)
+        record_ioctl_end(cap_call, h, code, TRUE, 0, returned ? *returned : 0, in, in_size, out, out_size);
     LeaveCriticalSection(&lock);
     return TRUE;
 }

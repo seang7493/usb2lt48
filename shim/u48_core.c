@@ -135,6 +135,25 @@ int u48_is_hardware_tt(int tt)
     return find_fixed(tt) != NULL || find_variable(tt) != NULL;
 }
 
+u32 u48_buffer_extent(int tt, const U48Transfer *x)
+{
+    U48Job j;
+    U48Transfer copy = *x;          /* u48_job_start only reads it; a copy keeps that so */
+    if (!u48_is_hardware_tt(tt)) return 0;
+    u48_job_start(&j, tt, &copy, 0);
+    switch (j.kind) {
+    case K_FIXED:
+        return 0;
+    case K_RECV_OVERLAPPED:
+        return j.n;                 /* BufferPtr[0 .. n-1], no offset */
+    case K_VEC_PERIODIC:
+    case K_VEC_CONTINUOUS:
+        return j.vs == 0 ? 0 : (u32)j.resume + j.total;
+    default:                        /* send, receive, nibbles: BufferPtr[0 .. off+n-1] */
+        return (u32)j.resume + j.n;
+    }
+}
+
 /* A legacy status register image of the low nibble (shim spec 5.5): Busy
    inverted in bit 7 (Busy is low after the wait), the nibble in bits 6..3,
    bits 2..0 set. */

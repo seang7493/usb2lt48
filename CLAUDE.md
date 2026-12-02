@@ -113,7 +113,14 @@ build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test through t
 build\usb2lt48_run.exe [--extension HEX] [LT48WDR.exe]   the application with the shim
                                               (USB2LT48_LOG=file logs; USB2LT48_EXTENSION=HEX;
                                               --force-firmware / USB2LT48_FORCE_FIRMWARE=1:
-                                              load even on an unrecognised stock firmware)
+                                              load even on an unrecognised stock firmware;
+                                              USB2LT48_CAPTURE=file.pcapng: capture, shim/README.md)
+python tools\u48_capture_dump.py CAP.pcapng [--usb] [--notes]   a capture as text (or Wireshark
+                                              with tools\wireshark\usb2lt48.lua)
+build\usb2lt48_run.exe --passthrough --capture real.pcapng   on a PC with the real driver and a
+                                              parallel port: nothing taken over, calls recorded
+python tools\u48_capture_compare.py A.pcapng B.pcapng [--ignore cba]   transfers lined up by
+                                              request, results compared (real driver vs shim)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\lt48_extract.exe tools\lt48_extract\lt48_extract.c tools\common\is3_archive.c version.lib
 build\lt48_extract.exe --extract SETUP.EXE DIR   the application's files out of its InstallShield 3
                                               installer, not run (--probe, --list, --all, --group;
@@ -461,6 +468,30 @@ can hang until the adapter is unplugged.
   Not tried on XP. Setup first checks the USB2LPT driver
   (`usb2lpt_driver_state`: service key, present devices by hardware ID,
   device interface) and warns if it is missing or no adapter is ready.
+
+- **Capture files** (2026-12-02, for reports from later LabTool-48
+  models): `USB2LT48_CAPTURE=file` writes pcapng (`shim/u48_capture.c`,
+  format in `u48_capture.h`): driver interface records on LINKTYPE_USER0
+  (opens, IOCTLs with buffers, TTs with LtTransfer_t and buffer bytes
+  before/after over the TT's extent from the core, `u48_buffer_extent`,
+  checked against the reference model in test_shim; log lines) and the USB
+  packets in the USBPcap layout. Pointers are followed only if not NULL and
+  VirtualQuery shows readable memory without PAGE_GUARD (owner). Other
+  `\\.\` device names pass to Windows as before but are recorded (log and
+  capture). Readers: `tools/u48_capture_dump.py`; Wireshark Lua dissector
+  `tools/wireshark/usb2lt48.lua`, **not yet tried in Wireshark** (not
+  installed). Tried: test_shim_hw with capture, a test of the other paths
+  (other device, unknown IOCTL, undefined TT, NULL / unset / guard-page
+  pointers); XP build passes (GetVersionExA, VirtualQuery added to the
+  reviewed list). **Pass-through** (owner, for compatibility checks):
+  `usb2lt48_run --passthrough` / USB2LT48_PASSTHROUGH=1 sends \\.\WINDRVR to
+  the real driver and records its calls the same way (KP_CALL decoded as
+  TTs); `tools/u48_capture_compare.py` lines up two captures' transfers by
+  request and compares the results. Tried with \\.\NUL standing in for the
+  driver and two shim captures; not yet on a PC with the real driver.
+- **Rail DACs** (2026-12-02): the four DACs at the regulator test points,
+  findings "The four rail DACs at the regulator test points"; which VHH1
+  rail reaches which pins is still open.
 
 ## Next steps
 

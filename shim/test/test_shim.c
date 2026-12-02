@@ -565,9 +565,35 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
     u32 i;
     int n_before = failures;
     size_t offset = (size_t)(start->buffer - ref_side.buffer);
+    static u8 before[BUFFER_SIZE];
+    u32 extent;
+    long moved;
+
+    memset(&ux, 0, sizeof ux);
+    ux.return_data = start->return_data;
+    ux.opcode_byte = start->opcode;
+    ux.padding_byte = start->padding;
+    ux.buffer = shim_side.buffer + offset;
+    ux.test_vec_size = start->test_vec_size;
+    ux.request_size = start->request_size;
+    extent = u48_buffer_extent(tt, &ux);        /* what the capture records */
+    memcpy(before, ref_side.buffer, BUFFER_SIZE);
 
     rx.buffer = ref_side.buffer + offset;
     r_ref = ref_transfer(&port, tt, &rx);
+
+    /* The extent against the reference model: it changes nothing outside
+       it, its BufferPtr never moves past it, and a clean success ends
+       exactly at it (so it is not larger than needed). */
+    for (i = 0; i < BUFFER_SIZE; i++)
+        if (ref_side.buffer[i] != before[i] && (i < offset || i - offset >= extent)) {
+            fail("buffer change outside u48_buffer_extent (index)", tt, seed, (u32)(i - offset), extent);
+            break;
+        }
+    moved = (long)(rx.buffer - (ref_side.buffer + offset));
+    if (moved > (long)extent) fail("BufferPtr past u48_buffer_extent", tt, seed, (u32)moved, extent);
+    if (r_ref == 1 && rx.check_failed == 0 && moved != (long)extent && rx.request_size == 0xFFFF)
+        fail("u48_buffer_extent on a success", tt, seed, (u32)moved, extent);
 
     memset(&ux, 0, sizeof ux);
     ux.return_data = start->return_data;
