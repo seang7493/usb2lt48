@@ -540,3 +540,11 @@ can hang until the adapter is unplugged.
    untested vector strobe, after the release (shows only when Busy is
    short). Measure with `measure_turnaround.py` (period 8, several Busy
    times); the emulator tests reading `check_counter` need its new form.
+5. To come back to (owner, 2026-12-03): the FX2 checks that
+   SequenceNumbers arrive in order and aborts if not, so that it never
+   goes on after a USB packet lost in the forward direction.
+   RECOVERY_RESYNC resets the expected number, as it resets the a bit.
+   Needs: the abort's ReturnCode and reply, which packets count
+   (configuration packets carry a SequenceNumber too), and the shim
+   spec changes (ask before changing packet layouts); test plan 7.1's
+   fault injection can exercise it.
