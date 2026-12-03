@@ -4,7 +4,7 @@ USB2LT48 Project. Sean Gallagher. 2026.
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model names and numbers.
 The LT48 interfaces to and is controlled by a personal computer running (long-obsolete versions of) the Microsoft Windows operating system.
 
-The LT48/PC interface described is this document is the "parallel" interface. Some models of the LT48 also have a USB interface. The USB interface is outside the scope of this document.
+The LT48/PC interface described in this document is the "parallel" interface. Some models of the LT48 also have a USB interface. The USB interface is outside the scope of this document. Some models operate the parallel port bidirectionally, with data from the LT48 to the PC on the data lines. That use of the parallel port is also outside the scope of this document: here the PC always drives the data lines, and the LT48's replies come back on the status lines.
 
 This document has been produced by reverse engineering the LT48 system and is not in any way, an "offical" specification. This information is provided as-is, on a best-guess basis. No fitness for any purpose is implied and no legal liability is assumed.
 The intention here is that this information might be used to interface existing LT48 devices to modern operating systems, thus enabling the continued use of these devices and protecting intellectual property residing on these systems.
