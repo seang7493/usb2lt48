@@ -90,16 +90,27 @@ boards with the FX2 in the QFN package are equally acceptable.
 
 ## Known-compatible programmers
 
+**Not supported: 48XP and 48UXP.** USB2LT48 replaces the driver used by
+the 4.67 software (LabTool-48 / DataMan-48), which runs the LabTool-48
+and 48LV (Dataman-48 / 48LV). The 48XP and 48UXP need their own software
+(5.x), which USB2LT48 does not support, and they are believed to use the
+parallel port differently. If you know how they use it, please open an
+issue. A 48XP or 48UXP converted from a 48LV with an upgrade kit is no
+longer a 48LV in this sense. The 48UXP's USB port needs no help from
+this project.
+
 Programmers that have worked with USB2LT48:
 
-| Manufacturer | Model | Programmer firmware | Software used | Reported by |
-|---|---|---|---|---|
-| Advantech | LabTool-48 (no suffix) | 2.20 | DataMan-48 4.67 (installer `Dataman48SoftwareWindows.exe`); AEC (OEM) software 4.67 (package `wadv467.exe`, the last release known to be compatible with this model). No known problems with either | project owner |
+| Manufacturer | Model (as on the label) | Top board revision | Programmer firmware | Software used | Reported by |
+|---|---|---|---|---|---|
+| Advantech | LabTool-48 (no suffix) | Rev B1.0 | 2.20 | DataMan-48 4.67 (installer `Dataman48SoftwareWindows.exe`); AEC (OEM) software 4.67 (package `wadv467.exe`, the last release known to be compatible with this model). No known problems with either | project owner |
 
 If USB2LT48 works with your programmer, please add a row: open a pull
 request that edits this table, or an issue with the details. Give the
-name and model exactly as printed on the unit, with any suffix. The
-firmware version is shown by the application when it finds the
+name and model exactly as printed on the unit, with any suffix. If you
+can, also give the revision printed in a corner of the top circuit
+board inside: units with the same label can have different boards.
+The firmware version is shown by the application when it finds the
 programmer (for example "LabTool-48 Firmware Version 2.20"). Also say
 which application and version you used, and what you did with it, for
 example read or programmed a device. Reports of programmers that did *not*
