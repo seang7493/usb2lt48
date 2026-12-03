@@ -273,7 +273,7 @@ There are two generations of transfer types, the second generation of transfer t
 The first generation transfer type ID numbers lie in the range [0x01,0x1C] inclusive.
 The second generation transfer type ID numbers lie in the range [0x1D,0x38] for re-implemented first generation and [0x39,0x45] for extra resumption handlers. The second-generation re-implementations of first generation transfer types have a predictable ID number, that is, the first generation transfer type ID plus 0x1C is the second generation re-implementation of the same function.  
 
-The following table is a "cheat sheet" of all the transfer types. Each transfer type is represented as a three-character column in the table. The transfer types typically involve sending and receiving multiple bytes. During this process, the IO operations follow repeating phases of Polling, Addressing, Reading, Writing and Strobing for each byte. The rows represent phases of the byte transfer. Time progresses moving down the table. The "=" sign is used to draw horizontal lines that indicate the progression of cycles of the phases - strictly a visual aid. If a cell contains a vertical bar "|" or space " ", the corresponding transfer type performs no operation at that point in time, if the cell contains a "|", the transfer type is not complete.
+The following table is a "cheat sheet" of all the transfer types. Each transfer type is represented as a three-character column in the table. The transfer types typically involve sending and receiving multiple bytes. During this process, the IO operations follow repeating phases of Polling, Addressing, Reading, Writing and Strobing for each byte. The rows represent phases of the byte transfer. Time progresses moving down the table. The "=" sign is used to draw horizontal lines that indicate the progression of cycles of the phases - strictly a visual aid. If a cell contains a vertical bar "|" or period ".", the corresponding transfer type performs no operation at that point in time, if the cell contains a "|", the transfer type is not complete. In the heading rows, a "." is simply an empty cell. Below the heading rows, cells holding a single letter are comments, written vertically.
 
 Every transfer type, other than the configuration transfer types, start by waiting for not busy and then writing the desired or expected mode to the control port. This frees the user-space application from keeping track of the mode of the interface at any given time. Keeping track of the mode could be difficult in the case of timeouts, where the interface could be left in unexpected states. Changing the mode does not affect any data returned from the previous byte transfer, which may be subsequently collected. This is logically out-of-sequence, the mode for the NEXT transfer is setup BEFORE the data for the PREVIOUS transfer is read. This re-ordering of operations is however inconsequential.
 
@@ -303,39 +303,39 @@ More details of individual transfer types will be given in subsequent sections.
 
 ```plaintext
    +-------------------- LabTool-48 - Device Driver Kernel Plugin Transfer Types --------------------+
-H1 |                               vv vv vv                   VV VV          VV                      | H1
-H2 | 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C             | H2
+H1 |  .  .  .  .  .  .  .  .  .  . vv vv vv  .  .  .  .  .  . VV VV  .  .  . VV  .  .  .  .  .  .  . | H1
+H2 | 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C  .  .  .  . | H2
 H3 | 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C | H3
 H4 |  | 25 39 3A 29 26 3B 3C  | 29  |  |  | ## ## 3E 3F 40 ##  |  | 3D 3D 41 42 43 44 45 25 39 26 3B | H4
 H5 |  |  x  x  x  |  x  x  x  |  |  |  x  |  x  ?  |  x  |  |  x  |  ?  |  |  |  |  |  |  x  x  x  x | H5 
 ---|-------------------------------------------------------------------------------------------------|---
-P1 |  |           |           |  |  |     |  P  T  |     |  P W2  |     |  |  |  |  |  |             | P1
-A1 |  |           |           |  |  |     |  O  I  |     |  L DM  |     |  |  |  |  |  |             | A1
-R1 |  |           |           |  |  |     |  R  M  |     |  U 8B  |     |  |  |  |  |  |             | R1
-== |  |  x  x  x  |  x  x  x  |  |  |  x  |  T  E  |  x  |  G  |  |  ?  |  |  |  |  |  |  x  x  x  x | ==
+P1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  P  T  |  |  |  P W2  |  |  |  |  |  |  |  |  |  |  |  | | P1
+A1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  O  I  |  |  |  L DM  |  |  |  |  |  |  |  |  |  |  |  | | A1
+R1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  R  M  |  |  |  U 8B  |  |  |  |  |  |  |  |  |  |  |  | | R1
+== |  |  |  |  |  |  |  |  |  |  |  |  |  |  T  E  |  |  |  G  |  |  |  |  |  |  |  |  |  |  |  |  | | ==
 P2 | W2 W2 W2 W2 W2 W2 W2 W2  |  |  |  |  |  A  O  |  |  |  I  |  | W2  |  |  | W2 W2  |  |  |  |  | | P2
 A2 | CM CM CM CM CM CM CM CM  |  |  |  |  |  D  U  |  |  |  N CM  | CM  |  |  | CM CM  |  |  |  |  | | A2
 W2 | CC CC CC CC C0 CC CC CC  |  |  |  |  |  D  T  |  |  |  | CC  | CC  |  |  |{Cn C0  |  |  |  |  | | W2
-X2 | CS CS CS CS CS CS CS CS  |  |  |  |  |  R     |  |  |  V CS  | CS  |  |  | CS{CS  |  |  |  |  | | X2
+X2 | CS CS CS CS CS CS CS CS  |  |  |  |  |  R  .  |  |  |  V CS  | CS  |  |  | CS{CS  |  |  |  |  | | X2
 == | ==  |  |  |  |  |  |  |  |  |  |  |  |  ====  |  |  |  E  =  |  |  |  |  |  |  |  |  |  |  |  | | ==
-P3 |    W3 W4 W5 W6 W7 W8 W9 W2 W2 W2 W2 W2       W2 W2 W2  R    W2 WD W2 W2 W2 WI WG W2 W2 W2 W2 W2 | P3
-A3 |    DM DM DM DM DM DM DM DM DM DM DM DM       DM DM DM       DM DM DM DM DM  } DM DM DM DM DM DM | A3
-R3 |     |  |  | 8B  |  |  |  |  | 4B 4B 8B        {  {  {       8B 5B  |  {  |    8B  {  |  |  |  | | R3
-W3 |    P1 P1 P1    P1 P1 P1 P1 P1                Dn Dn  |       P1    P1 Dn PP     } Dn P1 P1 P1 P1 | W3
-X3 |    DS DS DS    DS DS DS DS DS                DS DS DS       DS    DS DS  |       DS DS DS DS DS | X3
+P3 |  . W3 W4 W5 W6 W7 W8 W9 W2 W2 W2 W2 W2  .  . W2 W2 W2  R  . W2 WD W2 W2 W2 WI WG W2 W2 W2 W2 W2 | P3
+A3 |  . DM DM DM DM DM DM DM DM DM DM DM DM  .  . DM DM DM  .  . DM DM DM DM DM  } DM DM DM DM DM DM | A3
+R3 |  .  |  |  | 8B  |  |  |  |  | 4B 4B 8B  .  .  {  {  {  .  . 8B 5B  |  {  |  . 8B  {  |  |  |  | | R3
+W3 |  . P1 P1 P1  . P1 P1 P1 P1 P1  .  .  .  .  . Dn Dn  |  .  . P1  . P1 Dn PP  .  } Dn P1 P1 P1 P1 | W3
+X3 |  . DS DS DS  . DS DS DS DS DS  .  .  .  .  . DS DS DS  .  . DS  . DS DS  |  .  . DS DS DS DS DS | X3
 == | =====  |  |  =  |  |  |  =  |  =============  |  |  |  ==========  |  |  |  ====  |  |  |  |  | | ==
-P4 |       W3 W4    W6 W7 W8    W6                WA WB WC             WD WE  {       WH W3 W4 W7 W8 | P4
-R4 |        |  |    8B  |  |    8B                 } 8K 8B             5B 1K 8B       5B  |  |  |  | | R4
-W4 |       P2 P2       P2 P2                          }  }                 }  |        } P2 P2 P2 P2 | W4
-X4 |       DS DS       DS DS                                                 DS          DS DS DS DS | X4
+P4 |  .  . W3 W4  . W6 W7 W8  . W6  .  .  .  .  . WA WB WC  .  .  .  . WD WE  {  .  . WH W3 W4 W7 W8 | P4
+R4 |  .  .  |  |  . 8B  |  |  . 8B  .  .  .  .  .  } 8K 8B  .  .  .  . 5B 1K 8B  .  . 5B  |  |  |  | | R4
+W4 |  .  . P2 P2  .  . P2 P2  .  .  .  .  .  .  .  .  }  }  .  .  .  .  .  }  |  .  .  } P2 P2 P2 P2 | W4
+X4 |  .  . DS DS  .  . DS DS  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . DS  .  .  . DS DS DS DS | X4
 == | ========  |  ====  |  |  ==============================================  |  ==========  |  |  | | ==
-P5 |          W3       W6 W7                                                 WF             W3 W6 W7 | P5
-R5 |           |       8B  |                                                  }              | 8B  | | R5
-W5 |          P3          P3                                                                P3    P3 | W5
-X5 |          DS          DS                                                                DS    DS | X5
+P5 |  .  .  . W3  .  . W6 W7  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . WF  .  .  .  . W3 W6 W7 | P5
+R5 |  .  .  .  |  .  . 8B  |  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  }  .  .  .  .  | 8B  | | R5
+W5 |  .  .  . P3  .  .  . P3  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . P3  . P3 | W5
+X5 |  .  .  . DS  .  .  . DS  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . DS  . DS | X5
 == | ====================  |  ===================================================================  | | ==
-P6 |                      W6                                                                      W6 | P6
-R6 |                      8B                                                                      8B | R6
+P6 |  .  .  .  .  .  .  . W6  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . W6 | P6
+R6 |  .  .  .  .  .  .  . 8B  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  . 8B | R6
    +-------------------------------------------------------------------------------------------------+
 ```
 
