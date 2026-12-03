@@ -88,7 +88,7 @@ boards with the FX2 in the QFN package are equally acceptable.
 
 ![USB2LPT 1.7 and Driver Board, solder side](docs/images/usb2lpt-driver-board-solder-side.jpg)
 
-## Known-compatible programmers
+## Compatible programmers
 
 **Not supported: 48XP and 48UXP.** USB2LT48 replaces the driver used by
 the 4.67 software (LabTool-48 / DataMan-48), which runs the LabTool-48
@@ -97,14 +97,23 @@ their own software and their own use of the parallel port, and are
 outside this project. A 48XP or 48UXP converted from a 48LV with an
 upgrade kit is no longer a 48LV in this sense.
 
-Programmers that have worked with USB2LT48:
+Programmers that have worked with USB2LT48 ("Works"), and the same
+programmer sold under other names, which should work but have not been
+tried ("Maybe"):
 
-| Manufacturer | Model (as on the label) | Top board revision | Programmer firmware | Software used | Reported by |
-|---|---|---|---|---|---|
-| Advantech | LabTool-48 (no suffix) | Rev B1.0 | 2.20 | DataMan-48 4.67 (installer `Dataman48SoftwareWindows.exe`); AEC (OEM) software 4.67 (package `wadv467.exe`, the last release known to be compatible with this model). No known problems with either | project owner |
+| Works? | Manufacturer | Model (as on the label) | Top board revision | Programmer firmware | Software used | Reported by |
+|---|---|---|---|---|---|---|
+| Works | Advantech | LabTool-48 (no suffix) | Rev B1.0 | 2.20 | DataMan-48 4.67 (installer `Dataman48SoftwareWindows.exe`); AEC (OEM) software 4.67 (package `wadv467.exe`, the last release known to be compatible with this model). No known problems with either | project owner |
+| Maybe | Advantech | LabTool-48LV | | | | |
+| Maybe | Advantech | LabTool-48 with an older top board (Rev A3.0 or earlier) | A3.0 or earlier | 1.9 | | |
+| Maybe | Dataman | Dataman-48 | | | | |
+| Maybe | Dataman | Dataman-48LV | | | | |
+| Maybe | American Reliance | Spectrum-48 | | 2.10 | | |
+| Maybe | | Chipmaster 6000 (parallel port; not the Chipmaster 6000USB) | | | | |
 
-If USB2LT48 works with your programmer, please add a row: open a pull
-request that edits this table, or an issue with the details. Give the
+If USB2LT48 works with your programmer, please add a row, or turn a
+"Maybe" into "Works": open a pull request that edits this table, or an
+issue with the details. Give the
 name and model exactly as printed on the unit, with any suffix. If you
 can, also give the revision printed in a corner of the top circuit
 board inside: units with the same label can have different boards.
