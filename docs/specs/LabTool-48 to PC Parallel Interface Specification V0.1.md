@@ -288,8 +288,8 @@ LABTOOL_OP_3E|Es,Ea,Nn,Do,Do,...- EEPROM Read
 LABTOOL_OP_3F|AA,55,Es,Ea,Nn,Di,Di,...  - EEPROM Write
 LABTOOL_OP_40|Ld                - Set LEDs
 LABTOOL_OP_41|Tl,Tm,Di          - Start/Stop Oscillator on Pins 2b,2c,2d.(buggy - flawed ISR)(Timer value is half-microseconds).
-LABTOOL_OP_42|Xl,Xh,Di          - XMem Write Single Byte
-LABTOOL_OP_43|Xl,Xh,D0          - XMem Read Single Byte
+LABTOOL_OP_42|Xl,Xm,Di          - XMem Write Single Byte
+LABTOOL_OP_43|Xl,Xm,Do          - XMem Read Single Byte
 LABTOOL_OP_44|Di,Di,Di,Di       - Write Direct To VHH1A Shift register
 LABTOOL_OP_45|Di,Di,Di,Di       - Write Direct To VHH1B Shift register
 LABTOOL_OP_47|AA,55,Do,Do,...   - Gentle Sense Socket Pins (return 12 bytes)
