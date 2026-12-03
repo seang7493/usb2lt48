@@ -529,3 +529,14 @@ can hang until the adapter is unplugged.
 3. Tools: every one uses `tools/common/usb2lpt_dev.c` for discovery, the
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).
+4. To come back to (owner, 2026-12-03): extension v0.27, one form of the
+   ArrayTest count. Keep it in double-djnz form from the moment
+   AssertionCheckPeriod / AssertionCheckCounter arrive (the spec's values
+   on the wire are unchanged; configuration is write-only), and count with
+   `djnz` on every path (pin loops, loopback, "over"/"last"). Removes
+   `check_counter`, the counter half of `test_loop_setup` and
+   `test_counter_back` (~40-50 cycles per ArrayTest operation on the pins)
+   and saves ~4 cycles (`clr C; djnz` against `clr C; inc; mov; jnz`) per
+   untested vector strobe, after the release (shows only when Busy is
+   short). Measure with `measure_turnaround.py` (period 8, several Busy
+   times); the emulator tests reading `check_counter` need its new form.
