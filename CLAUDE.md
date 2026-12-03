@@ -506,6 +506,9 @@ can hang until the adapter is unplugged.
   CheckBitsActual after timeouts too (test_shim checks it always; shim and
   stress tool need 0.26). Cost: test every byte at Busy 2 us 5.44 -> 5.69
   us per strobe (emulator); shim spec 4.2, `extension-notes.md`.
+  **Overnight on v0.26** (2026-12-02/03, 8 h, 1.8 m): 3.83 billion strobes
+  through the DLL, every byte checked, no failures; 3,478,845 planted
+  failing vectors reported exactly.
 
 ## Next steps
 

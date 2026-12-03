@@ -71,7 +71,7 @@ Each step has its own error message, so a user with the wrong adapter is told so
 
 The firmware date at 0x0006 is a FAT (MS-DOS) date, as described in [3].
 
-**Extension version (TENTATIVE).** The USB2LT48 firmware extension stores its version next to the firmware date, so both can be read with one **IOCTL_VLPT_XramRead** of 5 bytes at address 0x0006:
+**Extension version.** The USB2LT48 firmware extension stores its version next to the firmware date, so both can be read with one **IOCTL_VLPT_XramRead** of 5 bytes at address 0x0006:
 
 ```plaintext
 | Address | Size | Contents
@@ -82,6 +82,8 @@ The firmware date at 0x0006 is a FAT (MS-DOS) date, as described in [3].
 ```
 
 The stock firmware does not initialize 0x0008..0x002D (the firmware image has a gap there), so after power-up these bytes hold whatever the RAM contains. The check byte guards against random contents being taken for a version. The extension counts as loaded only if the check byte matches AND the hook at 0x002F has been patched (it reads 0xD3 0x22, the stock `SETB C; RET`, otherwise).
+
+The shim DLL carries its own copy of the extension and loads it unless the same one is already there. With the environment variable **USB2LT48_EXTENSION** set to an Intel HEX file it loads that one instead. It refuses an extension older than version 0.26, the first with the ArrayTest reply byte (section 4.2), with a message.
 
 In the vector area the extension writes only the version block, an LJMP at 0x0026..0x0028 (the unused tail of a vector slot) and the two hooks: an AJMP at 0x002F to that LJMP (the hook has room for 2 bytes, and an AJMP reaches only 0x0000..0x07FF) and an LJMP at 0x0036..0x0038. Its code lies above the stock firmware, from 0x2800. The loader writes the code first, then the version and check byte, the LJMP at 0x0026, the hook at 0x0036, and patches 0x002F last.
 
@@ -597,6 +599,16 @@ The shim DLL has three layers:
 - Only the import table of LT48WDR.exe is patched: the entries for CreateFileA (and CreateFileW, if imported), DeviceIoControl and CloseHandle. The device-library DLLs are not hooked: the application gives them wrapper functions for the driver, and they are not expected to call the driver directly.
 - Each hook handles a call only if it concerns the WinDriver device (a CreateFile on `\\.\WINDRVR`, or a handle the DLL issued, see 5.3). Everything else is passed to the original Windows function unchanged.
 
+The shim loader is `usb2lt48_run.exe`; usb2lt48_setup installs a copy without a console beside the application, under the application's name, and the Start menu shortcut points to it. Without a program name it starts LT48WDR.exe or DatamanWDR.exe from its own folder. Its options set the DLL's environment variables (5.8, section 2) for that one start, so a shortcut can carry them:
+
+| Option              | Sets                         |
+|:--------------------|:-----------------------------|
+| `--log FILE`        | USB2LT48_LOG                 |
+| `--capture FILE`    | USB2LT48_CAPTURE             |
+| `--extension FILE`  | USB2LT48_EXTENSION           |
+| `--force-firmware`  | USB2LT48_FORCE_FIRMWARE=1    |
+| `--passthrough`     | USB2LT48_PASSTHROUGH=1       |
+
 **Normal-DLL mode.** Any program can load the DLL with LoadLibrary and call it directly, without the loader. The DLL exports its own versions of the Windows calls used on the old driver, with **identical signatures**: same parameters, WINAPI calling convention, return values and SetLastError codes. Code written for the old WinDriver kernel driver then works with the DLL after renaming these calls:
 
 | Windows call    | DLL export                 |
@@ -646,4 +658,5 @@ If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in
 - **Open.** KP_OPEN finds the adapter (section 2), checks the stock firmware, loads the firmware extension unless the same one is already there, and enters USB2LT48_MODE with DRIVER_POWER and CHECK_EXTENSION. The first session of a process also resets the LT48 (5.7). Without an adapter the user is asked to retry or give up; without the Driver Board or a powered LT48 the session still opens, the user is told, and every transfer tries to enter the mode again.
 - **Close.** The last KP_CLOSE, or CloseHandle of the last handle, leaves USB2LT48_MODE: the Driver Board is powered down and the pins return to the stock firmware. An application that exits without either is handled the same way when the DLL is unloaded.
 - **Errors.** BUSY_TIMEOUT and ASSERT_FAILED are returned as the old driver returns them ([1]). Every other FX2 ReturnCode, a lost reply and a reply that does not match are returned to the application as a timeout at the wait where the transfer stopped, as a pulled parallel cable would look. The session then enters USB2LT48_MODE again before the next transfer (except after LT48_UNPOWERED). A lost adapter is handled the same way, after the user has been asked to plug it in again; an adapter that disappears while no transfer runs is reconnected without asking.
-- **Logging.** With the environment variable `USB2LT48_LOG` set to a file name, the DLL logs every IOCTL and TransferType with its parameters and results. With `USB2LT48_CAPTURE` set to a file name, it also writes a capture in pcapng with the same events, their buffers and the USB packets. Both also record device names other than `\\.\WINDRVR` that the application opens, which go to Windows unchanged, and the IOCTLs sent on them. With `USB2LT48_PASSTHROUGH=1` the DLL takes nothing over: `\\.\WINDRVR` goes to the real driver and its calls are recorded the same way, so that captures from the original driver and from the shim can be compared.
+- **Logging.** With the environment variable `USB2LT48_LOG` set to a file name, the DLL logs every IOCTL and TransferType with its parameters and results. With `USB2LT48_CAPTURE` set to a file name, it also writes a capture in pcapng with the same events, their buffers and the USB packets. Both also record device names other than `\\.\WINDRVR` that the application opens, which go to Windows unchanged, and the IOCTLs sent on them. With `USB2LT48_PASSTHROUGH=1` the DLL takes nothing over: `\\.\WINDRVR` goes to the real driver and its calls are recorded the same way, so that captures from the original driver and from the shim can be compared. The shim loader's `--log` and `--capture` options set these for one start (5.2). Log and capture files are appended to: one header line, or one pcapng section, per process.
+- **Version.** The DLL, the shim loader and usb2lt48_setup carry a Windows version resource: MAJOR.MINOR.BUILD, where BUILD is the number of commits in the project's history, and as text also the commit and the version of the bundled extension, e.g. `0.1.123 (fe64ef8), extension 0.26`. The log's first line gives the same text, so a log or capture names the build that wrote it.
