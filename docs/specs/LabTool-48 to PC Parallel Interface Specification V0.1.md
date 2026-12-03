@@ -235,7 +235,7 @@ Vn - DAC Number [0-3]->(VCCP,VHH1B,VHH1A,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
 Vp - DAC Value for Pullup DAC [0-F] 333mV steps. For LABTOOL_OP_11 (Pullup Enable) only [0|F]: off or on (T.B.C. which is which).
 Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] Quanta??
-Tl,Tm - Timer LSB,MSB [10ths of a millisecond]
+Tl,Tm - Timer LSB,MSB [10ths of a millisecond] (unless stated otherwise)
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
 Ld - LED bitmask. 01h = Orange(D47), 02h = Red(D42), 04h = Green(D32)
 P1 - ( Pin_Number[1-48]-1 ) << 1 + ( Pin_State[0-1] ) << 0   (state 1 -> connect, 0 -> disconnect; measured with LABTOOL_OP_1C)
@@ -278,7 +278,7 @@ LABTOOL_OP_2A|P1,Tu             - Pulse VHH2  on Pin {all pins} for N us
 LABTOOL_OP_30|P1,Tl,Tm          - Pulse VHH1A on Pin {1,3,5,...} for N/10 ms
 LABTOOL_OP_31|P1,Tl,Tm          - Pulse VHH1B on Pin {2,4,6,...} for N/10 ms
 LABTOOL_OP_32|P1,Tl,Tm          - Pulse VHH2  on Pin {all pins} for N/10 ms
-LABTOOL_OP_38|AA,55,Di...       - XC3030 Configure Arbitrary logic-map (0ADAh bytes)
+LABTOOL_OP_38|AA,55,Di,...      - XC3030 Configure Arbitrary logic-map (0ADAh bytes)
 LABTOOL_OP_39|AA,55,Xl,Xm,Nl,Nm,Di,...  - XMem Write Array
 LABTOOL_OP_3A|AA,55,Xl,Xm,Nl,Nm,Do,...  - XMem Read Array
 LABTOOL_OP_3B|AA,55,Xl,Xm       - Call Address (identical to LABTOOL_OP_3C)
@@ -300,7 +300,7 @@ LABTOOL_OP_4C|Di,Do             - Echo Single Byte (Do := Di)
 LABTOOL_OP_4D|AA,55,Nn,Di,Do,Di,Do... - Echo Many Bytes
 LABTOOL_OP_4E|Tu                - Delay N us
 LABTOOL_OP_4F|Tl,Tm             - Delay N/10 ms
-LABTOOL_OP_50|AA,55,            - Soft reset
+LABTOOL_OP_50|AA,55             - Soft reset
 LABTOOL_OP_51|AA,55,No,Do,Do,...- Firmware Version String (Length (No) includes NULL termination)
 LABTOOL_OP_52|AA,55,Xi,Nn,Do,Do,... - Read Internal RAM
 LABTOOL_OP_53|AA,55,Xi,Nn,Di,Di,... - Write Internal RAM
