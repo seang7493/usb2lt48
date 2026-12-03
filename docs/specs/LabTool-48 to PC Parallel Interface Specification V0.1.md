@@ -201,7 +201,7 @@ When **nCommand** is logic '1', data written to and read from the LT48 internall
 With the default logic-map, each byte written to the FPGA is **P2** (section 8): the upper 6 bits are the socket pin number less one (0..47), the lower 2 bits a state. Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0"):
 
 - Each pin number selects only its own pin (all 48 tried).
-- **State 1** releases the pin. The pull-up rail (**LABTOOL_OP_0F**, **Vp**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
+- **State 1** releases the pin. The pull-up rail (level **LABTOOL_OP_0F**, **Vp**; switched on and off by **LABTOOL_OP_11**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
 - **States 0, 2 and 3** hold the pin low (about 0.14 V), even against the pull-up rail at full scale. States 2 and 3 do not act as inputs.
 - A change to state 1 takes effect on its own strobe. A change from high to low takes effect only on the *next* strobe, of either kind: an FPGA byte for any pin, or a command byte. Command bytes are never taken as pin data. Sending a byte twice always leaves the pin in its final state.
 - **The reply:** bit 0 reads the pin back; it is not a compare with an expected level. State 1 always replies 1 and state 0 always 0. States 2 and 3 reply the pin's actual level, with a threshold somewhere between 3.6 V and 5.2 V (two points measured). Bits 1..7 of the reply were not examined.
@@ -233,7 +233,7 @@ Symbols used for parameter bytes in the command definitions below.
 ```plaintext
 Vn - DAC Number [0-3]->(VCCP,VHH1B,VHH1A,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
-Vp - DAC Value for Pullup DAC [0-F] (For Pull Direction, only [0|F]) 333mV steps.
+Vp - DAC Value for Pullup DAC [0-F] 333mV steps. For LABTOOL_OP_11 (Pullup Enable) only [0|F]: off or on (T.B.C. which is which).
 Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] Quanta??
 Tl,Tm - Timer LSB,MSB [10ths of a millisecond]
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
@@ -256,9 +256,10 @@ Ea - EEPROM Word Address [0-3F]
 LABTOOL_OP_xx - "xx" is the hexadecimal encoding of the opcode
   
 LABTOOL_OP_00|                  - NOP, no operation
-LABTOOL_OP_0F|Vp                - Pullup DAC
+LABTOOL_OP_0F|Vp                - Pullup DAC: sets the level only (0xF838 bit[3:0])
 LABTOOL_OP_10|Vn,Vv             - VHHx DAC Immediate
-LABTOOL_OP_11|Vp                - Pullup Direction
+LABTOOL_OP_11|Vp                - Pullup Enable: switches the pullups on or off only (0xF838 bit[7]).
+                                  Independent of LABTOOL_OP_0F: setting the level does not switch them on.
 LABTOOL_OP_12|Vn,Vv,Vv,Vv,Tu,Tx - VHHx DAC Ramp (initial,final,step,)
 LABTOOL_OP_13|Vn,Vv,Vv          - VHHx DAC Ramp fast settling (initial,final)
 LABTOOL_OP_14|Vn,Nn,Tu,Di,Di,...- VHHx DAC Play Waveform. (Nn <- count(Di)-1)

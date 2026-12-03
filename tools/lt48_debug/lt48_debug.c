@@ -82,7 +82,7 @@ typedef struct {
 /* ---- LT48 commands (parallel interface spec, section 8) ------------------- */
 #define OP_PULLUP_DAC       0x0F
 #define OP_VHH_DAC          0x10
-#define OP_PULLUP_DIRECTION 0x11
+#define OP_PULLUP_ENABLE    0x11
 #define OP_ROUTE_VCCP       0x1C
 #define OP_ROUTE_GND_RELAY  0x1D
 #define OP_ROUTE_VGND       0x1E
@@ -429,17 +429,17 @@ static int cmd_pullup(int argc, char **argv)
     return 1;
 }
 
-static int cmd_pulldir(int argc, char **argv)
+static int cmd_pullen(int argc, char **argv)
 {
     long code;
     BYTE v;
     if (argc != 2 || !parse_number(argv[1], 0, 15, &code) || (code != 0 && code != 15)) {
-        printf("  pulldir takes 0 or 15 (spec: only 0 or F)\n");
+        printf("  pullen takes 0 or 15 (spec: only 0 or F)\n");
         return 0;
     }
     v = (BYTE)code;
-    if (!command(OP_PULLUP_DIRECTION, &v, 1, NULL, 0)) return 0;
-    printf("  pull direction = %ld\n", code);
+    if (!command(OP_PULLUP_ENABLE, &v, 1, NULL, 0)) return 0;
+    printf("  pull-up enable = %ld\n", code);
     return 1;
 }
 
@@ -667,7 +667,7 @@ static const Command commands[] = {
     { "dac",        cmd_dac,        "dac vccp|vhh1a|vhh1b|vhh2 V   V: code 0..255, or volts (5.00V);\n"
                                     "                              VCCP 50 mV, VHH 100 mV per code" },
     { "pullup",     cmd_pullup,     "pullup V                      pull-up DAC: 0..15, or volts (333 mV per code)" },
-    { "pulldir",    cmd_pulldir,    "pulldir 0|15                  pull direction" },
+    { "pullen",     cmd_pullen,     "pullen 0|15                   pull-up on/off (the level: pullup)" },
     { "ilimit",     cmd_ilimit,     "ilimit CODE ENABLE            over-current DAC 0..15 and its enable byte (OP_56)" },
     { "connect",    cmd_connect,    "connect SUPPLY PIN            vccp gnd vgnd vhh1a vhh1b vhh2 to a socket pin;\n"
                                     "                              the other supplies on that pin go first" },

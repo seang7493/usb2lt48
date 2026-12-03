@@ -41,8 +41,8 @@ the LT48 keeps its own state.
 | Command | Does |
 |---|---|
 | `dac vccp\|vhh1a\|vhh1b\|vhh2 V` | rail DAC (OP_10): a code 0..255, or volts with a V suffix (`5.00V`); VCCP 50 mV, VHH 100 mV per code |
-| `pullup V` | pull-up DAC (OP_0F): 0..15, or volts (333 mV per code) |
-| `pulldir 0\|15` | pull direction (OP_11) |
+| `pullup V` | pull-up DAC (OP_0F): the level only, 0..15, or volts (333 mV per code) |
+| `pullen 0\|15` | pull-up enable (OP_11): on or off only; independent of `pullup` |
 | `ilimit CODE ENABLE` | over-current DAC 0..15 and its enable byte (OP_56), both raw |
 | `connect SUPPLY PIN` | routes vccp, gnd, vgnd, vhh1a, vhh1b or vhh2 to a socket pin |
 | `disconnect SUPPLY\|all PIN` | takes one, or every, supply off a pin |
@@ -98,7 +98,8 @@ Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
   the regulator test points").
 - `eeprom`: Nn taken as a count of bytes. If it counts words, a read
   leaves the LT48 out of step.
-- `ilimit`'s enable byte and `pulldir`'s meaning are sent raw.
+- `ilimit`'s enable byte and `pullen`'s value are sent raw (which of 0 and
+  15 is on is T.B.C.).
 
 ## Tried
 
