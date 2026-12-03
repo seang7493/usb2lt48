@@ -344,6 +344,8 @@ typedef struct {
     int ncommand;
     int max_packet;
     int limit_violations;       /* packets or replies over the limits */
+    u8 expected_seq;            /* SequenceNumbers count up (shim spec 4.3) */
+    int sequence_errors;
     u8 reply[1024];
     int reply_len;
 } SoftFx2;
@@ -391,11 +393,15 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
             u16 v = (u16)(p[pos + 2] | p[pos + 3] << 8);
             int opt = op & 7, rc = RC_SUCCESS;
             pos += 4;
-            if (f->in_mode && (op & ABORT_BIT) != f->expected_a) {
-                if (!(opt == OPT_CHANGE_MODE && (v & MODE_RECOVERY_RESYNC))) continue;
+            if (opt == OPT_CHANGE_MODE && (v & MODE_RECOVERY_RESYNC))
                 f->expected_a = op & ABORT_BIT;
-            }
-            switch (opt) {
+            else if (f->in_mode && (op & ABORT_BIT) != f->expected_a)
+                continue;
+            else if (f->in_mode && seq != f->expected_seq)
+                rc = RC_SEQUENCE_ERROR;
+            f->expected_seq = (u8)(seq + 1);
+            if (rc != RC_SUCCESS) f->sequence_errors++;
+            else switch (opt) {
             case OPT_HIGH_WORD: f->high_word = v; break;
             case OPT_CHANGE_MODE:
                 f->in_mode = v & MODE_USB2LT48;
@@ -414,7 +420,7 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
             }
             fx2_reply(f, (u8)rc);
             fx2_reply(f, seq);
-            if (rc != RC_SUCCESS) { f->expected_a ^= ABORT_BIT; return; }
+            if (rc != RC_SUCCESS) { f->expected_a ^= ABORT_BIT; f->expected_seq = 0; return; }
         } else {                                            /* data transfer */
             u8 seq = p[pos + 1], plen = p[pos + 2], strobes = p[pos + 3];
             const u8 *out = p + pos + 4;
@@ -423,6 +429,17 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
             u8 in[256], fill = fills[(op >> 4) & 3];
             pos += 3 + plen;
             if (f->in_mode && (op & ABORT_BIT) != f->expected_a) continue;
+            if (f->in_mode && seq != f->expected_seq) {
+                f->sequence_errors++;
+                fx2_reply(f, RC_SEQUENCE_ERROR);
+                fx2_reply(f, seq);
+                fx2_reply(f, 1);
+                fx2_reply(f, 0);
+                f->expected_a ^= ABORT_BIT;
+                f->expected_seq = 0;
+                return;
+            }
+            f->expected_seq++;
             if (u48_max_in_bytes(rrr, strobes) > MAX_IN_BYTES
                 || f->reply_len + 4 + u48_max_in_bytes(rrr, strobes) > f->max_packet
                 || (strobes && n_out < 1) || pos > len)
@@ -448,7 +465,7 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
             fx2_reply(f, (u8)(1 + n_in));
             fx2_reply(f, (u8)done);
             for (k = 0; k < n_in; k++) fx2_reply(f, in[k]);
-            if (rc != RC_SUCCESS) { f->expected_a ^= ABORT_BIT; return; }
+            if (rc != RC_SUCCESS) { f->expected_a ^= ABORT_BIT; f->expected_seq = 0; return; }
         }
     }
 }
@@ -462,6 +479,7 @@ typedef struct {
     int head, count;
     u8 log[4096];               /* the last packets sent, for golden tests */
     int log_len;
+    int drop;                   /* > 0: the drop-th packet from now gets lost */
 } TestTransport;
 
 static int verbose;
@@ -482,6 +500,7 @@ static int tt_send(void *ctx, const u8 *packet, int len)
         memcpy(t->log + t->log_len, packet, (size_t)len);
         t->log_len += len;
     }
+    if (t->drop > 0 && --t->drop == 0) return 1;
     fx2_packet(t->fx2, packet, len);
     if (verbose) dump("<", t->fx2->reply, t->fx2->reply_len);
     if (t->fx2->reply_len) {
@@ -639,6 +658,7 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
             break;
         }
     if (shim_side.lt.violations) fail("strobes while Busy was high", tt, seed, 0, shim_side.lt.violations);
+    if (fx2.sequence_errors) fail("SequenceNumbers out of order", tt, seed, 0, fx2.sequence_errors);
     if (fx2.limit_violations) fail("packet or reply over the limits", tt, seed, 0, fx2.limit_violations);
     *result_out = r_ref;
     *ref_out = rx;
@@ -790,6 +810,50 @@ static void golden_tests(void)
     lt48_free(&shim_side.lt);
 }
 
+/* A packet lost on its way to the FX2: the packets after it must not run
+   (SEQUENCE_ERROR), and the next transfer works again. */
+static void lost_packet_test(void)
+{
+    static u8 bytes[1500];
+    U48Transfer ux;
+    u32 sent, rc;
+    int stopped;
+    memset(&fx2, 0, sizeof fx2);
+    lt48_init(&shim_side.lt, 5, 0);
+    fx2.lt = &shim_side.lt;
+    fx2.max_packet = tr.max_packet = 512;
+    tr.depth = 4;
+    transport.count = transport.head = 0;
+    u48_session_init(&session, &tr, MODE_USB2LT48 | MODE_LOOPBACK, 20000);
+    memset(&ux, 0, sizeof ux);
+    ux.buffer = bytes;
+    ux.request_size = 3;
+    u48_session_transfer(&session, 0x2C, &ux);          /* enters the mode */
+    sent = shim_side.lt.strobes;
+    memset(&ux, 0, sizeof ux);
+    ux.buffer = bytes;
+    ux.request_size = sizeof bytes;
+    transport.drop = 2;                                 /* of three or more */
+    u48_session_transfer(&session, 0x2C, &ux);
+    stopped = fx2.sequence_errors == 1 && shim_side.lt.strobes > sent
+              && shim_side.lt.strobes - sent <= 508;    /* the first packet only */
+    rc = session.errors;
+    sent = shim_side.lt.strobes;
+    memset(&ux, 0, sizeof ux);
+    ux.buffer = bytes;
+    ux.request_size = 3;
+    u48_session_transfer(&session, 0x2C, &ux);
+    runs++;
+    if (stopped && rc == 2 /* the fault, and its transfer */ && shim_side.lt.strobes - sent == 3 && fx2.sequence_errors == 1) {
+        printf("PASS a lost packet: the ones after it do not run, the next transfer does\n");
+    } else {
+        failures++;
+        printf("FAIL a lost packet: sequence errors %d, session errors %lu, strobes after it %lu\n",
+               fx2.sequence_errors, (unsigned long)rc, (unsigned long)(shim_side.lt.strobes - sent));
+    }
+    lt48_free(&shim_side.lt);
+}
+
 int main(int argc, char **argv)
 {
     u32 iterations = argc > 1 ? (u32)strtoul(argv[1], NULL, 10) : 20000;
@@ -803,7 +867,10 @@ int main(int argc, char **argv)
     tr.receive = tt_receive;
     tr.reset = tt_reset;
 
-    if (!verbose) golden_tests();
+    if (!verbose) {
+        golden_tests();
+        lost_packet_test();
+    }
 
     /* iterations = sequences of 1..20 transfers, each on a fresh session */
     for (i = 0; i < iterations; i++)

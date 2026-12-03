@@ -20,6 +20,7 @@ typedef unsigned long  u32;
 #define RC_LT48_UNPOWERED   0x08
 #define RC_EXTENSION_CORRUPT 0x09
 #define RC_LT48_RESET_FAILED 0x0A
+#define RC_SEQUENCE_ERROR   0x0B
 
 /* Configuration opcodes 0011afff (section 4.5) */
 #define OP_CONFIG           0x30

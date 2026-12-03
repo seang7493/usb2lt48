@@ -1,4 +1,4 @@
-# USB2LT48 Shim DLL to USB Protocol Specification V0.1
+# USB2LT48 Shim DLL to USB Protocol Specification 1.0
 USB2LT48 Project. Sean Gallagher. 2026.
 
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model numbers.
@@ -83,7 +83,7 @@ The firmware date at 0x0006 is a FAT (MS-DOS) date, as described in [3].
 
 The stock firmware does not initialize 0x0008..0x002D (the firmware image has a gap there), so after power-up these bytes hold whatever the RAM contains. The check byte guards against random contents being taken for a version. The extension counts as loaded only if the check byte matches AND the hook at 0x002F has been patched (it reads 0xD3 0x22, the stock `SETB C; RET`, otherwise).
 
-The shim DLL carries its own copy of the extension and loads it unless the same one is already there. With the environment variable **USB2LT48_EXTENSION** set to an Intel HEX file it loads that one instead. It refuses an extension older than version 0.26, the first with the ArrayTest reply byte (section 4.2), with a message.
+The shim DLL carries its own copy of the extension and loads it unless the same one is already there. With the environment variable **USB2LT48_EXTENSION** set to an Intel HEX file it loads that one instead. It refuses an extension older than version 0.27, the first that checks the sequence numbers (section 4.3), with a message.
 
 In the vector area the extension writes only the version block, an LJMP at 0x0026..0x0028 (the unused tail of a vector slot) and the two hooks: an AJMP at 0x002F to that LJMP (the hook has room for 2 bytes, and an AJMP reaches only 0x0000..0x07FF) and an LJMP at 0x0036..0x0038. Its code lies above the stock firmware, from 0x2800. The loader writes the code first, then the version and check byte, the LJMP at 0x0026, the hook at 0x0036, and patches 0x002F last.
 
@@ -96,7 +96,7 @@ The shim must confirm that the extension is loaded before sending any opcode >= 
 - An output buffer smaller than the packet the FX2 sends is a USB data overrun: the call fails. The size rules for read buffers are given below.
 - **OVERLAPPED I/O is supported.** With the device opened with FILE_FLAG_OVERLAPPED, IOCTL_VLPT_OutIn returns ERROR_IO_PENDING and completes later, and requests complete in submission order. Packing each packet as full as possible and keeping 2 to 4 packets in flight hides most of the USB round trip. Measurements are in `docs/notes/usb2lpt-findings.md`.
 
-**Request and reply model.** The shim sends requests as OUT-only calls and collects replies with a pool of IN-only reads posted in advance. Replies are matched to requests by **sequence number**, not by which read they land in. A missing reply then shows up as a gap in the sequence numbers instead of shifting all later replies onto the wrong requests.
+**Request and reply model.** The shim sends requests as OUT-only calls and collects replies with a pool of IN-only reads posted in advance. Replies are matched to requests by **sequence number**, not by which read they land in. A missing reply then shows up as a gap in the sequence numbers instead of shifting all later replies onto the wrong requests. The FX2 checks the numbers of the requests in the same way (section 4.3), so it does not go on after a USB packet lost on its way to it.
 
 Rules for the read buffers:
 
@@ -271,6 +271,15 @@ The high level transfer types from [1] may be represented as several operations 
 - When the shim DLL receives an error reply, it stops sending the failed transfer, toggles its own **a**, and sends all new operations with the new value. Operations still in flight with the old value are discarded by the FX2 and produce no replies; the shim DLL recognises them by their missing sequence numbers.
 - All USB2LT48 operations bundled into one USB packet must have the same **a** bit value.
 
+**Sequence numbers.** The **SequenceNumber** counts up: each USB2LT48 packet, data transfer or configuration, carries the number of the USB2LT48 packet before it plus 1, also across USB packet boundaries. The field is one byte, so 0xFF is followed by 0x00. USB2LPT operations and the special functions (opcodes 0x00..0x2F) have no **SequenceNumber** and are not counted.
+
+- The FX2 keeps an **expected SequenceNumber** while in USB2LT48_MODE. The first number expected after entering the mode is that of the ChangeOperatingMode request that entered it, plus 1.
+- An operation whose **a** bit matches but whose **SequenceNumber** is not the expected one shows that an earlier USB packet was lost. It is not executed: the reply carries **ReturnCode** **SEQUENCE_ERROR** (with **StrobeCount** 0 and no **InBytes** for a data transfer), and the usual abort follows.
+- After every abort the numbers start again at 0: the first operation sent with the new **a** value has **SequenceNumber** 0.
+- Operations discarded for their **a** bit are not checked and not counted.
+- A ChangeOperatingMode request with the **RECOVERY_RESYNC** flag is accepted with any **SequenceNumber**. The FX2 takes it as the new starting point: the next number expected is that one plus 1 (or 0 if the request fails, as after any abort).
+- Outside USB2LT48_MODE the numbers are not checked.
+
 ### 4.4. Configuration
 
 Configuration settings are changed with configuration opcodes and associated packets. Configuration values live in the FX2's environment: once set, a value persists across operations, USB packets and aborts until it is changed by another configuration operation, or reset to its default by entering USB2LT48_MODE (section 4.4.1, step 6). **ChangeOperatingMode** and **HighOrderWordForNext** are accepted at any time. All other configuration opcodes are only accepted in USB2LT48_MODE; outside it they are rejected with **BAD_MODE** (section 4.4.1). Configuration options are write only. Each opcode is followed by a **SequenceNumber** and a two-byte parameter, and each produces a reply carrying the **ReturnCode** and the same **SequenceNumber** (section 4.7.1). If the opcode is undefined below, an abort is initiated with a **ReturnCode** of **BAD_OPCODE**. If the parameter value is illegal, an abort is initiated with a **ReturnCode** of **BAD_PARAMETER**. Otherwise, the configuration is changed and **ReturnCode** is set to **SUCCESS**. The FX2 will continue processing operations. The 
@@ -305,7 +314,8 @@ The **ChangeOperatingMode** configuration option prepares or undoes the hardware
 |       |               | '0' = normal operation on the port pins.
 |     3 | RECOVERY_RESYNC | '1' = execute this request whatever its **a** bit, first setting the expected **a** to this request's **a** bit
 |       |               | (section 4.3). Lets the shim DLL resynchronise without knowing the FX2's current expected **a**.
-|       |               | '0' = the request obeys the normal **a** bit rule, and entering USB2LT48_MODE sets the expected **a** to '0'.
+|       |               | Its SequenceNumber is accepted whatever it is, and the numbers count up from there (section 4.3).
+|       |               | '0' = the request obeys the normal **a** bit and SequenceNumber rules, and entering USB2LT48_MODE sets the expected **a** to '0'.
 |     4 | CHECK_EXTENSION | '1' = check the extension's code against its CRC first (see below); valid with any other bits.
 |       |               | '0' = no check.
 |     5 | LT48_RESET    | '1' = hard-reset the LT48 through nReset and confirm that its MCU restarted (see below).
@@ -325,7 +335,7 @@ Entering USB2LT48_MODE (bit 0 = '1'):
 4. LEDs off by making PA4 and PA5 inputs (never drive them high, see [4], footnote 1). Then, if the stock firmware's LED instructions are exactly those of the known build (section 2), the LEDs are taken over: the stock firmware's writes to its LED levels are redirected to two bits in internal RAM, PA4 and PA5 are held at a low level, and each LED pin is made an output while its bit is low (LED on) and an input while it is high (LED off), updated on every pass of the stock firmware's main loop. The LEDs then go on showing the stock firmware's state (USB activity, high speed), open drain: PA4 and PA5 never drive high. During a long transfer the main loop does not run and the LEDs hold their state. With any other stock firmware the LEDs stay off.
 5. Drive port B and the control lines push-pull, overriding the stock firmware's open-collector emulation. The feature register (port +407h) can enable this emulation (bits OCData and OCControl, stored in EEPROM). With it, those outputs only drive low and float when high. The Driver Board provides the open-collector outputs, so the FX2 side must drive both levels. The feature register itself is not written.
 6. All other configuration options reset to their defaults: **BusyDurationTimeout**, **AssertionCheckIgnoreBits**, **AssertionCheckPeriod**, **AssertionCheckCounter**, **HighOrderWordForNext**, **LoopbackBusyDuration**.
-7. The expected abort bit **a** is set to '0'. With RECOVERY_RESYNC = '1' it is instead left at the **a** bit of this request (set when the request was accepted).
+7. The expected abort bit **a** is set to '0'. With RECOVERY_RESYNC = '1' it is instead left at the **a** bit of this request (set when the request was accepted). The next SequenceNumber expected is this request's plus 1.
 
 With bit 2 (LOOPBACK) = '1', only steps 6 and 7 are performed. Steps 1 to 5 are skipped: the port pins, LEDs and Driver Board stay exactly as the stock firmware left them.
 
@@ -511,6 +521,7 @@ There are various ways the PC deals with incomming bytes. A new byte potentially
 | 0x08 | LT48_UNPOWERED  | Driver Board present but no powered LT48 detected (PD2 low): at power-up by ChangeOperatingMode (power left off), or later by the monitoring (section 4.4.1; Driver Board stays powered).
 | 0x09 | EXTENSION_CORRUPT | ChangeOperatingMode with CHECK_EXTENSION: the CRC over the extension's code does not match (section 4.4.1). The Driver Board has been switched off; nothing else was done.
 | 0x0A | LT48_RESET_FAILED | ChangeOperatingMode with LT48_RESET: no attempt was confirmed by the LT48's boot time (section 4.4.1). The Driver Board stays powered.
+| 0x0B | SEQUENCE_ERROR | The SequenceNumber is not the expected one: an earlier USB packet was lost (section 4.3). The operation is not executed.
 ```
 
 ### 4.7. The USB2LT48 packet formats
@@ -523,7 +534,7 @@ This section describes the USB packet formats sent between the PC and the FX2 re
 | Offset | FieldName      | (PC to FX2) Description
 | ------:|:---------------|:-------------------------
 |      0 | Opcode         | Configuration Opcode (Bits[7:4] == '0011'), bit 3 is the **a** bit, **fff** identifies configuration option to set
-|      1 | SequenceNumber | Opaque value copied from request into response, used to associate responses with requests.
+|      1 | SequenceNumber | Counts up by 1 for each USB2LT48 packet (section 4.3). Copied from request into response, used to associate responses with requests.
 |      2 | ConfigOptLSB   | Least Significant Byte value to be written
 |      3 | ConfigOptMSB   | Most  Significant Byte value to be written
 ```
@@ -531,8 +542,8 @@ This section describes the USB packet formats sent between the PC and the FX2 re
 ```plaintext
 | Offset | FieldName      | (FX2 to PC) Description
 | ------:|:---------------|:-----------------------
-|      0 | ReturnCode     | SUCCESS or BAD_OPCODE or BAD_PARAMETER, or for ChangeOperatingMode also NO_DRIVER_BOARD or LT48_UNPOWERED. If not SUCCESS, this will signal an abort condition.
-|      1 | SequenceNumber | Opaque value copied into response from request, used to associate responses with requests.
+|      0 | ReturnCode     | SUCCESS or BAD_OPCODE or BAD_PARAMETER or SEQUENCE_ERROR, or for ChangeOperatingMode also NO_DRIVER_BOARD or LT48_UNPOWERED. If not SUCCESS, this will signal an abort condition.
+|      1 | SequenceNumber | Copied into response from request, used to associate responses with requests.
 ```
 
 The configuration and data transfer packets share the same first two fields (Opcode or ReturnCode, then SequenceNumber), so every USB2LT48 reply identifies the request it belongs to.
@@ -547,7 +558,7 @@ No USB2LT48 packet may cross a USB packet boundary. There may be several USB2LT4
 | Offset | FieldName      | (PC to FX2) Description
 | ------:|:---------------|:-------------------------
 |      0 | Opcode         | (cc != 00). i.e. >= 0x40 - Data Transfer Operation
-|      1 | SequenceNumber | Opaque value copied from request into response, used to associate responses with requests.
+|      1 | SequenceNumber | Counts up by 1 for each USB2LT48 packet (section 4.3). Copied from request into response, used to associate responses with requests.
 |      2 | PacketLength   | Length of this packet, not including Opcode, SequenceNumber or PacketLength fields.
 |      3 | StrobeCount    | The number of strobes this operation will produce if no abort occurs.
 |    ... | OutBytes[]     | array of bytes to send, one for each strobe. (PacketLength-1) bytes.
@@ -573,7 +584,7 @@ The largest number of **InBytes** an operation can return, used for the reply si
 | Offset | FieldName      | (FX2 to PC) Description
 | ------:|:---------------|:-------------------------
 |      0 | ReturnCode     | See section "ReturnCode values" for possibile values.
-|      1 | SequenceNumber | Opaque value copied into response from request, used to associate responses with requests.
+|      1 | SequenceNumber | Copied into response from request, used to associate responses with requests.
 |      2 | PacketLength   | Length of this packet, not including ReturnCode, SequenceNumber or PacketLength fields
 |      3 | StrobeCount    | The number of strobes actually produced before any abort occured
 |    ... | InBytes[]      | array of bytes read from the LT48 as required by the **Receive Schedule**.  (PacketLength-1) bytes.
@@ -659,4 +670,4 @@ If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in
 - **Close.** The last KP_CLOSE, or CloseHandle of the last handle, leaves USB2LT48_MODE: the Driver Board is powered down and the pins return to the stock firmware. An application that exits without either is handled the same way when the DLL is unloaded.
 - **Errors.** BUSY_TIMEOUT and ASSERT_FAILED are returned as the old driver returns them ([1]). Every other FX2 ReturnCode, a lost reply and a reply that does not match are returned to the application as a timeout at the wait where the transfer stopped, as a pulled parallel cable would look. The session then enters USB2LT48_MODE again before the next transfer (except after LT48_UNPOWERED). A lost adapter is handled the same way, after the user has been asked to plug it in again; an adapter that disappears while no transfer runs is reconnected without asking.
 - **Logging.** With the environment variable `USB2LT48_LOG` set to a file name, the DLL logs every IOCTL and TransferType with its parameters and results. With `USB2LT48_CAPTURE` set to a file name, it also writes a capture in pcapng with the same events, their buffers and the USB packets. Both also record device names other than `\\.\WINDRVR` that the application opens, which go to Windows unchanged, and the IOCTLs sent on them. With `USB2LT48_PASSTHROUGH=1` the DLL takes nothing over: `\\.\WINDRVR` goes to the real driver and its calls are recorded the same way, so that captures from the original driver and from the shim can be compared. The shim loader's `--log` and `--capture` options set these for one start (5.2). Log and capture files are appended to: one header line, or one pcapng section, per process.
-- **Version.** The DLL, the shim loader and usb2lt48_setup carry a Windows version resource: MAJOR.MINOR.BUILD, where BUILD is the number of commits in the project's history, and as text also the commit and the version of the bundled extension, e.g. `0.1.123 (fe64ef8), extension 0.26`. The log's first line gives the same text, so a log or capture names the build that wrote it.
+- **Version.** The DLL, the shim loader and usb2lt48_setup carry a Windows version resource: MAJOR.MINOR.BUILD, where BUILD is the number of commits in the project's history, and as text also the commit and the version of the bundled extension, e.g. `1.0.137 (fe64ef8), extension 0.27`. The log's first line gives the same text, so a log or capture names the build that wrote it.

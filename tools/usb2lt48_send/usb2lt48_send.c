@@ -16,6 +16,11 @@
  * the wrong a bit, or only stock writes) shows as "no reply" after the
  * timeout; the pending read is then finished with AbortPipe.
  *
+ * In USB2LT48_MODE the SequenceNumbers (the second byte of every operation)
+ * must count up from the request that entered the mode, and start again at
+ * 0 after an error reply (else SEQUENCE_ERROR, 0B). ChangeOperatingMode with
+ * RECOVERY_RESYNC is accepted with any number.
+ *
  * The extension must be loaded (tools\usb2lt48_load): without it the stock
  * firmware discards opcodes from 21h up and nothing comes back.
  *

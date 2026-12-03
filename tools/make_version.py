@@ -12,8 +12,8 @@ extension bundled in the DLL (from its HEX file, version block at 0008h).
 Without git the build number is 0 and the commit "unknown".
 
 The header defines U48_VER_MAJOR, U48_VER_MINOR, U48_VER_BUILD,
-U48_VER_TEXT ("0.1.57") and U48_VER_FULL ("0.1.57 (ad6c9fd), extension
-0.26"); tools/common/u48_versioninfo.rci turns them into a VERSIONINFO
+U48_VER_TEXT ("1.0.137") and U48_VER_FULL ("1.0.137 (ad6c9fd), extension
+0.27"); tools/common/u48_versioninfo.rci turns them into a VERSIONINFO
 resource, and the shim logs U48_VER_FULL. The file is only rewritten if
 its contents change.
 """
@@ -21,7 +21,7 @@ import os
 import subprocess
 import sys
 
-BASE_VERSION = (0, 1)
+BASE_VERSION = (1, 0)
 EXT_VERSION_ADDR = 0x0008
 
 

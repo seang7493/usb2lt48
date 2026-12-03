@@ -6,7 +6,7 @@
 ; restores the stock behaviour.
 ;
 ; The protocol is defined in
-;   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V0.1.md
+;   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V1.0.md
 ; Notes on how to write this code are in docs/notes/extension-notes.md.
 ;
 ; THIS BUILD (version 0.5) adds the pin mode: USB2LT48_MODE without LOOPBACK
@@ -82,6 +82,8 @@
 ;             ArrayTest returns one InByte in every reply of an executed
 ;             operation: the byte of its last test, as received, or 00h
 ;             if it made none (version 0.26).
+;             SequenceNumbers must count up, else SEQUENCE_ERROR; the
+;             ArrayTest count is one djnz count throughout (version 0.27).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -98,8 +100,10 @@
 ; In USB2LT48_MODE every USB2LT48 opcode's a bit (bit 3) is checked against
 ; the expected a (protocol spec, section 4.3). An operation with the wrong a
 ; bit is stepped over without a reply, except ChangeOperatingMode with
-; RECOVERY_RESYNC. Any error reply in USB2LT48_MODE toggles the expected a;
-; every error reply discards the rest of the USB packet.
+; RECOVERY_RESYNC. The SequenceNumber must be one more than the last one, or
+; a packet has been lost: SEQUENCE_ERROR, and nothing is executed. Any error
+; reply in USB2LT48_MODE toggles the expected a and starts the numbers again
+; at 0; every error reply discards the rest of the USB packet.
 ;
 ; Assemble with ASEM-51:  asemw usb2lt48.a51 usb2lt48.hex usb2lt48.lst
 ; Load with:              tools\usb2lt48_load
@@ -111,7 +115,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     001Ah   ; version 0.26 (high byte major, low byte minor)
+EXT_VERSION     EQU     001Bh   ; version 0.27 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -125,6 +129,7 @@ RC_NO_DRIVER_BOARD EQU  07h
 RC_LT48_UNPOWERED EQU   08h
 RC_EXTENSION_CORRUPT EQU 09h
 RC_LT48_RESET_FAILED EQU 0Ah
+RC_SEQUENCE_ERROR EQU  0Bh
 
 ; Opcode ranges and fields (protocol spec, section 4.5)
 FIRST_CONFIG_OPCODE EQU 30h     ; 0011afff: configuration operations
@@ -150,7 +155,8 @@ OPT_FIRST_UNDEFINED EQU 7       ; option 7 is undefined
 MODE_USB2LT48       EQU 01h     ; bit 0: in (or enter) USB2LT48_MODE
 MODE_DRIVER_POWER   EQU 02h     ; bit 1: Driver Board powered
 MODE_LOOPBACK       EQU 04h     ; bit 2: diagnostic loopback, no pins
-MODE_RECOVERY_RESYNC EQU 08h    ; bit 3: take this request's a bit
+MODE_RECOVERY_RESYNC EQU 08h    ; bit 3: take this request's a bit and
+                                ; SequenceNumber
 MODE_CHECK_EXTENSION EQU 10h    ; bit 4: check the CRC first
 MODE_LT48_RESET     EQU 20h     ; bit 5: hard-reset the LT48 (with bits 0, 1)
 MODE_RESERVED_MASK  EQU 0C0h    ; bits 7..6 of the low byte must be 0
@@ -169,6 +175,13 @@ BIT_LT48_RESET      EQU 5
 CRC_POLYNOMIAL      EQU 1021h
 CRC_INITIAL         EQU 0FFFFh
 
+; A strobe count in the form "djnz low, next / djnz high, next" counts down,
+; as the stock firmware's packet count: low = LOW(n), high = HIGH(n - 1) + 1.
+; Both are 0 exactly when the count has run out (for n up to 65535).
+DJNZ_HIGH       MACRO n, reg
+        mov     reg, #LOW(HIGH((n) - 1) + 1)
+        ENDM
+
 ; Configuration defaults, set on entering USB2LT48_MODE (protocol spec,
 ; section 4.4.1, step 6).
 ; BusyDurationTimeout: 20000, the timeout the LT48 application itself uses
@@ -178,6 +191,7 @@ DEFAULT_BUSY_TIMEOUT_HIGH EQU 0         ; bits 31..16
 DEFAULT_IGNORE_BITS EQU 0FEh    ; only bit 0 is a pass/fail bit (section 4.2)
 DEFAULT_CHECK_PERIOD EQU 1      ; test every byte read
 DEFAULT_CHECK_COUNTER EQU 0
+DEFAULT_STROBES_LEFT EQU DEFAULT_CHECK_PERIOD - DEFAULT_CHECK_COUNTER
 DEFAULT_LOOPBACK_BUSY EQU 0     ; no simulated Busy
 IDLE_DATA_BYTE      EQU 0FFh    ; idle level of the data lines
 
@@ -528,10 +542,14 @@ high_word_pending:  DS  2       ; set by HighOrderWordForNext (LSB, MSB)
 high_word:          DS  2       ; the value that applies to this operation
 mode_flags:         DS  1       ; MODE_* flags in force; 0 = SIMPLE_MODE
 expected_a:         DS  1       ; 00h or ABORT_BIT; only used in USB2LT48_MODE
+expected_seq:       DS  1       ; SequenceNumber of the next operation
+                                ; (checked in USB2LT48_MODE; version 0.27)
 busy_timeout:       DS  4       ; BusyDurationTimeout count, little-endian
 ignore_bits:        DS  1       ; AssertionCheckIgnoreBits (low byte only)
 check_period:       DS  2       ; AssertionCheckPeriod, little-endian
-check_counter:      DS  2       ; AssertionCheckCounter, little-endian
+strobes_left:       DS  2       ; AssertionCheckPeriod - AssertionCheckCounter:
+                                ; strobes until the next ArrayTest test, as a
+                                ; djnz count (DJNZ_HIGH); 0, 0 = due
 last_sent_byte:     DS  1       ; loopback: the byte every read returns
 ; Per data transfer operation
 strobe_count:       DS  1       ; StrobeCount of the request
@@ -539,7 +557,7 @@ over_action:        DS  1       ; ACT_* for the "over" read opportunity
 mid_action:         DS  1       ; ACT_* between two strobes
 last_action:        DS  1       ; ACT_* after the last strobe
 receive_fill:       DS  1       ; 1 bits for the nibbles not read
-; The ArrayTest loop on the pins, set by test_loop_setup (with test_count)
+; The ArrayTest loop on the pins, set by test_loop_setup
 test_mask_lo:       DS  1       ; 1 bits where bits 3..0 are not tested, in
 test_mask_hi:       DS  1       ; the BackData layout (bit j on PD(j+3)), and
                                 ; on the other port D bits; the same for 7..4
@@ -574,12 +592,8 @@ lt48_power_hold:    DS  2       ; checks left before a re-powered LT48
                                 ; counts as powered (LSB, MSB)
 command_rest:       DS  1       ; nCommand level for the strobes after the
                                 ; first one (0 = command byte)
-; The ArrayTest loop on the pins (strobes_on_pins), set by test_loop_setup
-; (test_mask_lo/hi are above, at 1Dh)
-test_count:         DS  2       ; AssertionCheckCounter - AssertionCheckPeriod
-                                ; (little-endian): a test is due when it
-                                ; counts up to 0 (test_counter_back)
-minus_period:       DS  2       ; 0 - AssertionCheckPeriod: test_count again
+period_reload:      DS  2       ; AssertionCheckPeriod as a djnz count:
+                                ; strobes_left after each test
 ; Per ArrayTest operation
 array_test_byte:    DS  1       ; the byte of the last test this operation
                                 ; performed, 00h if none (the reply's one
@@ -707,28 +721,37 @@ configuration:
         jc      config_truncated
         mov     R3, A                   ; R3 = parameter MSB
 
-        ; In USB2LT48_MODE the a bit must match (protocol spec, section 4.3).
+        ; In USB2LT48_MODE the a bit and the SequenceNumber must be the
+        ; expected ones (protocol spec, section 4.3), except for
+        ; ChangeOperatingMode with RECOVERY_RESYNC, which sets both and is
+        ; executed normally.
         mov     A, mode_flags
-        jnb     ACC.BIT_USB2LT48, config_dispatch
-        acall   check_abort_bit
-        jnc     config_dispatch
-        ; Wrong a bit: discard without a reply, unless this is
-        ; ChangeOperatingMode with RECOVERY_RESYNC, which takes its a bit
-        ; as the new expected a and is executed normally.
+        jnb     ACC.BIT_USB2LT48, config_accepted
         mov     A, R7
         anl     A, #CONFIG_OPTION_MASK
-        cjne    A, #OPT_CHANGE_MODE, config_discard
+        cjne    A, #OPT_CHANGE_MODE, config_check
         mov     A, R2
-        jnb     ACC.BIT_RECOVERY_RESYNC, config_discard
+        jnb     ACC.BIT_RECOVERY_RESYNC, config_check
         mov     A, R7
         anl     A, #ABORT_BIT
         mov     expected_a, A
-        sjmp    config_dispatch
+        sjmp    config_accepted
+config_check:
+        acall   check_abort_bit
+        jc      config_discard          ; wrong a bit: no reply
+        mov     A, R6
+        cjne    A, expected_seq, config_sequence_error
+        sjmp    config_accepted
 config_discard:
         clr     C                       ; carry on with the packet
         ret
+config_sequence_error:
+        mov     A, #RC_SEQUENCE_ERROR
+        sjmp    configuration_done
 
-config_dispatch:
+config_accepted:                        ; outside the mode too: the numbers
+        mov     expected_seq, R6        ; carry on from the request that
+        inc     expected_seq            ; enters it
         mov     A, R7
         anl     A, #CONFIG_OPTION_MASK
 
@@ -1268,8 +1291,10 @@ set_configuration_defaults:
         mov     ignore_bits, #DEFAULT_IGNORE_BITS
         mov     check_period,    #LOW(DEFAULT_CHECK_PERIOD)
         mov     check_period+1,  #HIGH(DEFAULT_CHECK_PERIOD)
-        mov     check_counter,   #LOW(DEFAULT_CHECK_COUNTER)
-        mov     check_counter+1, #HIGH(DEFAULT_CHECK_COUNTER)
+        mov     period_reload,   #LOW(DEFAULT_CHECK_PERIOD)
+        DJNZ_HIGH DEFAULT_CHECK_PERIOD, period_reload+1
+        mov     strobes_left,    #LOW(DEFAULT_STROBES_LEFT)
+        DJNZ_HIGH DEFAULT_STROBES_LEFT, strobes_left+1
         mov     high_word_pending, #0   ; already 0 here; kept for clarity
         mov     high_word_pending+1, #0
         IF DEFAULT_LOOPBACK_BUSY <> 0
@@ -1333,22 +1358,33 @@ not_loopback_busy:
         jz      value_bad_parameter
         mov     check_period, R2
         mov     check_period+1, R3
-        mov     check_counter, #0
-        mov     check_counter+1, #0
-        mov     A, #RC_SUCCESS
+        acall   set_strobes_left        ; the whole period to go
+        mov     period_reload, strobes_left
+        mov     period_reload+1, strobes_left+1
         ret
 
 set_check_counter:
         ; AssertionCheckCounter: 0..AssertionCheckPeriod.
-        ; period - counter borrows if counter > period.
+        ; What is kept is period - counter, the strobes until the next test;
+        ; it borrows if counter > period.
         clr     C
         mov     A, check_period
         subb    A, R2
+        mov     R2, A
         mov     A, check_period+1
         subb    A, R3
+        mov     R3, A
         jc      value_bad_parameter
-        mov     check_counter, R2
-        mov     check_counter+1, R3
+        ; fall through
+
+; strobes_left = R3:R2 strobes, as a djnz count (DJNZ_HIGH). A = RC_SUCCESS.
+set_strobes_left:
+        mov     strobes_left, R2
+        mov     A, R2
+        jz      strobes_left_high
+        inc     R3
+strobes_left_high:
+        mov     strobes_left+1, R3
         mov     A, #RC_SUCCESS
         ret
 
@@ -1481,6 +1517,9 @@ data_discard:
 
         ; ---- Checks before anything is executed (section 4.7.2) ----
 data_check:
+        mov     A, R6                   ; the numbers count up (section 4.3)
+        cjne    A, expected_seq, data_sequence_error
+        inc     expected_seq
         acall   read_argument           ; PacketLength: StrobeCount + OutBytes
         jc      data_bad_packing
         jz      data_bad_packing
@@ -1520,6 +1559,10 @@ data_no_driver_board:
         sjmp    data_error_reply
 data_lt48_unpowered:
         mov     A, #RC_LT48_UNPOWERED
+        sjmp    data_error_reply
+
+data_sequence_error:
+        mov     A, #RC_SEQUENCE_ERROR   ; a packet before this one was lost
         sjmp    data_error_reply
 
 data_bad_packing:
@@ -1760,12 +1803,11 @@ not_test_action:
         cjne    A, #ACT_TEST_IF_DUE, nothing_read
         ; ArrayTest: test only when AssertionCheckCounter has reached
         ; AssertionCheckPeriod (section 4.2), then start counting again.
-        mov     A, check_counter
-        cjne    A, check_period, nothing_read
-        mov     A, check_counter+1
-        cjne    A, check_period+1, nothing_read
-        mov     check_counter, #0
-        mov     check_counter+1, #0
+        mov     A, strobes_left
+        orl     A, strobes_left+1
+        jnz     nothing_read
+        mov     strobes_left, period_reload
+        mov     strobes_left+1, period_reload+1
         ; The byte tested becomes the reply's one InByte, passed or not
         ; (appended by data_transfer_done; section 4.2, version 0.26).
         acall   received_byte
@@ -1963,19 +2005,16 @@ append_in_byte:
         ret
 
 ; -----------------------------------------------------------------------------
-; count_array_test_strobe - in an ArrayTest operation, count a strobe in
-; AssertionCheckCounter. Other operations leave the counter alone. The
-; counter never passes AssertionCheckPeriod, because every read opportunity
-; of ArrayTest resets it when it gets there.
+; count_array_test_strobe - in an ArrayTest operation, count a strobe
+; (strobes_left). Other operations leave the count alone. It never counts
+; past 0, because every read opportunity of ArrayTest restarts it there.
 ; Uses: A
 ; -----------------------------------------------------------------------------
 count_array_test_strobe:
         mov     A, over_action
         cjne    A, #ACT_TEST_IF_DUE, not_array_test
-        inc     check_counter
-        mov     A, check_counter
-        jnz     not_array_test
-        inc     check_counter+1
+        djnz    strobes_left, not_array_test
+        djnz    strobes_left+1, not_array_test
 not_array_test:
         ret
 
@@ -2149,7 +2188,8 @@ enough_arguments:
 ; In:  A = ReturnCode of the reply
 ; Out: C = 0 on RC_SUCCESS (carry on with the packet). Otherwise C = 1
 ;      (discard the rest of the packet) and, in USB2LT48_MODE, the expected
-;      a is toggled (protocol spec, section 4.3).
+;      a is toggled and the SequenceNumbers start again at 0 (protocol
+;      spec, section 4.3).
 ; Uses: A
 ; -----------------------------------------------------------------------------
 finish_operation:
@@ -2157,6 +2197,7 @@ finish_operation:
         mov     A, mode_flags
         jnb     ACC.BIT_USB2LT48, discard_packet
         xrl     expected_a, #ABORT_BIT
+        mov     expected_seq, #0
 discard_packet:
         setb    C
         ret
@@ -2240,33 +2281,16 @@ second_page:
 
 ; -----------------------------------------------------------------------------
 ; test_loop_setup - before the ArrayTest loop on the pins (strobes_on_pins):
-; the strobe count as test_count = check_counter - check_period (due when it
-; counts up to 0), minus_period to start it again, and the test masks in the
-; BackData layout: bit j of a nibble is read on PD(j+3); a 1 where a bit is
+; the test masks in the BackData layout: bit j of a nibble is read on PD(j+3); a 1 where a bit is
 ; not tested (AssertionCheckIgnoreBits or a nibble not read, receive_fill)
 ; and on PD0..PD2 and PD7.
-; In:  check_counter (below check_period), check_period, ignore_bits,
-;      receive_fill
-; Out: test_count, minus_period, test_mask_lo, test_mask_hi; R7 = FFh (no
-;      test made in the loops yet, test_byte_back)
-; Uses: A, B, C
+; In:  ignore_bits, receive_fill
+; Out: test_mask_lo, test_mask_hi; R7 = FFh (no test made in the loops yet,
+;      test_byte_back)
+; Uses: A, B
 ; -----------------------------------------------------------------------------
 test_loop_setup:
         mov     R7, #0FFh
-        clr     C
-        mov     A, check_counter
-        subb    A, check_period
-        mov     test_count, A
-        mov     A, check_counter+1
-        subb    A, check_period+1
-        mov     test_count+1, A
-        clr     C
-        clr     A
-        subb    A, check_period
-        mov     minus_period, A
-        clr     A
-        subb    A, check_period+1
-        mov     minus_period+1, A
         mov     A, ignore_bits
         orl     A, receive_fill
         mov     B, A
@@ -2282,25 +2306,6 @@ test_loop_setup:
         orl     A, #87h
         mov     test_mask_hi, A
         ret
-
-; -----------------------------------------------------------------------------
-; test_counter_back - after the ArrayTest loop: check_counter again from
-; test_count, check_counter = check_period + test_count; then
-; test_byte_back.
-; Uses: nothing (A and C are kept)
-; -----------------------------------------------------------------------------
-test_counter_back:
-        push    ACC
-        push    PSW
-        mov     A, check_period
-        add     A, test_count
-        mov     check_counter, A
-        mov     A, check_period+1
-        addc    A, test_count+1
-        mov     check_counter+1, A
-        pop     PSW
-        pop     ACC
-        ajmp    test_byte_back          ; the last test's byte too
 
 ; =============================================================================
 ; The byte loops on the pins (version 0.23). One loop per kind of read
@@ -2344,8 +2349,8 @@ test_counter_back:
 ; loop for the operation's mid action.
 ; In:  R5 = StrobeCount (> 0), R4 = OutBytes not read yet, R3 = the idle
 ;      byte, R6 = nCommand level for the first strobe, command_rest,
-;      mid_action, receive_fill, ignore_bits, check_period, check_counter
-;      (below check_period); Busy low (the "over" opportunity waited)
+;      mid_action, receive_fill, ignore_bits, check_period, strobes_left
+;      (not due); Busy low (the "over" opportunity waited)
 ; Out: all strobes sent: continues at last_strobe_sent, R5 = 0
 ;      ended early: continues at data_transfer_done with A = ReturnCode,
 ;      R5 = strobes not produced
@@ -2377,16 +2382,10 @@ first_byte_same:
         setb    PIN_NSTROBE             ; the LT48 takes the byte
         mov     A, mid_action           ; ArrayTest counts every strobe
         cjne    A, #ACT_TEST_IF_DUE, first_counted
-        inc     test_count
-        mov     A, test_count
-        jnz     first_counted
-        inc     test_count+1
+        djnz    strobes_left, first_counted
+        djnz    strobes_left+1, first_counted
 first_counted:
         djnz    R5, first_more
-        mov     A, mid_action
-        cjne    A, #ACT_TEST_IF_DUE, first_last
-        acall   test_counter_back
-first_last:
         ljmp    last_strobe_sent
 first_more:
         DELAY_CYCLES FIRST_HOLD_WAIT, R6    ; hold before nCommand changes
@@ -2585,8 +2584,8 @@ both_resume:
 ; nibble is tested as read, ORed with 1s where nothing is tested
 ; (test_mask_lo/hi); the reads of the last test are kept
 ; for test_byte_back (version 0.26).
-; The count: test_count (version 0.21); counting leaves "due" in C, which
-; the fetch and the head start keep (version 0.24).
+; The count: strobes_left; counting leaves "due" in C, which the fetch and
+; the head start keep.
 test_due_busy_low:                      ; A = port D: bits 3..0
         clr     PIN_BACKMUX
         mov     R7, A                   ; bits 3..0 as read (version 0.26)
@@ -2613,21 +2612,17 @@ test_busy_low:                          ; not due: as loop_send
         setb    PIN_NSTROBE
 test_released:
         clr     C                       ; count the strobe: due (C = 1)
-        inc     test_count              ; when test_count gets to 0
-        mov     A, test_count
-        jnz     test_counted
-        inc     test_count+1
-        mov     A, test_count+1
-        jnz     test_counted
+        djnz    strobes_left, test_counted      ; when none are left
+        djnz    strobes_left+1, test_counted
         setb    C
 test_counted:
         djnz    R5, test_next
-        acall   test_counter_back       ; check_counter for "last"
+        acall   test_byte_back          ; for "last"
         ljmp    last_strobe_sent
 test_first:                             ; after the first strobe (counted)
         clr     C
-        mov     A, test_count
-        orl     A, test_count+1
+        mov     A, strobes_left
+        orl     A, strobes_left+1
         jnz     test_next
         setb    C
 test_next:                              ; C = due
@@ -2644,8 +2639,8 @@ test_same:
         mov     R6, #FAST_POLL_ROUNDS
         DELAY_CYCLES SEND_EXTRA_CYCLES, R6
         jnc     test_not_due
-        mov     test_count, minus_period    ; due: the count starts again
-        mov     test_count+1, minus_period+1
+        mov     strobes_left, period_reload     ; due: the count starts again
+        mov     strobes_left+1, period_reload+1
 test_due_poll:
         mov     A, IOD
         jnb     ACC.7, test_due_busy_low
@@ -2672,14 +2667,15 @@ test_failed:
         acall   keep_errant
         mov     A, #RC_ASSERT_FAILED
 test_ended:                             ; A = ReturnCode
-        acall   test_counter_back       ; A is kept
+        acall   test_byte_back          ; A is kept
         ljmp    data_transfer_done
 
 ; ---- loop_every: ArrayTest with AssertionCheckPeriod 1 ------------------------
-; Every strobe is tested, so nothing is counted: check_counter is only set
-; on the way out (version 0.24): 1 after the last strobe (the "last"
-; opportunity tests it), 0 after a failed test or a timeout (the test that
-; was due reset it). The test as in loop_test.
+; Every strobe is tested, so nothing is counted: strobes_left stays at 0
+; (due) from the first strobe, which is right after the last strobe too
+; (the "last" opportunity tests it). After a failed test or a timeout it is
+; the period again (the test that was due restarted the count). The test as
+; in loop_test.
 every_busy_low:                         ; A = port D: bits 3..0
         clr     PIN_BACKMUX
         mov     R7, A                   ; bits 3..0 as read (version 0.26)
@@ -2699,8 +2695,6 @@ every_busy_low:                         ; A = port D: bits 3..0
         setb    PIN_BACKMUX
         mov     array_test_byte, R6     ; the test's byte: bits 7..4 as read
         djnz    R5, every_next          ; (R7 bits 3..0; test_byte_back)
-        mov     check_counter, #1       ; the last strobe, counted
-        mov     check_counter+1, #0
         acall   test_byte_back
         ljmp    last_strobe_sent
 every_next:
@@ -2732,8 +2726,8 @@ every_failed:
         acall   keep_errant
         mov     A, #RC_ASSERT_FAILED
 every_ended:                            ; A = ReturnCode
-        mov     check_counter, #0       ; reset by the test that was due
-        mov     check_counter+1, #0
+        mov     strobes_left, period_reload     ; restarted by the test
+        mov     strobes_left+1, period_reload+1 ; that was due
         acall   test_byte_back          ; A is kept
         ljmp    data_transfer_done
 

@@ -33,8 +33,11 @@
  *     --inject-timeouts N  make every N-th packet end in BUSY_TIMEOUT: a Busy
  *                       that never clears, a 1 ms timeout and one strobe.
  *                       Counted like --inject-faults.
+ *     --inject-drops N  before every N-th packet leave out SequenceNumbers,
+ *                       as if a packet had been lost on its way to the FX2:
+ *                       SEQUENCE_ERROR. Counted like --inject-faults.
  *
- * The extension (version 0.26 or later: the ArrayTest reply byte)
+ * The extension (version 0.27 or later: SequenceNumbers are checked)
  * must be loaded first with
  * usb2lt48_load. The adapter is assumed to run at high speed (512-byte
  * packets). The extension is left outside USB2LT48_MODE at the end.
@@ -43,8 +46,9 @@
  * number, and is self-contained (the loopback state it relies on is set up
  * inside it), so a lost or repeated packet is reported as exactly that and
  * does not upset the checks of later ones. The first operation of every
- * packet is a data transfer whose SequenceNumber is the low byte of the
- * packet number: that is how a reply is matched to its packet. Sizes mix
+ * packet is a data transfer, and a reply is matched to its packet by that
+ * operation's SequenceNumber. The numbers count up by 1 for every operation
+ * (protocol spec 4.3). Sizes mix
  * random packets with edge cases (requests and replies of 4, 5, 63, 64,
  * 65, 255..258, 511 and 512 bytes) and full 512/512-byte packets.
  *
@@ -80,6 +84,7 @@ static WORD loopback_busy_us;       /* --busy */
 #define RC_SUCCESS          0x00
 #define RC_BAD_PACKING      0x04
 #define RC_BUSY_TIMEOUT     0x05
+#define RC_SEQUENCE_ERROR   0x0B
 
 #define OP_STOCK_WAIT       0x20    /* USB2LPT: n+1 delay loops, no reply */
 #define OP_FIRST_SPECIAL    0x21    /* 21h..2Fh: one parameter, no reply */
@@ -184,9 +189,12 @@ typedef struct {
 typedef struct {
     Packet *p;
     DWORD rng;
-    BYTE seq;           /* SequenceNumber of the next operation */
     int last_sent;      /* loopback: last byte sent with a strobe, -1 = not known */
 } Builder;
+
+/* SequenceNumber of the next operation; counts up across packets. resync()
+   starts it again. */
+static BYTE next_seq;
 
 static int room_out(const Builder *b) { return PACKET_SIZE - (int)b->p->outlen; }
 static int room_in(const Builder *b)  { return PACKET_SIZE - (int)b->p->expectlen; }
@@ -210,13 +218,13 @@ static void add_data_op(Builder *b, int command, int nibbles, int schedule, int 
     /* a FinalRead without strobes would read a byte not known yet */
     if (b->last_sent < 0 && over_action(schedule, strobes) == ACT_READ) schedule = FINAL_WAIT;
     o[0] = (BYTE)((command << 6) | (nibbles << 4) | schedule);
-    o[1] = b->seq;
+    o[1] = next_seq;
     o[2] = (BYTE)(1 + n_out);
     o[3] = (BYTE)strobes;
     for (i = 0; i < n_out; i++) o[4 + i] = (BYTE)rng_next(&b->rng);
 
     e[0] = RC_SUCCESS;
-    e[1] = b->seq;
+    e[1] = next_seq;
     e[3] = (BYTE)strobes;
     if (over_action(schedule, strobes) == ACT_READ)
         e[4 + n_in++] = (BYTE)(b->last_sent | fill);
@@ -232,7 +240,7 @@ static void add_data_op(Builder *b, int command, int nibbles, int schedule, int 
 
     p->outlen += 4 + n_out;
     p->expectlen += 4 + n_in;
-    b->seq++;
+    next_seq++;
 }
 
 static void add_config_op(Builder *b, int option, WORD value)
@@ -240,14 +248,14 @@ static void add_config_op(Builder *b, int option, WORD value)
     Packet *p = b->p;
     BYTE *o = p->out + p->outlen;
     o[0] = (BYTE)(OP_CONFIG | option);
-    o[1] = b->seq;
+    o[1] = next_seq;
     o[2] = LOBYTE(value);
     o[3] = HIBYTE(value);
     p->expect[p->expectlen] = RC_SUCCESS;
-    p->expect[p->expectlen + 1] = b->seq;
+    p->expect[p->expectlen + 1] = next_seq;
     p->outlen += 4;
     p->expectlen += 2;
-    b->seq++;
+    next_seq++;
 }
 
 static void add_two_byte_op(Builder *b, BYTE opcode, BYTE parameter)  /* no reply */
@@ -359,7 +367,6 @@ static void build_packet(Packet *p, DWORD run_seed, ULONGLONG number, int full_o
     memset(p, 0, sizeof *p);
     b.p = p;
     b.rng = packet_seed(run_seed, number);
-    b.seq = (BYTE)number;                       /* first operation: matched on this */
     b.last_sent = -1;
 
     kind = full_only ? 0 : rng_below(&b.rng, 10);
@@ -564,12 +571,12 @@ static int abort_reads(void)
 static int resync(void)
 {
     BYTE request[12] = {
-        OP_CONFIG | OPT_CHANGE_MODE, 0xFF,
+        OP_CONFIG | OPT_CHANGE_MODE, 0,
         LOBYTE(MODE_USB2LT48 | MODE_LOOPBACK | MODE_RECOVERY_RESYNC), 0x00,
-        OP_CONFIG | OPT_IGNORE_BITS, 0xFE, 0xFF, 0xFF,
-        OP_CONFIG | OPT_LOOPBACK_BUSY, 0xFC, 0, 0,
+        OP_CONFIG | OPT_IGNORE_BITS, 1, 0xFF, 0xFF,
+        OP_CONFIG | OPT_LOOPBACK_BUSY, 2, 0, 0,
     };
-    static const BYTE expect[] = { RC_SUCCESS, 0xFF, RC_SUCCESS, 0xFE, RC_SUCCESS, 0xFC };
+    static const BYTE expect[] = { RC_SUCCESS, 0, RC_SUCCESS, 1, RC_SUCCESS, 2 };
     DWORD n = loopback_busy_us ? 12 : 8;
     BYTE reply[PACKET_SIZE];
     DWORD got = 0;
@@ -577,8 +584,10 @@ static int resync(void)
     request[10] = LOBYTE(loopback_busy_us);
     request[11] = HIBYTE(loopback_busy_us);
     r = usb2lpt_transact(dev, request, n, reply, &got, READ_TIMEOUT_MS);
-    if (r == 1 && got == n / 2 && memcmp(reply, expect, n / 2) == 0)
+    if (r == 1 && got == n / 2 && memcmp(reply, expect, n / 2) == 0) {
+        next_seq = (BYTE)(n / 4);       /* one per operation */
         return 1;
+    }
     printf("  Resync failed: ");
     if (r == 1) { printf("reply"); print_bytes(reply, got); printf("\n"); }
     else printf("%s\n", r == 0 ? "no reply" : "I/O error");
@@ -636,9 +645,9 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
     double us;
 
     st.bytes_in += n;
-    /* The first reply of every packet carries the low byte of its number. */
+    /* A reply starts with the SequenceNumber of its packet's first operation. */
     for (k = 0; k < in_flight && n >= 2; k++)
-        if ((BYTE)slots[(oldest_slot + k) % depth].number == reply[1]) break;
+        if (slots[(oldest_slot + k) % depth].pkt.out[1] == reply[1]) break;
     if (n < 2 || k == in_flight) {
         st.unexpected++;
         if (want_details()) {
@@ -761,7 +770,7 @@ static void print_summary(double seconds, DWORD seed)
 /* ---- The extension ----------------------------------------------------------- */
 #define VERSION_ADDR    0x0008
 #define HOOK_ADDR       0x002F
-#define MIN_VERSION     0x001A      /* 0.26: the ArrayTest reply byte */
+#define MIN_VERSION     0x001B      /* 0.27: SequenceNumbers are checked */
 
 static int extension_ok(unsigned min_version)
 {
@@ -802,7 +811,7 @@ int main(int argc, char **argv)
 {
     Usb2lptAdapter adapters[8];
     int index = -1, full_only = 0, stop_on_error = 0, interval = 10, found, chosen, i, ok = 1;
-    unsigned inject_every = 0, inject_timeout_every = 0;
+    unsigned inject_every = 0, inject_timeout_every = 0, inject_drop_every = 0;
     DWORD seed = GetTickCount() ^ (GetCurrentProcessId() << 16);
     ULONGLONG max_packets = 0, next_number = 0;
     double max_seconds = 0, next_report;
@@ -821,6 +830,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stop-on-error")) stop_on_error = 1;
         else if (!strcmp(argv[i], "--inject-faults") && i + 1 < argc) inject_every = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--inject-timeouts") && i + 1 < argc) inject_timeout_every = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--inject-drops") && i + 1 < argc) inject_drop_every = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--busy") && i + 1 < argc) {
             unsigned long us = strtoul(argv[++i], NULL, 0);
             if (us == 0 || us >= LOOPBACK_BUSY_NEVER) {
@@ -831,7 +841,7 @@ int main(int argc, char **argv)
         } else {
             fprintf(stderr, "usage: %s [--index K] [--accept-hwid ID] [--depth N] [--seconds N] [--packets N]\n"
                             "          [--seed N] [--full] [--interval N] [--stop-on-error] [--inject-faults N]\n"
-                            "          [--busy US] [--inject-timeouts N]\n",
+                            "          [--busy US] [--inject-timeouts N] [--inject-drops N]\n",
                     argv[0]);
             return 2;
         }
@@ -887,7 +897,7 @@ int main(int argc, char **argv)
         Read *r;
         DWORD n = 0;
         double t;
-        int limit_reached;
+        int limit_reached, drop;
 
         QueryPerformanceCounter(&now);
         t = elapsed_us(start, now) / 1e6;
@@ -903,10 +913,19 @@ int main(int argc, char **argv)
         /* Keep `depth` packets in flight. */
         while (!limit_reached && in_flight < depth) {
             Slot *s = &slots[(oldest_slot + in_flight) % depth];
+            drop = inject_drop_every > 0 && next_number % inject_drop_every == inject_drop_every - 1;
+            if (drop) next_seq += 3;            /* a packet of 3 operations lost */
             build_packet(&s->pkt, seed, next_number, full_only);
             s->injected = inject_every > 0 && next_number % inject_every == inject_every - 1;
             s->min_us = 0;
-            if (!s->injected && inject_timeout_every > 0
+            if (drop) {
+                s->pkt.expect[0] = RC_SEQUENCE_ERROR;
+                s->pkt.expect[1] = s->pkt.out[1];
+                s->pkt.expect[2] = 1;
+                s->pkt.expect[3] = 0;
+                s->pkt.expectlen = 4;
+                s->injected = 1;
+            } else if (!s->injected && inject_timeout_every > 0
                 && next_number % inject_timeout_every == inject_timeout_every - 1) {
                 /* A Busy that never clears, a 1 ms timeout, then FinalWait
                    with one strobe: BUSY_TIMEOUT after that strobe. */

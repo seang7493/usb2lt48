@@ -1,0 +1,49 @@
+# Release notes
+
+## 1.0
+
+The first release. It runs the LabTool-48 programmer from its original
+Windows software through a USB2LPT 1.7 adapter and the Driver Board,
+without the original parallel-port driver. [The README](https://github.com/seang7493/usb2lt48/blob/main/README.md) tells
+what hardware you need and how to install it.
+
+**Please test programming.** Finding the programmer and reading a device
+work. Programming a device has not been tried yet: start with one you can
+afford to lose, and report how it went.
+
+### Files
+
+| File | For |
+|---|---|
+| `usb2lt48_setup.exe` | current Windows |
+| `usb2lt48_setup_xp.exe` | Windows XP SP3 |
+| `usb2lt48_tools.zip` | `usb2lpt_probe` (is my adapter a real USB2LPT 1.7?) and `usb2lt48_run` (start the application from an unpacked folder) |
+| `SHA256SUMS.txt` | checksums of the files above |
+
+You also need the [USB2LPT driver](https://heha.fwh.is/usb/USB2LPT/index.en.htm)
+and the LabTool-48 or DataMan-48 software's own installer. Neither is part
+of this project.
+
+### Tested
+
+- LabTool-48 (top board Rev B1.0, firmware 2.20) on 64-bit Windows 10, with
+  the DataMan-48 and AEC versions of the 4.67 software.
+- Billions of bytes exchanged with the LT48 over a 1.8 m cable, every one
+  checked, with no failures.
+
+### Not tried yet
+
+- Programming a device.
+- Windows XP: the files are checked for functions XP lacks, but have not run
+  on it. Windows 11 has not been tried either.
+- The other programmers marked "Maybe" in the README. The 48XP and 48UXP
+  are not supported.
+
+### Good to know
+
+- The parallel cable between the Driver Board and the LT48 may be at most
+  2 m long. For more distance, use a longer USB cable.
+- The programs are not signed, so Windows or a virus scanner may warn about
+  them or hold them back at the first start.
+- For a problem report, a log helps:
+  [Logs and captures](https://github.com/seang7493/usb2lt48/blob/main/tools/usb2lt48_setup/README.md#logs-and-captures).

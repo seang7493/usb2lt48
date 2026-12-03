@@ -17,7 +17,7 @@ the stock opcode handler at 002Fh. Nothing is flashed.
 | `test/test_lt48_timing.py` | Emulator tests of those handlers |
 
 The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
-Specification V0.1.md`; notes on writing this code are in
+Specification V1.0.md`; notes on writing this code are in
 `docs/notes/extension-notes.md`.
 
 ## Current state: version 0.7

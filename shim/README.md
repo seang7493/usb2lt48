@@ -36,8 +36,8 @@ tools\build_setup.cmd                 also a windowed launcher, embedded in usb2
 
 **Version.** The DLL, both launchers and the setup carry a VERSIONINFO
 resource (Explorer, Properties, Details), and the log's first line gives
-the same: `0.1.122 (ad6c9fd), extension 0.26`. `tools/make_version.py`
-writes it at every build: the base version 0.1 (`BASE_VERSION` in the
+the same: `1.0.137 (ad6c9fd), extension 0.27`. `tools/make_version.py`
+writes it at every build: the base version 1.0 (`BASE_VERSION` in the
 script, changed by hand for a release), the number of git commits as the
 third field, the commit (`-dirty` with uncommitted changes) and the bundled
 extension's version. Nothing else to keep in step. The resource itself is
@@ -275,7 +275,7 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   returned to the application as a timeout at the wait where the transfer
   stopped. After all of them except LT48_UNPOWERED the session re-enters
   the mode before the next transfer.
-- Plug-in version (TT 2F): 158, "USB2LT48 shim V0.1 for USB2LT48" (the
+- Plug-in version (TT 2F): 158, "USB2LT48 shim V1.0 for USB2LT48" (the
   application shows the text before " for"; its window cut a longer text
   off after about 29 characters). Framework version (IOCTL 0F): 505.
 - IOCTL_55 (card lock) returns a non-zero hCard (1, 2, ...) in the

@@ -51,7 +51,7 @@ def run(title, schedule, nibbles, setup=()):
     op = (NOT_COMMAND << 6) | (nibbles << 4) | schedule
     out = [(i * 37) & 0xFE for i in range(STROBES)]
     start = cpu.cycles
-    got = process_packet(cpu, bytes([op, 2, 1 + STROBES, STROBES] + out))
+    got = process_packet(cpu, bytes([op, 2 + len(setup), 1 + STROBES, STROBES] + out))
     total = (cpu.cycles - start) / 12
     assert got[0] == 0, "ReturnCode %02X" % got[0]
     # turnaround: Busy of strobe k falls -> release of strobe k+1
@@ -68,4 +68,4 @@ run("FinalWait (wait only)", FINAL_WAIT, NIBBLES_NONE)
 run("ArrayRead, low nibble", ARRAY_READ, NIBBLE_LOW)
 run("ArrayRead, both nibbles", ARRAY_READ, NIBBLES_BOTH)
 run("ArrayTest, period 1 (both nibbles)", ARRAY_TEST, NIBBLES_BOTH)
-run("ArrayTest, period 8", ARRAY_TEST, NIBBLES_BOTH, [[0x34, 3, 8, 0]])
+run("ArrayTest, period 8", ARRAY_TEST, NIBBLES_BOTH, [[0x34, 2, 8, 0]])

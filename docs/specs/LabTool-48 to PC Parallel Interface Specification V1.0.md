@@ -1,4 +1,4 @@
-# The LabTool-48 to PC Parallel Interface Specification 0.1
+# The LabTool-48 to PC Parallel Interface Specification 1.0
 USB2LT48 Project. Sean Gallagher. 2026.
 
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model names and numbers.

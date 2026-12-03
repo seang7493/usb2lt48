@@ -96,7 +96,8 @@ build\usb2lt48_load.exe                       load + verify + self-test (--unloa
                                               the shim loads its own copy, so only for firmware work
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_stress.exe tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
 build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
-                                              --inject-faults N, --inject-timeouts N; Ctrl+C stops)
+                                              --inject-faults N, --inject-timeouts N,
+                                              --inject-drops N; Ctrl+C stops)
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_send.exe tools\usb2lt48_send\usb2lt48_send.c tools\common\usb2lpt_dev.c
 build\usb2lt48_send.exe "31 01 0B 00," "..."    send packets by hand, print the replies (quote the
                                               hex in PowerShell: unquoted 00 becomes 0)
@@ -132,8 +133,10 @@ tools\build_setup.cmd [--no-shim]              build\usb2lt48_setup.exe: install
                                               its original installer with the shim, per user
                                               (Start menu, Add/Remove Programs; --quiet for tests)
                                               DLL, launchers and setup carry a version (VERSIONINFO,
-                                              log): 0.1.<git commit count> (commit), extension;
+                                              log): 1.0.<git commit count> (commit), extension;
                                               tools/make_version.py, BASE_VERSION for releases
+py tools\build_release.py [--allow-dirty]      the files of a release into build\release\
+                                              (clean tree; notes: docs\release-notes.md)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
@@ -155,7 +158,7 @@ has build tasks.
 Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
 can hang until the adapter is unplugged.
 
-## Where things stand (2026-11-30)
+## Where things stand (2026-12-03)
 
 - Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
   resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
@@ -509,6 +512,16 @@ can hang until the adapter is unplugged.
   **Overnight on v0.26** (2026-12-02/03, 8 h, 1.8 m): 3.83 billion strobes
   through the DLL, every byte checked, no failures; 3,478,845 planted
   failing vectors reported exactly.
+- **Extension v0.27** (2026-12-03, owner): **SequenceNumbers are checked**
+  in USB2LT48_MODE (shim spec 4.3): +1 for each USB2LT48 packet, from 0
+  again after every error; a gap (a USB packet lost on its way to the FX2)
+  gives SEQUENCE_ERROR (0Bh) and the usual abort; RECOVERY_RESYNC accepts
+  any number and starts from it. Only a ChangeOperatingMode outside the
+  mode, or with RECOVERY_RESYNC, may have any number: keep this in mind
+  when sending packets by hand. The ArrayTest count is one djnz count
+  (`strobes_left`) on every path (`extension-notes.md`). Shim and stress
+  tool need 0.27; `usb2lt48_stress --inject-drops N` tries lost packets.
+  Self-test, test_shim_hw, timing check and 5 min of LT48 stress pass.
 
 ## Next steps
 
@@ -529,22 +542,3 @@ can hang until the adapter is unplugged.
 3. Tools: every one uses `tools/common/usb2lpt_dev.c` for discovery, the
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).
-4. To come back to (owner, 2026-12-03): extension v0.27, one form of the
-   ArrayTest count. Keep it in double-djnz form from the moment
-   AssertionCheckPeriod / AssertionCheckCounter arrive (the spec's values
-   on the wire are unchanged; configuration is write-only), and count with
-   `djnz` on every path (pin loops, loopback, "over"/"last"). Removes
-   `check_counter`, the counter half of `test_loop_setup` and
-   `test_counter_back` (~40-50 cycles per ArrayTest operation on the pins)
-   and saves ~4 cycles (`clr C; djnz` against `clr C; inc; mov; jnz`) per
-   untested vector strobe, after the release (shows only when Busy is
-   short). Measure with `measure_turnaround.py` (period 8, several Busy
-   times); the emulator tests reading `check_counter` need its new form.
-5. To come back to (owner, 2026-12-03): the FX2 checks that
-   SequenceNumbers arrive in order and aborts if not, so that it never
-   goes on after a USB packet lost in the forward direction.
-   RECOVERY_RESYNC resets the expected number, as it resets the a bit.
-   Needs: the abort's ReturnCode and reply, which packets count
-   (configuration packets carry a SequenceNumber too), and the shim
-   spec changes (ask before changing packet layouts); test plan 7.1's
-   fault injection can exercise it.

@@ -5,8 +5,9 @@ software (`LT48WDR.exe`) on Windows XP through to current 64-bit Windows,
 without the original kernel-mode parallel-port driver, using a **USB2LPT**
 adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 
-> Status: working with the real LT48. The application runs through the
-> shim (DataMan-48 so far). Programming a device has not been tried yet:
+> Status: release 1.0 ([release notes](docs/release-notes.md)). Working with
+> the real LT48, with the DataMan-48 and AEC versions of the 4.67 software.
+> Programming a device has not been tried yet:
 > that needs beta testers with devices to program. The Windows XP build
 > is made and checked, but not yet tried on XP. Public domain (CC0-1.0,
 > see [License](#license)).
@@ -47,7 +48,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written, two reviews closed, updated with the measurements (`docs/specs/`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads; the stock firmware is checked against its boot EEPROM (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`). Detection, power-up and monitoring work; power-up, pin timing and crosstalk measured on a scope. Parallel cable at most 2 m (0.3 to 3 m tested) |
-| Firmware extension | v0.26: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
+| Firmware extension | v0.27: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, a check for lost USB packets, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
 | Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs DataMan-48 with the real LT48 (finds the programmer, reads an EEPROM). Loads the extension itself, resets the LT48, reconnects after an unplug |
 | Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
 | Test plan | `docs/notes/test-plan.md` |
@@ -135,7 +136,9 @@ the old InstallShield setup). It is not part of this project.
    [USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm) and
    plug in the adapter. `usb2lt48_setup --check-driver` tells whether the
    driver is installed and an adapter is ready.
-2. **Run `usb2lt48_setup.exe`** and pick the application's original
+2. **Run `usb2lt48_setup.exe`** (on Windows XP `usb2lt48_setup_xp.exe`),
+   from the [releases page](https://github.com/seang7493/usb2lt48/releases),
+   and pick the application's original
    installer (`SETUP.EXE`) in the file dialog. The installer is not run:
    setup takes the application's files out of it and installs them for the
    current user, together with the shim DLL and a launcher, under
@@ -151,9 +154,8 @@ the old InstallShield setup). It is not part of this project.
    the shim connects it again, and asks Retry / Ignore only if a transfer
    was running.
 
-`usb2lt48_setup.exe` is built with `tools\build_setup.cmd`, or for Windows
-XP SP3 and later with `tools\build_xp.cmd` (`build\xp\`). Without the
-setup, `usb2lt48_run.exe` starts `LT48WDR.exe` (or `DatamanWDR.exe`)
+To build it yourself, use `tools\build_setup.cmd`, or for Windows XP SP3
+and later `tools\build_xp.cmd` (`build\xp\`). Without the setup, `usb2lt48_run.exe` starts `LT48WDR.exe` (or `DatamanWDR.exe`)
 from an unpacked application folder with the shim (`shim/README.md`).
 
 ## Repository layout
@@ -178,6 +180,8 @@ from an unpacked application folder with the shim (`shim/README.md`).
 
 ## Building
 
+- **A release:** `py tools\build_release.py` builds and checks its files
+  into `build\release\`.
 - **C tools and the DLL:** Visual Studio Build Tools (MSVC). From VS Code,
   the build task in `.vscode/tasks.json` runs the compiler through
   `tools/msvc.cmd`.

@@ -3,7 +3,7 @@
  * the stock USB2LPT.SYS driver.
  *
  * Shared by the USB2LT48 tools. Follows section 2 of
- *   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V0.1.md
+ *   docs/specs/USB2LT48 Shim DLL to USB Protocol Specification V1.0.md
  * Uses only Windows functions available on Windows XP.
  */
 #ifndef USB2LPT_DEV_H

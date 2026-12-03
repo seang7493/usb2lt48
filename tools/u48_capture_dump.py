@@ -18,7 +18,7 @@ IOCTLS = {0x02: 'INOUT_PORT', 0x03: 'INOUT_PORT_MACRO', 0x0F: 'WINDRIVER_VERSION
           0x55: 'CARD_LOCK_V50'}
 RCS = {0: 'SUCCESS', 1: 'ASSERT_FAILED', 2: 'BAD_OPCODE', 3: 'BAD_PARAMETER', 4: 'BAD_PACKING',
        5: 'BUSY_TIMEOUT', 6: 'BAD_MODE', 7: 'NO_DRIVER_BOARD', 8: 'LT48_UNPOWERED',
-       9: 'EXTENSION_CORRUPT', 10: 'LT48_RESET_FAILED'}
+       9: 'EXTENSION_CORRUPT', 10: 'LT48_RESET_FAILED', 11: 'SEQUENCE_ERROR'}
 CONFIG = ['HighOrderWordForNext', 'ChangeOperatingMode', 'BusyDurationTimeout', 'AssertionCheckIgnoreBits',
           'AssertionCheckPeriod', 'AssertionCheckCounter', 'LoopbackBusyDuration', '(undefined)']
 SCHEDULES = ['FinalSkip', 'FinalWait', 'FinalTest', 'FinalRead', 'OverlappedSkip', 'OverlappedWait',

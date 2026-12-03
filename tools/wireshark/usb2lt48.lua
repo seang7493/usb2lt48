@@ -22,7 +22,8 @@ local WINDRVR_CALLS = { [0x02] = "INOUT_PORT", [0x03] = "INOUT_PORT_MACRO", [0x0
                         [0x2A] = "CARD_UNLOCK_V40", [0x51] = "DO_LICENSE", [0x55] = "CARD_LOCK_V50" }
 local RCS = { [0] = "SUCCESS", [1] = "ASSERT_FAILED", [2] = "BAD_OPCODE", [3] = "BAD_PARAMETER",
               [4] = "BAD_PACKING", [5] = "BUSY_TIMEOUT", [6] = "BAD_MODE", [7] = "NO_DRIVER_BOARD",
-              [8] = "LT48_UNPOWERED", [9] = "EXTENSION_CORRUPT", [10] = "LT48_RESET_FAILED" }
+              [8] = "LT48_UNPOWERED", [9] = "EXTENSION_CORRUPT", [10] = "LT48_RESET_FAILED",
+              [11] = "SEQUENCE_ERROR" }
 local CONFIG = { [0] = "HighOrderWordForNext", [1] = "ChangeOperatingMode", [2] = "BusyDurationTimeout",
                  [3] = "AssertionCheckIgnoreBits", [4] = "AssertionCheckPeriod", [5] = "AssertionCheckCounter",
                  [6] = "LoopbackBusyDuration", [7] = "(undefined)" }

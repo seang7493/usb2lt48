@@ -305,7 +305,7 @@ which about 3 µs was the count (a call into `count_array_test_strobe`,
 then a 16-bit compare with the period), and the test assembled the byte
 (rotate, swap, mask, fill) before deciding.
 
-- Count: `test_loop_setup` turns AssertionCheckCounter into `test_count` =
+- Count (until v0.27, see below): `test_loop_setup` turns AssertionCheckCounter into `test_count` =
   counter − period; each strobe is one `inc` and a zero test (a 16-bit
   carry only every 256 strobes); at 0 the test is due and `test_count`
   starts again from `minus_period`. `test_counter_back` gives the counter
@@ -432,6 +432,23 @@ Busy 2.0 us 5.44 -> 5.69 us per strobe (the work after the release is
 past Busy there); averaged over Busy 3.0..5.6 us the turnaround is 0.05 us
 longer; period 8 unchanged within the poll's jitter. `array_test_byte` is at 7Eh
 (only 7Fh is left above 60h); 1Fh, the last byte below 20h, stays free.
+
+### SequenceNumbers and one ArrayTest count (v0.27)
+
+- `expected_seq` is compared after the a bit, in `configuration` and
+  `data_transfer`, and set to 0 by `finish_operation` on every error. A
+  request accepted outside the mode sets it as well, so the numbers carry
+  on from the request that enters the mode. ChangeOperatingMode with
+  RECOVERY_RESYNC skips the comparison whatever its a bit.
+- The ArrayTest count is kept as `strobes_left` = period - counter, as a
+  djnz count (low = LOW(n), high = HIGH(n - 1) + 1; both 0 = due), from the
+  moment AssertionCheckPeriod or AssertionCheckCounter arrives. Every path
+  counts with `djnz low, next / djnz high, next`, and restarts from
+  `period_reload`. `check_counter`, `test_count`, `minus_period` and
+  `test_counter_back` are gone, and `test_loop_setup` only makes the masks.
+- Gain (emulator, period 8, 100 strobes): 3.78 -> 3.50 us per strobe at
+  Busy 1.0 and 1.5 us, 4.03 -> 4.00 us at 2.0 us. From 3 us on the count
+  is hidden in the Busy time, and an operation is about 2 us shorter.
 
 ### For the byte-loop optimisation (after test plan 7.4)
 

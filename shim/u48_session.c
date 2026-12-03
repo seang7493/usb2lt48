@@ -166,8 +166,10 @@ static int take_reply(U48Session *s, Packet *p, const u8 *r, int len, U48Job *jo
             pos += 3 + plen;
         }
         if (rc != RC_SUCCESS) {
-            /* the FX2 discarded the rest of this packet and toggled a */
+            /* the FX2 discarded the rest of this packet, toggled a and
+               expects the numbers from 0 again (shim spec 4.3) */
             s->a ^= ABORT_BIT;
+            s->seq = 0;
             s->last_rc = rc;
             if (rc != RC_ASSERT_FAILED && rc != RC_BUSY_TIMEOUT) {
                 LOG(("u48: ReturnCode %02X (sequence %02X)\n", rc, so->seq));

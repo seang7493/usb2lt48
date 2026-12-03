@@ -1,4 +1,4 @@
-# USB2LPT Release 1.7 Hardware description
+# USB2LPT Release 1.7 Hardware Description, Specification 1.0
 USB2LT48 project - Sean Gallagher 2026
 
 ## 1. Introduction
@@ -12,7 +12,7 @@ The USB2LT48 project uses the USB2LPT hardware adapter as it's interface. This f
 
 ## 2. References.
 
-[1] "The LabTool-48 to PC Parallel Interface Specification 0.1" describes the parallel interface on the **Labtool-48**.\
+[1] "The LabTool-48 to PC Parallel Interface Specification 1.0" describes the parallel interface on the **Labtool-48**.\
 [2] "USB2LPT Release 1.7 schematic" [https://heha.fwh.is/usb/USB2LPT/ul-17.gif](https://heha.fwh.is/usb/USB2LPT/ul-17.gif) 
 
 Details of the USB2LPT project can be found here :

@@ -23,6 +23,7 @@ sym = load_symbols(os.path.splitext(hex_path)[0] + ".lst")
 SUCCESS, ASSERT_FAILED, BAD_OPCODE, BAD_PARAMETER, BAD_PACKING = 0, 1, 2, 3, 4
 BUSY_TIMEOUT, BAD_MODE, NO_DRIVER_BOARD, LT48_UNPOWERED = 5, 6, 7, 8
 EXTENSION_CORRUPT = 9
+SEQUENCE_ERROR = 11
 
 # Configuration opcodes; add A_BIT for a = 1
 HOWFN, CHANGE_MODE, BUSY, IGNORE, PERIOD, COUNTER = 0x30, 0x31, 0x32, 0x33, 0x34, 0x35
@@ -95,8 +96,38 @@ def hexlist(bytes_):
     return "[" + " ".join("%02X" % b for b in bytes_) + "]"
 
 
-def t(name, pkt, expected):
+def first_sequence_number(pkt):
+    """SequenceNumber of the first operation in the packet that the a bit
+    lets through (None if there is none)."""
+    i = 0
+    while i + 1 < len(pkt):
+        op = pkt[i]
+        if op < 0x20:                           # stock operation, one byte here
+            i += 1
+        elif op < 0x30:
+            i += 2
+        elif not var("mode_flags") & ENTER or (op & A_BIT) == var("expected_a"):
+            return pkt[i + 1]
+        elif op < 0x40:
+            i += 4
+        else:
+            i += 3 + (pkt[i + 2] if i + 2 < len(pkt) else 0)
+    return None
+
+
+def continue_at(pkt):
+    """The tests number their packets as they like: make the extension expect
+    the packet's first SequenceNumber (the numbers must still count up inside
+    the packet). The group "SequenceNumbers" tests the real thing."""
+    seq = first_sequence_number(pkt)
+    if seq is not None:
+        cpu.iram[sym["EXPECTED_SEQ"]] = seq
+
+
+def t(name, pkt, expected, any_start=True):
     """Send one packet and compare the whole reply."""
+    if any_start:
+        continue_at(pkt)
     got = process_packet(cpu, bytes(pkt))
     report(got == expected, name,
            hexlist(got) + ("" if got == expected else " expected " + hexlist(expected)))
@@ -104,6 +135,7 @@ def t(name, pkt, expected):
 
 def timed(name, pkt, expected, min_us, max_us):
     """Like t(), and check how long the extension took (emulated time)."""
+    continue_at(pkt)
     start = cpu.cycles
     got = process_packet(cpu, bytes(pkt))
     us = (cpu.cycles - start) / 12
@@ -143,6 +175,14 @@ def var(name, size=1):
     return int.from_bytes(cpu.iram[a:a + size], "little")
 
 
+def check_counter():
+    """AssertionCheckCounter: the extension keeps the strobes left until the
+    next test instead, as a djnz count (low, high; 0, 0 = none left)."""
+    low, high = cpu.iram[sym["STROBES_LEFT"]], cpu.iram[sym["STROBES_LEFT"] + 1]
+    left = low + 256 * (((high - 1) & 0xFF) if low else high)
+    return var("check_period", 2) - left
+
+
 def check(name, actual, expected):
     def show(v):
         return "%X" % v if isinstance(v, int) else str(v)
@@ -154,7 +194,7 @@ def check_defaults(when):
     check(when + ": BusyDurationTimeout default", var("busy_timeout", 4), 20000)
     check(when + ": AssertionCheckIgnoreBits default", var("ignore_bits"), 0xFE)
     check(when + ": AssertionCheckPeriod default", var("check_period", 2), 1)
-    check(when + ": AssertionCheckCounter default", var("check_counter", 2), 0)
+    check(when + ": AssertionCheckCounter default", check_counter(), 0)
     check(when + ": last sent byte", var("last_sent_byte"), 0xFF)
     check(when + ": BusyDurationTimeout in steps", var("busy_timeout_steps", 4), 20000 // 16 + 1)
     check(when + ": LoopbackBusyDuration default", var("loopback_busy_steps", 2), 0)
@@ -212,7 +252,7 @@ t("set all four values",
 check("BusyDurationTimeout set", var("busy_timeout", 4), 0x1111)
 check("AssertionCheckIgnoreBits set (low byte only)", var("ignore_bits"), 0x00)
 check("AssertionCheckPeriod set", var("check_period", 2), 7)
-check("AssertionCheckCounter set", var("check_counter", 2), 3)
+check("AssertionCheckCounter set", check_counter(), 3)
 t("re-enter: SUCCESS", config(CHANGE_MODE, 6, ENTER_LOOPBACK), [SUCCESS, 6])
 check_defaults("after re-entering")
 t("leave", config(CHANGE_MODE, 7, LEAVE), [SUCCESS, 7])
@@ -234,11 +274,11 @@ t("BusyDurationTimeout without HOWFN: high word 0", config(BUSY, 4, 0x5678), [SU
 check("BusyDurationTimeout", var("busy_timeout", 4), 0x5678)
 t("AssertionCheckPeriod 1000 resets the counter",
   config(COUNTER, 5, 1) + config(PERIOD, 6, 1000), [SUCCESS, 5, SUCCESS, 6])
-check("counter reset", var("check_counter", 2), 0)
+check("counter reset", check_counter(), 0)
 t("AssertionCheckCounter = period is allowed", config(COUNTER, 7, 1000), [SUCCESS, 7])
-check("counter", var("check_counter", 2), 1000)
+check("counter", check_counter(), 1000)
 t("AssertionCheckCounter > period -> BAD_PARAMETER", config(COUNTER, 8, 1001), [BAD_PARAMETER, 8])
-check("counter unchanged", var("check_counter", 2), 1000)
+check("counter unchanged", check_counter(), 1000)
 check("expected a toggled by the error", var("expected_a"), A_BIT)
 t("AssertionCheckPeriod 0 -> BAD_PARAMETER", config(PERIOD | A_BIT, 9, 0), [BAD_PARAMETER, 9])
 check("period unchanged", var("check_period", 2), 1000)
@@ -255,7 +295,7 @@ t("HOWFN 0 before AssertionCheckIgnoreBits is fine",
 check("ignore bits set", var("ignore_bits"), 0xF0)
 t("AssertionCheckPeriod FFFFh", config(PERIOD | A_BIT, 18, 0xFFFF), [SUCCESS, 18])
 t("AssertionCheckCounter FFFFh", config(COUNTER | A_BIT, 19, 0xFFFF), [SUCCESS, 19])
-check("counter", var("check_counter", 2), 0xFFFF)
+check("counter", check_counter(), 0xFFFF)
 t("undefined option 3Fh -> BAD_OPCODE, rest discarded",
   config(0x3F, 20, 0) + config(HOWFN | A_BIT, 21, 0), [BAD_OPCODE, 20])
 check("expected a toggled", var("expected_a"), 0)
@@ -292,6 +332,40 @@ t("special functions and stock reads still run",
 t("leave needs the right a: a = 1", config(CHANGE_MODE | A_BIT, 22, LEAVE), [SUCCESS, 22])
 t("BAD_MODE outside the mode", config(BUSY, 23, 0), [BAD_MODE, 23])
 check("expected a not toggled outside the mode", var("expected_a"), A_BIT)
+
+# -----------------------------------------------------------------------------
+group("SequenceNumbers")
+
+
+def strict(name, pkt, expected):
+    """t() with the extension's own expected SequenceNumber."""
+    t(name, pkt, expected, any_start=False)
+
+
+strict("outside the mode any number will do", config(HOWFN, 9, 0) + config(HOWFN, 4, 0), [SUCCESS, 9, SUCCESS, 4])
+strict("enter loopback, number FEh", config(CHANGE_MODE, 0xFE, ENTER_LOOPBACK), [SUCCESS, 0xFE])
+strict("the next ones: FFh, 00h, 01h (config, data, special function in between)",
+       config(BUSY, 0xFF, 100) + [0x21, 0] + data(opcode(FINAL_SKIP), 0, 1, [1]) + config(BUSY, 1, 100),
+       [SUCCESS, 0xFF] + reply(SUCCESS, 0, 1) + [SUCCESS, 1])
+strict("config, number 2 missing: not executed, rest discarded",
+       config(BUSY, 3, 0x7777) + config(BUSY, 4, 0x7777), [SEQUENCE_ERROR, 3])
+check("value unchanged", var("busy_timeout", 4), 100)
+check("expected a toggled", var("expected_a"), A_BIT)
+strict("in flight with the old a: discarded, not checked", config(BUSY, 5, 1) + data(opcode(FINAL_SKIP), 6, 1, [1]), [])
+strict("after the error the numbers start at 0", config(BUSY | A_BIT, 0, 200), [SUCCESS, 0])
+strict("data, number 1 missing: no strobe", data(opcode(FINAL_READ, a=1), 2, 1, [0x33]), reply(SEQUENCE_ERROR, 2, 0))
+check("last sent byte unchanged", var("last_sent_byte"), 1)
+strict("a number repeated", data(opcode(FINAL_SKIP), 0, 1, [2]) + data(opcode(FINAL_SKIP), 0, 1, [3]),
+       reply(SUCCESS, 0, 1) + reply(SEQUENCE_ERROR, 0, 0))
+strict("ArrayTest: no InByte either", data(opcode(ARRAY_TEST, a=1), 7, 1, [1]), reply(SEQUENCE_ERROR, 7, 0))
+strict("leaving the mode is checked too", config(CHANGE_MODE, 1, LEAVE), [SEQUENCE_ERROR, 1])
+strict("RECOVERY_RESYNC with the expected a: any number",
+       config(CHANGE_MODE | A_BIT, 0x40, ENTER_LOOPBACK | RESYNC) + config(BUSY | A_BIT, 0x41, 5),
+       [SUCCESS, 0x40, SUCCESS, 0x41])
+strict("RECOVERY_RESYNC with the other a: any number",
+       config(CHANGE_MODE, 0x80, ENTER_LOOPBACK | RESYNC) + config(BUSY, 0x81, 5), [SUCCESS, 0x80, SUCCESS, 0x81])
+strict("another error: the numbers start at 0 as well", config(PERIOD, 0x82, 0), [BAD_PARAMETER, 0x82])
+strict("number 0", config(CHANGE_MODE | A_BIT, 0, LEAVE), [SUCCESS, 0])
 
 # -----------------------------------------------------------------------------
 group("RECOVERY_RESYNC")
@@ -365,8 +439,8 @@ t("FinalTest fails: errant byte returned, rest discarded",
   data(opcode(FINAL_TEST), 3, 2, [0x01, 0xF6]) + config(HOWFN, 4, 0), reply(ASSERT_FAILED, 3, 2, [0xF6]))
 check("expected a toggled", var("expected_a"), A_BIT)
 t("FinalTest without strobes tests the over byte: passes",
-  data(opcode(FINAL_SKIP, a=1), 5, 1, [0x01]) + data(opcode(FINAL_TEST, a=1), 0x25, 0, [0x00]),
-  reply(SUCCESS, 5, 1) + reply(SUCCESS, 0x25, 0))
+  data(opcode(FINAL_SKIP, a=1), 5, 1, [0x01]) + data(opcode(FINAL_TEST, a=1), 6, 0, [0x00]),
+  reply(SUCCESS, 5, 1) + reply(SUCCESS, 6, 0))
 t("nibbles not read are 1s and never fail",
   data(opcode(FINAL_TEST, NIBBLE_HIGH, a=1), 6, 1, [0x00]), reply(SUCCESS, 6, 1))
 t("AssertionCheckIgnoreBits 0000h: all bits tested",
@@ -378,29 +452,29 @@ t("AssertionCheckIgnoreBits FFFFh: nothing tested",
 t("ArrayTest with the default period 1 tests every strobe",
   config(IGNORE, 12, 0xFFFE) + data(opcode(ARRAY_TEST), 13, 3, [1, 1, 0]),
   [SUCCESS, 12] + reply(ASSERT_FAILED, 13, 3, [0]))
-check("counter reset by the test", var("check_counter", 2), 0)
+check("counter reset by the test", check_counter(), 0)
 t("ArrayTest, period 2: tests after strobes 2, 4, ...",
   config(PERIOD | A_BIT, 14, 2) + data(opcode(ARRAY_TEST, a=1), 15, 3, [0, 1, 0]),
   [SUCCESS, 14] + reply(SUCCESS, 15, 3, [0x01]))
-check("counter after 3 strobes", var("check_counter", 2), 1)
+check("counter after 3 strobes", check_counter(), 1)
 t("non-ArrayTest operations leave the counter alone",
   data(opcode(FINAL_READ, a=1), 16, 5, [1]), reply(SUCCESS, 16, 5, [1]))
-check("counter unchanged", var("check_counter", 2), 1)
+check("counter unchanged", check_counter(), 1)
 t("ArrayTest continues the count across operations",
   data(opcode(ARRAY_TEST, a=1), 17, 2, [0, 1]), reply(ASSERT_FAILED, 17, 1, [0]))
-check("counter reset by the test", var("check_counter", 2), 0)
+check("counter reset by the test", check_counter(), 0)
 t("counter = period: the over byte is tested first",
   config(COUNTER, 18, 2) + data(opcode(ARRAY_TEST), 19, 1, [1]), [SUCCESS, 18] + reply(ASSERT_FAILED, 19, 0, [0]))
 t("counter = period, over byte passes",
   config(COUNTER | A_BIT, 20, 2) + data(opcode(FINAL_SKIP, a=1), 21, 1, [1])
   + data(opcode(ARRAY_TEST, a=1), 22, 1, [1]),
   [SUCCESS, 20] + reply(SUCCESS, 21, 1) + reply(SUCCESS, 22, 1, [0x01]))
-check("counter: tested at over, then one strobe", var("check_counter", 2), 1)
+check("counter: tested at over, then one strobe", check_counter(), 1)
 t("FinalTest without strobes tests the over byte: fails",
   data(opcode(FINAL_SKIP, a=1), 23, 1, [0xF6]) + data(opcode(FINAL_TEST, a=1), 24, 0, []),
   reply(SUCCESS, 23, 1) + reply(ASSERT_FAILED, 24, 0, [0xF6]))
 check("expected a toggled", var("expected_a"), 0)
-check("FinalTest leaves the counter alone", var("check_counter", 2), 1)
+check("FinalTest leaves the counter alone", check_counter(), 1)
 
 # -----------------------------------------------------------------------------
 group("Data transfer packing checks")
@@ -430,16 +504,18 @@ for i in range(65):
     pkt += config(HOWFN, i, 0)
     exp += [SUCCESS, i]
 t("data transfer after 260 bytes of the packet",
-  pkt + data(opcode(ARRAY_READ), 70, 3, [7, 8, 9]), exp + reply(SUCCESS, 70, 3, [7, 8, 9]))
+  pkt + data(opcode(ARRAY_READ), 65, 3, [7, 8, 9]), exp + reply(SUCCESS, 65, 3, [7, 8, 9]))
 t("OutBytes past the end of a packet longer than 256 bytes -> BAD_PACKING",
-  pkt + [opcode(FINAL_READ), 71, 4, 1, 1, 2], exp + reply(BAD_PACKING, 71, 0))
+  pkt + [opcode(FINAL_READ), 65, 4, 1, 1, 2], exp + reply(BAD_PACKING, 65, 0))
 cpu.high_speed = False
 t("full speed: reply of 64 bytes fits",
   data(opcode(ARRAY_READ, a=1), 72, 60, [3]), reply(SUCCESS, 72, 60, [3] * 60))
 t("full speed: 65 bytes -> BAD_PACKING",
   data(opcode(ARRAY_READ, a=1), 73, 61, [3]), reply(BAD_PACKING, 73, 0))
 cpu.high_speed = True
-got = process_packet(cpu, bytes(data(opcode(FINAL_SKIP), 74, 0, [0])), reply_base=0x0B00)
+pkt = data(opcode(FINAL_SKIP), 74, 0, [0])
+continue_at(pkt)
+got = process_packet(cpu, bytes(pkt), reply_base=0x0B00)
 report(got == reply(BAD_PACKING, 74, 0), "HID path: data transfers always -> BAD_PACKING", hexlist(got))
 check("expected a", var("expected_a"), A_BIT)
 
@@ -524,7 +600,7 @@ t("an ArrayTest that times out keeps its strobe count",
   + data(opcode(ARRAY_TEST, a=1), 38, 3, [1]),
   [SUCCESS, 34, SUCCESS, 35] + reply(SUCCESS, 36, 3, [0x00]) + [SUCCESS, 37]
   + reply(BUSY_TIMEOUT, 38, 1, [0x00]))
-check("  counter: 3 + 1 strobes", var("check_counter", 2), 4)
+check("  counter: 3 + 1 strobes", check_counter(), 4)
 
 t("LoopbackBusyDuration FFFFh, timeout 1000 (>= 4 ms)",
   config(LOOPBACK_BUSY, 39, 0xFFFF) + config(BUSY, 40, 1000), [SUCCESS, 39, SUCCESS, 40])
@@ -725,20 +801,20 @@ t("ArrayTest fails exactly at the end of the second vector",
 t("a vector split across operations is tested at its end",
   config(COUNTER, 21, 1) + data(opcode(ARRAY_TEST), 22, 1, [0]) + data(opcode(ARRAY_TEST), 23, 2, [0x11, 0x00]),
   [SUCCESS, 21] + reply(SUCCESS, 22, 1, [0x00]) + reply(SUCCESS, 23, 2, [0x11]))
-check("counter: one byte into the next vector", var("check_counter", 2), 1)
+check("counter: one byte into the next vector", check_counter(), 1)
 check("ArrayTest and FinalTest: no data or nCommand falling while released", hw.released_changes, [])
 t("FinalTest without strobes tests the byte the LT48 presents",
   data(opcode(FINAL_SKIP), 0x36, 1, [0x01]) + data(opcode(FINAL_TEST), 0x37, 0, []),
   reply(SUCCESS, 0x36, 1) + reply(SUCCESS, 0x37, 0))
 
 # Version 0.21: the ArrayTest loop on the pins tests each nibble as read
-# (test_mask_lo/hi) and counts in test_count, handed back to check_counter.
+# (test_mask_lo/hi) and counts strobes_left down.
 # The a bit changes with every abort (failed test, timeout).
 t("ArrayTest, period 1, only bit 7 tested: passes",
   config(PERIOD, 0x60, 1) + config(IGNORE, 0x61, 0x7F)
   + data(opcode(ARRAY_TEST), 0x62, 3, [0x80, 0x81, 0xFF]),
   [SUCCESS, 0x60, SUCCESS, 0x61] + reply(SUCCESS, 0x62, 3, [0xFF]))
-check("  period 1: the last strobe counted (1), then tested by \"last\" (0)", var("check_counter", 2), 0)
+check("  period 1: the last strobe counted (1), then tested by \"last\" (0)", check_counter(), 0)
 t("only bit 7 tested: fails in bits 7..4, the errant byte unmasked",
   data(opcode(ARRAY_TEST), 0x63, 3, [0x80, 0x7E, 0x80]), reply(ASSERT_FAILED, 0x63, 2, [0x7E]))
 t("only bit 3 tested: fails in bits 3..0",
@@ -757,27 +833,27 @@ t("period 300, counter from 0: no test in 200 strobes",
   config(IGNORE | A_BIT, 0x6A, 0xFE) + config(PERIOD | A_BIT, 0x6B, 300)
   + data(opcode(ARRAY_TEST, a=1), 0x6C, 200, [0x00] * 200),
   [SUCCESS, 0x6A, SUCCESS, 0x6B] + reply(SUCCESS, 0x6C, 200, [0x00]))
-check("  counter 200 (past 255 in the count's low byte)", var("check_counter", 2), 200)
+check("  counter 200 (past 255 in the count's low byte)", check_counter(), 200)
 t("then the 100th strobe is tested, and only that one",
   data(opcode(ARRAY_TEST, a=1), 0x6D, 120, [0x00] * 99 + [0x01] + [0x00] * 20),
   reply(SUCCESS, 0x6D, 120, [0x01]))
-check("  counter 20", var("check_counter", 2), 20)
+check("  counter 20", check_counter(), 20)
 t("counter 299: the next strobe is tested and fails there",
   config(COUNTER | A_BIT, 0x6E, 299) + data(opcode(ARRAY_TEST, a=1), 0x6F, 3, [0x00, 0x01, 0x01]),
   [SUCCESS, 0x6E] + reply(ASSERT_FAILED, 0x6F, 1, [0x00]))
-check("  counter reset by the test", var("check_counter", 2), 0)
+check("  counter reset by the test", check_counter(), 0)
 hw.busy_us = 5000
 t("ArrayTest timing out on the pins keeps its strobe count",
   config(BUSY, 0x70, 250) + data(opcode(ARRAY_TEST), 0x71, 3, [0x00]),
   [SUCCESS, 0x70] + reply(BUSY_TIMEOUT, 0x71, 1, [0x00]))
-check("  counter 1", var("check_counter", 2), 1)
+check("  counter 1", check_counter(), 1)
 cpu.idle(6000)
 hw.busy_us = 3.0
 t("defaults again, then period 1 fails at the second byte",
   config(BUSY | A_BIT, 0x72, 20000) + config(PERIOD | A_BIT, 0x73, 1)
   + data(opcode(ARRAY_TEST, a=1), 0x74, 3, [0x01, 0x00, 0x01]),
   [SUCCESS, 0x72, SUCCESS, 0x73] + reply(ASSERT_FAILED, 0x74, 2, [0x00]))
-check("  counter reset by the test", var("check_counter", 2), 0)
+check("  counter reset by the test", check_counter(), 0)
 
 # Version 0.26: every ArrayTest reply carries the byte of its last test, as
 # received (ignored bits too), or 00h; after a timeout that is the byte of
