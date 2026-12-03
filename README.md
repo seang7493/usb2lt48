@@ -47,7 +47,7 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written, two reviews closed, updated with the measurements (`docs/specs/`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads; the stock firmware is checked against its boot EEPROM (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`). Detection, power-up and monitoring work; power-up, pin timing and crosstalk measured on a scope. Parallel cable at most 2 m (0.3 to 3 m tested) |
-| Firmware extension | v0.25: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
+| Firmware extension | v0.26: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
 | Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs DataMan-48 with the real LT48 (finds the programmer, reads an EEPROM). Loads the extension itself, resets the LT48, reconnects after an unplug |
 | Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
 | Test plan | `docs/notes/test-plan.md` |
@@ -87,6 +87,26 @@ boards with the FX2 in the QFN package are equally acceptable.
 ![USB2LPT 1.7 and Driver Board, component side](docs/images/usb2lpt-driver-board-component-side.jpg)
 
 ![USB2LPT 1.7 and Driver Board, solder side](docs/images/usb2lpt-driver-board-solder-side.jpg)
+
+## Known-compatible programmers
+
+Programmers that have worked with USB2LT48:
+
+| Manufacturer | Model | Programmer firmware | Software used | Reported by |
+|---|---|---|---|---|
+| Advantech | LabTool-48 (no suffix) | 2.20 | DataMan-48 4.67 (installer `Dataman48SoftwareWindows.exe`); AEC (OEM) software 4.67 (package `wadv467.exe`, the last release known to be compatible with this model). No known problems with either | project owner |
+
+If USB2LT48 works with your programmer, please add a row: open a pull
+request that edits this table, or an issue with the details. Give the
+name and model exactly as printed on the unit, with any suffix. The
+firmware version is shown by the application when it finds the
+programmer (for example "LabTool-48 Firmware Version 2.20"). Also say
+which application and version you used, and what you did with it, for
+example read or programmed a device. Reports of programmers that did *not*
+work are just as welcome: please open an issue, ideally with a log or
+capture made with `--log` / `--capture`
+([tools/usb2lt48_setup/README.md](tools/usb2lt48_setup/README.md),
+"Logs and captures").
 
 ## Installing and using
 
