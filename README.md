@@ -92,12 +92,10 @@ boards with the FX2 in the QFN package are equally acceptable.
 
 **Not supported: 48XP and 48UXP.** USB2LT48 replaces the driver used by
 the 4.67 software (LabTool-48 / DataMan-48), which runs the LabTool-48
-and 48LV (Dataman-48 / 48LV). The 48XP and 48UXP need their own software
-(5.x), which USB2LT48 does not support, and they are believed to use the
-parallel port differently. If you know how they use it, please open an
-issue. A 48XP or 48UXP converted from a 48LV with an upgrade kit is no
-longer a 48LV in this sense. The 48UXP's USB port needs no help from
-this project.
+and 48LV (Dataman-48 / 48LV). The 48XP and 48UXP are later models with
+their own software and their own use of the parallel port, and are
+outside this project. A 48XP or 48UXP converted from a 48LV with an
+upgrade kit is no longer a 48LV in this sense.
 
 Programmers that have worked with USB2LT48:
 
