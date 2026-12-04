@@ -192,6 +192,13 @@ Derived:
   DLL_PROCESS_DETACH gives STILL_ACTIVE. The next program therefore takes the
   adapter over. Tried: DLL programs killed idle and during LT48 transfers,
   then a tool or the DLL started; the killed process was gone afterwards.
+- 8 hours of this (2026-12-04), extension v0.27, changing between high and
+  full speed: 140 programs killed during LT48 transfers, each adapter taken
+  over by the next program and each killed process gone; 29 second programs
+  refused; LT48 stress 4 h 40 min at high speed and 2 h 20 min at full speed,
+  every byte checked, no failures. One timing check of `test_shim_hw` failed:
+  KP_OPEN after KP_CLOSE took 704 ms, against 281..323 ms in 70 runs
+  afterwards. Cause not found; no timeout in the shim is that short.
 
 **Full speed on the real adapter** (2026-12-04). `tools/usb2lt48_speed`
 makes the FX2 connect again at full speed: disconnect (USBCS.3), CT1
