@@ -39,7 +39,7 @@
  *
  * The extension (version 0.27 or later: SequenceNumbers are checked)
  * must be loaded first with
- * usb2lt48_load. The adapter is assumed to run at high speed (512-byte
+ * usb2lt48_load. Works at high and at full speed (512- and 64-byte
  * packets). The extension is left outside USB2LT48_MODE at the end.
  *
  * Packets: each one is generated from the run's seed and its own packet
@@ -70,7 +70,8 @@
 
 /* ---- Limits and timing ----------------------------------------------------- */
 #define MAX_DEPTH           32
-#define PACKET_SIZE         USB2LPT_MAX_PACKET  /* high speed */
+#define PACKET_SIZE         USB2LPT_MAX_PACKET  /* buffers */
+static int packet_size = USB2LPT_MAX_PACKET;    /* 512, or 64 at full speed */
 #define READ_TIMEOUT_MS     2000    /* a reply later than this is a fault, */
                                     /* plus the simulated Busy (--busy) */
 #define MAX_STROBES_PER_PACKET 510  /* a full packet has 504 */
@@ -196,8 +197,8 @@ typedef struct {
    starts it again. */
 static BYTE next_seq;
 
-static int room_out(const Builder *b) { return PACKET_SIZE - (int)b->p->outlen; }
-static int room_in(const Builder *b)  { return PACKET_SIZE - (int)b->p->expectlen; }
+static int room_out(const Builder *b) { return packet_size - (int)b->p->outlen; }
+static int room_in(const Builder *b)  { return packet_size - (int)b->p->expectlen; }
 
 /* Appends a data transfer operation (a = 0) with random OutBytes, and its
    expected reply from the loopback model: every read returns the last byte
@@ -353,6 +354,14 @@ static void fill_reply(Builder *b, int total)
 static const int edge_sizes[] = { 4, 5, 63, 64, 65, 255, 256, 257, 258, 511, 512 };
 #define N_EDGE_SIZES ((int)(sizeof edge_sizes / sizeof edge_sizes[0]))
 
+/* One of the edge sizes that fit a packet */
+static int edge_size(Builder *b)
+{
+    int n = N_EDGE_SIZES;
+    while (edge_sizes[n - 1] > packet_size) n--;
+    return edge_sizes[rng_below(&b->rng, n)];
+}
+
 /* After each operation of a random packet, stop with odds 1 in N */
 static const int stop_odds_choices[] = { 2, 8, 64 };
 
@@ -372,14 +381,18 @@ static void build_packet(Packet *p, DWORD run_seed, ULONGLONG number, int full_o
     kind = full_only ? 0 : rng_below(&b.rng, 10);
     switch (kind) {
     case 0:     /* full both ways: 4+254 + 4+250 bytes out and back */
+        if (packet_size < PACKET_SIZE) {        /* full speed: 4+60 */
+            add_data_op(&b, 1, NIBBLES_BOTH, ARRAY_READ, packet_size - 4, packet_size - 4);
+            return;
+        }
         add_data_op(&b, 1, NIBBLES_BOTH, ARRAY_READ, 254, 254);
         add_data_op(&b, 1, NIBBLES_BOTH, ARRAY_READ, 250, 250);
         return;
     case 1:
-        fill_request(&b, edge_sizes[rng_below(&b.rng, N_EDGE_SIZES)]);
+        fill_request(&b, edge_size(&b));
         return;
     case 2:
-        fill_reply(&b, edge_sizes[rng_below(&b.rng, N_EDGE_SIZES)]);
+        fill_reply(&b, edge_size(&b));
         return;
     default:
         break;
@@ -495,7 +508,7 @@ static int post_read(Read *r)
     DWORD dummy = 0;
     ResetEvent(r->ov.hEvent);
     r->ov.Internal = r->ov.InternalHigh = 0;
-    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, NULL, 0, r->buf, PACKET_SIZE, &dummy, &r->ov)
+    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, NULL, 0, r->buf, (DWORD)packet_size, &dummy, &r->ov)
         && GetLastError() != ERROR_IO_PENDING) {
         usb2lpt_report_error(dev, "Posting an IN-only read");
         st.failed_calls++;
@@ -864,6 +877,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "Opening adapter %d failed: Win32 error %lu\n", chosen, (unsigned long)GetLastError());
         return 1;
     }
+    packet_size = usb2lpt_packet_size(dev);
+    if (!packet_size) {
+        fprintf(stderr, "Reading the USB speed failed\n");
+        CloseHandle(dev);
+        return 1;
+    }
+    printf("USB %s speed: %d-byte packets\n", packet_size == 512 ? "high" : "full", packet_size);
     if (!usb2lpt_check_firmware(dev)
         || !extension_ok(MIN_VERSION)) {
         CloseHandle(dev);

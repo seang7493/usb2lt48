@@ -15,6 +15,7 @@ the stock opcode handler at 002Fh. Nothing is flashed.
 | `test/measure_delays.py` | The pin delays of a build in FX2 cycles at the FX2's pins (for the timing sweep and the CRO) |
 | `lt48_test/lt48_timing.a51` | Not for the FX2: test handlers that run on the LT48's own MCU as soft opcodes 71h and 72h, for the timing sweep (`tools/timing_sweep.py`) |
 | `test/test_lt48_timing.py` | Emulator tests of those handlers |
+| `usb_speed/usb_speed.a51` | For tests: makes the FX2 connect again at USB full or high speed (`tools/usb2lt48_speed`); `test/test_usb_speed.py` tests it in the emulator |
 
 The protocol is specified in `docs/specs/USB2LT48 Shim DLL to USB Protocol
 Specification V1.0.md`; notes on writing this code are in

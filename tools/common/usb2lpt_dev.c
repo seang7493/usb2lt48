@@ -385,14 +385,31 @@ void usb2lpt_release(const WCHAR *instance)
     claims[i].object = NULL;
 }
 
+/* A read must ask for exactly one packet (shim spec, section 2). */
+static DWORD packet_size = USB2LPT_MAX_PACKET;
+
+#define XRAM_USBCS 0xE680
+#define USBCS_HSM  0x80                     /* 1 = high speed */
+
+int usb2lpt_packet_size(HANDLE h)
+{
+    BYTE usbcs;
+    if (!usb2lpt_xram_read(h, XRAM_USBCS, &usbcs, 1)) return 0;
+    packet_size = (usbcs & USBCS_HSM) ? 512 : 64;
+    return (int)packet_size;
+}
+
 HANDLE usb2lpt_open(const Usb2lptAdapter *a)
 {
+    HANDLE h;
     if (!usb2lpt_claim(a)) {
         SetLastError(ERROR_BUSY);
         return INVALID_HANDLE_VALUE;
     }
-    return CreateFileW(a->path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
-                       OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    h = CreateFileW(a->path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                    OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    if (h != INVALID_HANDLE_VALUE) usb2lpt_packet_size(h);
+    return h;
 }
 
 void usb2lpt_report_error(HANDLE h, const char *what)
@@ -521,7 +538,7 @@ int usb2lpt_transact(HANDLE h, const BYTE *out, DWORD outlen,
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!ov.hEvent) return -1;
 
-    if (DeviceIoControl(h, IOCTL_VLPT_OutIn, (void *)out, outlen, reply, USB2LPT_MAX_PACKET, &n, &ov)) {
+    if (DeviceIoControl(h, IOCTL_VLPT_OutIn, (void *)out, outlen, reply, packet_size, &n, &ov)) {
         result = 1;
     } else if (GetLastError() != ERROR_IO_PENDING) {
         usb2lpt_report_error(h, "IOCTL_VLPT_OutIn");

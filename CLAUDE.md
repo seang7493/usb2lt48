@@ -98,6 +98,10 @@ tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common 
 build\usb2lt48_stress.exe                     loopback stress test (--seconds, --full, --depth, --busy US,
                                               --inject-faults N, --inject-timeouts N,
                                               --inject-drops N; Ctrl+C stops)
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_speed.exe tools\usb2lt48_speed\usb2lt48_speed.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c
+build\usb2lt48_speed.exe [full|high]           which USB speed; connect again at full or high speed
+                                              (in RAM only; then load the extension again)
+python firmware\test\test_usb_speed.py        emulator test of its FX2 routine
 tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_send.exe tools\usb2lt48_send\usb2lt48_send.c tools\common\usb2lpt_dev.c
 build\usb2lt48_send.exe "31 01 0B 00," "..."    send packets by hand, print the replies (quote the
                                               hex in PowerShell: unquoted 00 becomes 0)
@@ -531,6 +535,10 @@ can hang until the adapter is unplugged.
   The DLL stays with its adapter, remembers it per program (HKCU), takes
   the next free one if it is in use, and passes over adapters without a
   Driver Board (shim spec section 2). Not tried: two real adapters.
+- **USB full speed works** (2026-12-04): `usb2lt48_speed full` makes the
+  FX2 connect again at 12 Mbit/s (64-byte packets) without a USB 1.1 hub;
+  self-test, loopback stress and the LT48 version string pass (findings,
+  "Full speed on the real adapter"). Reads are one USB packet long.
 
 ## Next steps
 

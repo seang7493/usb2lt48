@@ -16,6 +16,7 @@ void (*u48_log)(const char *format, ...);
 static struct { const WCHAR *id; int plugged, other_program, ours, opens; } port[PORTS] = {
     { L"USB\\TEST\\A", 0, 0, 0, 0 }, { L"USB\\TEST\\B", 0, 0, 0, 0 }, { L"USB\\TEST\\C", 0, 0, 0, 0 } };
 static int questions, answer_yes_at;        /* Yes to question number N, 0 = never */
+static int packet = 512;                    /* 64 = full speed */
 
 int usb2lpt_same_adapter(const WCHAR *a, const WCHAR *b) { return _wcsicmp(a, b) == 0; }
 
@@ -63,6 +64,7 @@ BOOL usb2lpt_xram_read(HANDLE h, WORD addr, BYTE *buf, DWORD len)
     return TRUE;
 }
 
+int usb2lpt_packet_size(HANDLE h) { (void)h; return packet; }
 void usb2lpt_accept_hwids_from_environment(void) { }
 int usb2lpt_check_firmware(HANDLE h) { (void)h; return 1; }
 int u48_ext_parse(U48Extension *e, const char *t, const char *n, char *w, int s)
@@ -216,6 +218,13 @@ int main(void)
     process("A", "", L"");
     u = open_usb();
     check(!u48_usb_has_next(u), "one adapter without a board: stays on it");
+    check(u->transport.max_packet == 512, "high speed: 512-byte packets and reads");
+    u48_usb_close(u);
+
+    process("A", "", L"");
+    packet = 64;
+    u = open_usb();
+    check(u && u->transport.max_packet == 64, "full speed: 64-byte packets and reads");
     u48_usb_close(u);
 
     /* Leave no trace */

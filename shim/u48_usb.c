@@ -107,7 +107,8 @@ static int post_read(U48Usb *u, Read *r)
     DWORD dummy = 0;
     ResetEvent(r->ov.hEvent);
     r->ov.Internal = r->ov.InternalHigh = 0;
-    if (!DeviceIoControl(u->h, IOCTL_VLPT_OutIn, NULL, 0, r->buf, USB2LPT_MAX_PACKET, &dummy, &r->ov)
+    if (!DeviceIoControl(u->h, IOCTL_VLPT_OutIn, NULL, 0, r->buf, (DWORD)u->transport.max_packet,
+                         &dummy, &r->ov)
         && GetLastError() != ERROR_IO_PENDING) {
         r->posted = 0;
         return 0;
@@ -423,7 +424,6 @@ static int check_stock(HANDLE h, int known_build, int read_eeprom, char *why, in
 static int connect_to(U48Usb *u, const Usb2lptAdapter *adapter, char *why, int why_size)
 {
     HANDLE h;
-    BYTE usbcs = 0;
     int i, known_build;
 
     h = usb2lpt_open(adapter);
@@ -462,12 +462,17 @@ static int connect_to(U48Usb *u, const Usb2lptAdapter *adapter, char *why, int w
         LOG(("u48: extension %u.%u loaded\n", extension.version >> 8, extension.version & 0xFF));
     }
 
+    /* The reads must be exactly one packet long, so this comes first. */
+    u->transport.max_packet = usb2lpt_packet_size(h);
+    if (!u->transport.max_packet) {
+        _snprintf(why, (size_t)why_size, "The USB speed of the USB2LPT adapter could not be read "
+                  "(Win32 error %lu).", (unsigned long)GetLastError());
+        CloseHandle(h);
+        return 0;
+    }
     u->h = h;
     u->next = 0;
     for (i = 0; i < READS; i++) post_read(u, &u->reads[i]);
-    /* USBCS bit 7: high speed (512-byte packets), else full speed (64) */
-    usb2lpt_xram_read(h, 0xE680, &usbcs, 1);
-    u->transport.max_packet = (usbcs & 0x80) ? 512 : 64;
     drain_replies(u);
     u->ignored = 0;
     u->reconnected = 1;

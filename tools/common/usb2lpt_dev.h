@@ -79,6 +79,11 @@ int usb2lpt_choose_adapter(Usb2lptAdapter *list, int found, int index);
    GetLastError() is ERROR_BUSY if another program uses it. */
 HANDLE usb2lpt_open(const Usb2lptAdapter *a);
 
+/* The bulk packet size: 512 at high speed, 64 at full speed, 0 if it could
+   not be read. usb2lpt_open reads it too; usb2lpt_transact and
+   usb2lpt_drain use the size read last. */
+int usb2lpt_packet_size(HANDLE h);
+
 /* ---- One program per adapter ------------------------------------------------
    USB2LPT.SYS lets any number of programs open an adapter at once, whatever
    share mode they ask for, so the USB2LT48 programs keep each other out with

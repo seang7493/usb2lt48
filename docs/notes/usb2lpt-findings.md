@@ -176,14 +176,34 @@ Derived:
   number. Read buffer = exactly one max packet. Full-speed caveat: avoid
   replies of exactly 64 bytes (or send a ZLP) if the buffer stays 512.
 
-## Opening an adapter twice (2026-12-04)
+## USB speed, and opening an adapter twice (2026-12-04)
 
+- The adapter runs at high speed here (USBCS = 82h). Before this date the
+  shim posted 512-byte reads at full speed too, which a reply of exactly 64
+  bytes would not have completed; it now posts reads of one packet.
 - USB2LPT.SYS ignores the share mode: a second CreateFile with share mode 0
   succeeds while the first handle is open. The shim and the tools keep each
   other out themselves (shim spec section 2, "One program per adapter").
   Tried: a loopback stress run and a DLL session were not disturbed while
   other tools and a second DLL instance were refused; a killed program
   frees the adapter.
+
+**Full speed on the real adapter** (2026-12-04). `tools/usb2lt48_speed`
+makes the FX2 connect again at full speed: disconnect (USBCS.3), CT1
+(E6FBh) bit 1 set, so it does not chirp for high speed, connect. The stock
+firmware's HighSpeed flag (bit 18h) must be cleared too: a USB reset does
+not clear it, and it picks the descriptors. EP2 OUT and EP6 IN stay the
+same, with 64-byte packets.
+
+- Extension self-test passes, with a reply of exactly 64 bytes.
+- Loopback stress: 60 s of mixed packets (70,915) and 10 s of full ones
+  without faults; injected lost packets all recovered.
+- Throughput, loopback: 51 KB/s out and 38 KB/s in with mixed packets
+  (high speed the same day, 10 s: 68 and 52), 73 KB/s each way with full
+  packets.
+- Through the DLL: the LT48's version string. No longer transfers were
+  tried through the DLL at full speed.
+- Switching back to high speed works the same way, without unplugging.
 
 ## Stress test in loopback (2026-11-25, `usb2lt48_stress`, extension v0.3)
 

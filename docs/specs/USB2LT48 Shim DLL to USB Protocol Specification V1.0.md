@@ -111,9 +111,9 @@ The shim must confirm that the extension is loaded before sending any opcode >= 
 
 Rules for the read buffers:
 
-- Each IN-only read uses a buffer of **exactly one maximum packet size** (512 bytes at high speed). The driver always sets USBD_SHORT_TRANSFER_OK on this path, so the read completes on the first short packet, or when a full 512-byte packet fills it. It never waits for more data.
+- Each IN-only read uses a buffer of **exactly one maximum packet size** (512 bytes at high speed, 64 at full speed; bit 7 of USBCS, read before the first read is posted, tells which). The driver always sets USBD_SHORT_TRANSFER_OK on this path, so the read completes on the first short packet, or when a full packet fills it. It never waits for more data.
 - A buffer **larger** than one packet must not be used: a reply of exactly 512 bytes would then neither be short nor fill the buffer, and the read would wait for the next packet.
-- If the adapter runs at **full speed** (maximum packet 64 bytes), a 512-byte buffer would wait after a reply of exactly 64 bytes. **TENTATIVE:** to keep one buffer size safe at both speeds, the firmware extension either never sends a reply of exactly the maximum packet size, or follows such a reply with a zero-length packet.
+- At **full speed** a 512-byte buffer must not be used either: after a reply of exactly 64 bytes the read would wait for the next packet.
 
 **Finishing posted reads.** The driver has no cancel routine, so CancelIo and CancelIoEx have no effect on a pending request. Reads still posted (at shutdown, or after a reply that will never come) are finished with **IOCTL_VLPT_AbortPipe** on the IN pipe; they complete with ERROR_OPERATION_ABORTED (995). Two driver bugs must be respected:
 

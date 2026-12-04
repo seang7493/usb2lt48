@@ -94,7 +94,7 @@ static const TestCase tests[] = {
                                                  { 0x00, 0x02, 0x04, 0x03, 0x01, 0x02, 0x03 }, 7, 0 },
     { "OverlappedSkip, no strobes: last sent byte",
                                                  { 0x7C, 0x03, 0x01, 0x00 }, 4, { 0x00, 0x03, 0x02, 0x00, 0x03 }, 5, 0 },
-    { "two ArrayReads filling a 512-byte reply", { 0 }, 0, { 0 }, 0, 0, 1 },
+    { "two ArrayReads filling a reply packet", { 0 }, 0, { 0 }, 0, 0, 1 },
     { "ArrayRead, 255 strobes -> BAD_PACKING, a := 0",
                                                  { 0x7F, 0x06, 0x02, 0xFF, 0x00 }, 5, { 0x04, 0x06, 0x01, 0x00 }, 4, 0 },
     { "FinalTest passes (bit 0 = 1)",            { 0x72, 0x00, 0x02, 0x01, 0x01 }, 5, { 0x00, 0x00, 0x01, 0x01 }, 4, 0 },
@@ -129,30 +129,33 @@ static const TestCase tests[] = {
     { "config after leaving -> BAD_MODE",        { 0x32, 0x16, 0x00, 0x00 }, 4, { 0x06, 0x16 }, 2, 0 },
 };
 
-/* Two ArrayRead operations (a = 1) whose replies fill exactly one 512-byte
-   packet: 4 + 254 InBytes, then 4 + 250. Builds the request and the
-   expected reply. */
-static void full_packet_case(BYTE *out, DWORD *outlen, BYTE *expect, DWORD *expectlen)
+/* Two ArrayRead operations (a = 1) whose replies fill exactly one packet:
+   at high speed 4 + 254 InBytes, then 4 + 250; at full speed 4 + 28 twice.
+   Builds the request and the expected reply. */
+static void full_packet_case(int packet, BYTE *out, DWORD *outlen, BYTE *expect, DWORD *expectlen)
 {
-    static const BYTE request[] = { 0x7F, 0x04, 0x02, 254, 0xA5, 0x7F, 0x05, 0x02, 250, 0x5A };
-    DWORD n = 0, i;
+    static const BYTE request[] = { 0x7F, 0x04, 0x02, 0, 0xA5, 0x7F, 0x05, 0x02, 0, 0x5A };
+    int first = packet == 512 ? 254 : (packet - 8) / 2, second = packet - 8 - first, i;
+    DWORD n = 0;
 
     memcpy(out, request, sizeof request);
+    out[3] = (BYTE)first;
+    out[8] = (BYTE)second;
     *outlen = sizeof request;
-    expect[n++] = 0x00; expect[n++] = 0x04; expect[n++] = 255; expect[n++] = 254;
-    for (i = 0; i < 254; i++) expect[n++] = 0xA5;
-    expect[n++] = 0x00; expect[n++] = 0x05; expect[n++] = 251; expect[n++] = 250;
-    for (i = 0; i < 250; i++) expect[n++] = 0x5A;
+    expect[n++] = 0x00; expect[n++] = 0x04; expect[n++] = (BYTE)(first + 1); expect[n++] = (BYTE)first;
+    for (i = 0; i < first; i++) expect[n++] = 0xA5;
+    expect[n++] = 0x00; expect[n++] = 0x05; expect[n++] = (BYTE)(second + 1); expect[n++] = (BYTE)second;
+    for (i = 0; i < second; i++) expect[n++] = 0x5A;
     *expectlen = n;
 }
 
 static int self_test(HANDLE h)
 {
     size_t t;
-    int failures = 0, thrown = usb2lpt_drain(h);
+    int failures = 0, thrown = usb2lpt_drain(h), packet = usb2lpt_packet_size(h);
 
     if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
-    printf("Self-test:\n");
+    printf("Self-test (USB %s speed):\n", packet == 512 ? "high" : "full");
     for (t = 0; t < sizeof tests / sizeof tests[0]; t++) {
         const TestCase *c = &tests[t];
         BYTE reply[USB2LPT_MAX_PACKET];
@@ -164,7 +167,7 @@ static int self_test(HANDLE h)
         int ok, r;
 
         if (c->full_packet) {
-            full_packet_case(out_buf, &outlen, expect_buf, &expectlen);
+            full_packet_case(packet == 64 ? 64 : 512, out_buf, &outlen, expect_buf, &expectlen);
             out = out_buf;
             expect = expect_buf;
         }
