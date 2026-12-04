@@ -198,7 +198,9 @@ Derived:
   refused; LT48 stress 4 h 40 min at high speed and 2 h 20 min at full speed,
   every byte checked, no failures. One timing check of `test_shim_hw` failed:
   KP_OPEN after KP_CLOSE took 704 ms, against 281..323 ms in 70 runs
-  afterwards. Cause not found; no timeout in the shim is that short.
+  afterwards. No timeout in the shim is that short. Probably the virus scanner
+  (not proven): AVG had updated itself 3 hours earlier, during the run, and
+  was waiting for a restart of the PC.
 
 **Full speed on the real adapter** (2026-12-04). `tools/usb2lt48_speed`
 makes the FX2 connect again at full speed: disconnect (USBCS.3), CT1
