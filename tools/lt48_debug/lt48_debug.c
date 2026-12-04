@@ -86,8 +86,8 @@ typedef struct {
 #define OP_ROUTE_VCCP       0x1C
 #define OP_ROUTE_GND_RELAY  0x1D
 #define OP_ROUTE_VGND       0x1E
-#define OP_ROUTE_VHH1B      0x20
-#define OP_ROUTE_VHH1A      0x21
+#define OP_ROUTE_VHH1A      0x20
+#define OP_ROUTE_VHH1B      0x21
 #define OP_ROUTE_VHH2       0x22
 #define OP_XMEM_WRITE_ARRAY 0x39
 #define OP_XMEM_READ_ARRAY  0x3A
@@ -95,7 +95,7 @@ typedef struct {
 #define OP_LEDS             0x40
 #define OP_XMEM_WRITE       0x42
 #define OP_XMEM_READ        0x43
-#define OP_SHIFT_VHH1A      0x44    /* or VHH1B: T.B.C., as OP_45 */
+#define OP_SHIFT_VHH1A      0x44
 #define OP_SHIFT_VHH1B      0x45
 #define OP_SENSE_PINS       0x47
 #define OP_PANIC            0x49
@@ -672,7 +672,8 @@ static const Command commands[] = {
     { "connect",    cmd_connect,    "connect SUPPLY PIN            vccp gnd vgnd vhh1a vhh1b vhh2 to a socket pin;\n"
                                     "                              the other supplies on that pin go first" },
     { "disconnect", cmd_disconnect, "disconnect SUPPLY|all PIN" },
-    { "shift",      cmd_shift,      "shift vhh1a|vhh1b B B B B     write a VHH shift register directly" },
+    { "shift",      cmd_shift,      "shift vhh1a|vhh1b B B B B     write a VHH shift register directly;\n"
+                                    "                              the first byte switches relays: keep it 0" },
     { "peek",       cmd_peek,       "peek ADDR [N]                 read external memory (XMem)" },
     { "poke",       cmd_poke,       "poke ADDR B [B ...]           write external memory (DAC, relay registers)" },
     { "iram",       cmd_iram,       "iram ADDR [N]                 read internal RAM (28h..2Fh: shift registers)" },

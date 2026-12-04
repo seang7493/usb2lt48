@@ -269,14 +269,14 @@ LABTOOL_OP_1A|P2,Tl,Tm          - Pulse Logic Level on Pin {all pins} for N/10 m
 LABTOOL_OP_1C|P1                - Route VCCP "Relay VCC" to Pins {25,34,36,38,40,44,46}
 LABTOOL_OP_1D|P1                - Route GND "Relay GND" to Pins {15,24,34}
 LABTOOL_OP_1E|P1                - Route GND "Virtual GND" to Pin {all pins}
-LABTOOL_OP_20|P1                - Route VHH1B to Pin {1,3,5,...}
-LABTOOL_OP_21|P1                - Route VHH1A to Pin {2,4,6,...}
+LABTOOL_OP_20|P1                - Route VHH1A to Pin {2,4,6,...}
+LABTOOL_OP_21|P1                - Route VHH1B to Pin {1,3,5,...}
 LABTOOL_OP_22|P1                - Route VHH2 to Pin {all pins}
-LABTOOL_OP_28|P1,Tu             - Pulse VHH1B on Pin {1,3,5,...} for N us
-LABTOOL_OP_29|P1,Tu             - Pulse VHH1A on Pin {2,4,6,...} for N us
+LABTOOL_OP_28|P1,Tu             - Pulse VHH1A on Pin {2,4,6,...} for N us
+LABTOOL_OP_29|P1,Tu             - Pulse VHH1B on Pin {1,3,5,...} for N us
 LABTOOL_OP_2A|P1,Tu             - Pulse VHH2  on Pin {all pins} for N us
-LABTOOL_OP_30|P1,Tl,Tm          - Pulse VHH1B on Pin {1,3,5,...} for N/10 ms
-LABTOOL_OP_31|P1,Tl,Tm          - Pulse VHH1A on Pin {2,4,6,...} for N/10 ms
+LABTOOL_OP_30|P1,Tl,Tm          - Pulse VHH1A on Pin {2,4,6,...} for N/10 ms
+LABTOOL_OP_31|P1,Tl,Tm          - Pulse VHH1B on Pin {1,3,5,...} for N/10 ms
 LABTOOL_OP_32|P1,Tl,Tm          - Pulse VHH2  on Pin {all pins} for N/10 ms
 LABTOOL_OP_38|AA,55,Di,...      - XC3030 Configure Arbitrary logic-map (0ADAh bytes)
 LABTOOL_OP_39|AA,55,Xl,Xm,Nl,Nm,Di,...  - XMem Write Array
@@ -290,8 +290,8 @@ LABTOOL_OP_40|Ld                - Set LEDs
 LABTOOL_OP_41|Tl,Tm,Di          - Start/Stop Oscillator on Pins 2b,2c,2d.(buggy - flawed ISR)(Timer value is half-microseconds).
 LABTOOL_OP_42|Xl,Xm,Di          - XMem Write Single Byte
 LABTOOL_OP_43|Xl,Xm,Do          - XMem Read Single Byte
-LABTOOL_OP_44|Di,Di,Di,Di       - Write Direct To VHH1A Shift register (T.B.C. which of the two)
-LABTOOL_OP_45|Di,Di,Di,Di       - Write Direct To VHH1B Shift register (T.B.C. which of the two)
+LABTOOL_OP_44|Di,Di,Di,Di       - Write Direct To VHH1A Shift register. The first Di switches relays, not VHH1. Does not update the copies in internal RAM
+LABTOOL_OP_45|Di,Di,Di,Di       - Write Direct To VHH1B Shift register. The first Di switches relays, not VHH1. Does not update the copies in internal RAM
 LABTOOL_OP_47|AA,55,Do,Do,...   - Gentle Sense Socket Pins (return 12 bytes)
 LABTOOL_OP_48|AA,55,Do,Do,...   - Gentle Sense Socket Pins (return 96 bytes)(buggy - trash LED/Pullup DAC state)
 LABTOOL_OP_49|AA,55             - Panic - Immediately Return to safe state
@@ -428,11 +428,11 @@ On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffe
 | 0x25 | = Xmem[0xF835]. Last written value of write-only register  |
 | 0x26 | = Xmem[0xF836]. Last written value of write-only register  |
 | 0x27 | = Xmem[0xF837]. Last written value of write-only register  |
-| 0x28 | = VHH1A[31:24]. Last written value of UCN5833A write-only shift register  |
+| 0x28 | = VHH1A[31:24]. Last written value of UCN5833A write-only shift register. Switches relays, not VHH1  |
 | 0x29 | = VHH1A[23:16]. Last written value of UCN5833A write-only shift register  |
 | 0x2A | = VHH1A[15:08]. Last written value of UCN5833A write-only shift register  |
 | 0x2B | = VHH1A[07:00]. Last written value of UCN5833A write-only shift register  |
-| 0x2C | = VHH1B[31:24]. Last written value of UCN5833A write-only shift register  |
+| 0x2C | = VHH1B[31:24]. Last written value of UCN5833A write-only shift register. Switches relays, not VHH1; bit 0 is set by LABTOOL_OP_56  |
 | 0x2D | = VHH1B[23:16]. Last written value of UCN5833A write-only shift register  |
 | 0x2E | = VHH1B[15:08]. Last written value of UCN5833A write-only shift register  |
 | 0x2F | = VHH1B[07:00]. Last written value of UCN5833A write-only shift register  |

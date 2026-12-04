@@ -1463,8 +1463,9 @@ trace's offset, taken off below.
 
   So the level at a pin is about 2.2 V below the DAC's nominal value
   (VCCP, through its relay, showed no such drop).
-- The next two bullets use the spec's old names: A and B swapped (corrected
-  2026-12-04, "The four rail DACs at the regulator test points").
+- The next two bullets are explained by section 8's swapped pin lists
+  (2026-12-04, "VHH1A reaches a socket pin"): each command was sent for a pin
+  it does not serve.
 - **VHH1B on pin 40: nothing.** From the safe state, with Vn 1 and Vn 2
   both at code 100, LABTOOL_OP_21 with 4Fh left pin 40 at 0 V, and the
   copies of the VHH shift registers in internal RAM (28h..2Fh) stayed all
@@ -1476,7 +1477,10 @@ trace's offset, taken off below.
   FF, Vn 2 at 5 V). After LABTOOL_OP_56 with 0Fh, 01h (over-current DAC
   15, "and enable"), LABTOOL_OP_20 4Dh set bit 0 of RAM 2Ch (listed as
   VHH1B[31:24] in spec 9.3), but pin 39 stayed at 0 V with Vn 1 and Vn 2
-  at 5 V; LABTOOL_OP_49 cleared it. Not understood yet.
+  at 5 V; LABTOOL_OP_49 cleared it. Not understood yet. Corrected 2026-12-04:
+  LABTOOL_OP_56 itself sets that bit (its enable byte 01h; 00h clears it), not
+  the routing command. A routing command for a pin it serves changes the
+  other bytes.
 
 The scope's accuracy: 8-bit samples, 25 counts per division (0.08 V at
 2 V/div, 0.2 V at 5 V/div), a 0.3 V offset at 0 V on CH1 (taken off
@@ -1504,10 +1508,9 @@ every ~0.6 s, and its test point read as the mean of 4,000 samples.
 
   Settled on 2026-12-04: the board's names are right. VHH1A (Vn 1, U45)
   feeds the even socket pins and VHH1B (Vn 2, U48) the odd ones, counted from
-  pin 1 (owner: almost certain that U45 drives the even pins). The memory map
-  (spec 9.3, 9.4) and the RAM byte changed by LABTOOL_OP_20 for pin 39 agree.
-  Section 8 had the two names swapped, and 9.4 at E800; both are corrected,
-  and the table above gives the corrected names.
+  pin 1 (VHH1A measured on pin 42, below). Section 8 had the DAC numbers 1 and 2
+  swapped, and 9.4 the names at E800; both are corrected, and the table above
+  gives the corrected names.
 - **Every rail settles within one reading** (< 0.2 s), up and down, with
   no load.
 - **Results** (scope windows of 0.5 V/div for VCCP and 1 V/div for VHH,
@@ -1536,14 +1539,58 @@ every ~0.6 s, and its test point read as the mean of 4,000 samples.
   10.60 V on pin 40) is the rail's own. VHH2 reaches 25.1 V at code 250
   here but only 21.3 V on pin 40, and is ~2.2 V lower there across the
   range: the drop and the limit are in the path to the pin. The VHH1
-  regulators follow their DACs, so VHH1A/VHH1B not reaching a pin is in
-  the routing, not the supply. Whether anything (the FPGA, for example)
+  regulators follow their DACs; VHH1A/VHH1B did not reach a pin because the
+  routing commands were sent for the wrong pins (next section). Whether anything (the FPGA, for example)
   loads a rail once it is routed was not tested here.
 
 One VHH1 overlap reading (code 40, right after the scope's offset change)
 came out 1.3 V high with three times the usual spread: the scope had not
 settled. Codes 30..50 read again in one window gave clean steps of
 92..115 mV.
+
+### VHH1A reaches a socket pin (2026-12-04)
+
+Scope CH1 (10x probe) on socket pin 42, the top board removed (so no bias
+resistors on the pins), socket empty, `lt48_debug`.
+
+- **Writing the shift register directly works:** LABTOOL_OP_44 with
+  00 08 00 00 (bit 19) puts VHH1A on pin 42. No other of bits 0..23 does;
+  bits 24..31 were kept 0. LABTOOL_OP_45 with 00 FF FF FF does not. So
+  LABTOOL_OP_44 writes the VHH1A register (U45) and VHH1A feeds pin 42, an
+  even pin.
+- **The routing command is LABTOOL_OP_20**, not OP_21: it puts 4.01 V on pin 42
+  (VHH1A at 5 V) and sets bit 19 in the RAM copy (29h = 08h); state 0 clears
+  both. OP_21 for pin 42 does nothing. So VHH1A, OP_20, serves the even pins
+  and VHH1B, OP_21, the odd ones. Section 8 had their pin lists swapped
+  (corrected; OP_28..OP_31 by analogy, not tried).
+- **OP_44 and OP_45** do not update the copies in RAM 28h..2Fh, and their first
+  byte switches the mechanical relays, not VHH1 (owner). Keep it 0: the FF FF FF FF
+  written in earlier tests switched on every relay of that register as well
+  as its VHH1 outputs, with several supplies on one pin. The highest byte of
+  VHH1B also holds the current limit's enable bit, set by OP_56 (owner:
+  speculative; seen as 2Ch = 01h).
+- **Drop from the rail to the pin: about 1.1 V**, constant from 8 V up:
+
+  | Code (nominal) | Pin 42 | Below the rail (101.5 mV per code) |
+  |---|---|---|
+  | 20 (2 V) | 1.68 V | 0.35 V |
+  | 50 (5 V) | 4.02 V | 1.05 V |
+  | 80 (8 V) | 6.99 V | 1.13 V |
+  | 100 (10 V) | 9.00 V | 1.15 V |
+  | 140 (14 V) | 13.04 V | 1.17 V |
+
+  The rail is worked out from the earlier sweep at TP4, not measured at the
+  same time; the only load was the probe.
+- **Switching VHH1A off gives a pulse above 22 V** on the pin (clipped), above
+  8 V for 1.2 ms, on every switch-off, the same at 2, 5 and 10 V. The decay fits
+  the probe's 10 MOhm and some tens of pF, so there is little charge behind it
+  (inferred). Not measured with the top board's resistors or a device
+  connected.
+
+On pin 40, before the probe was moved, no supply showed up: VCCP's routing is
+on the removed top board (owner), and VHH1 was sent with the wrong command. Not
+explained: FF FF FF FF written directly with OP_44 and OP_45 showed nothing
+there either.
 
 ## The FPGA path and socket pin 0 (2026-11-28, extension v0.11)
 

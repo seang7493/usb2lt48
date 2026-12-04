@@ -505,7 +505,7 @@ can hang until the adapter is unplugged.
 - **Rail DACs** (2026-12-02): the four DACs at the regulator test points,
   findings "The four rail DACs at the regulator test points". VHH1A feeds
   the even socket pins, VHH1B the odd ones (2026-12-04; the spec's section 8
-  had the names swapped).
+  had DAC numbers 1 and 2 and the pin lists swapped).
 - **Extension v0.26: the ArrayTest reply byte** (2026-12-02, owner): every
   executed ArrayTest reply carries exactly one InByte, the byte of its last
   test as received (ignored bits included), or 00h if it made none; none

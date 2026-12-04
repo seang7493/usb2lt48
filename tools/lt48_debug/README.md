@@ -38,8 +38,9 @@ the LT48 keeps its own state.
 
 ## Commands
 
-Until 2026-12-04 `vhh1a` and `vhh1b` were the other way round in `dac`,
-`connect` and `disconnect` (the spec's names were swapped against the board's).
+Until 2026-12-04 `dac` had `vhh1a` and `vhh1b` the other way round, and
+`connect` took only the pins the supply does not reach (the spec had the DAC
+numbers and the pin lists swapped).
 
 | Command | Does |
 |---|---|
@@ -49,9 +50,9 @@ Until 2026-12-04 `vhh1a` and `vhh1b` were the other way round in `dac`,
 | `ilimit CODE ENABLE` | over-current DAC 0..15 and its enable byte (OP_56), both raw |
 | `connect SUPPLY PIN` | routes vccp, gnd, vgnd, vhh1a, vhh1b or vhh2 to a socket pin |
 | `disconnect SUPPLY\|all PIN` | takes one, or every, supply off a pin |
-| `shift vhh1a\|vhh1b B B B B` | writes a VHH shift register directly (OP_44, OP_45) |
+| `shift vhh1a\|vhh1b B B B B` | writes a VHH shift register directly (OP_44, OP_45). **The first byte switches relays: keep it 0** |
 | `peek ADDR [N]` / `poke ADDR B ...` | external memory (OP_43/3A, OP_42/39): the DAC and relay registers of spec 9.4 |
-| `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh hold the last values written to the VHH shift registers |
+| `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh are listed as the last values written to the VHH shift registers, they follow `connect` but not `shift`; `ilimit` sets a bit in 2Ch |
 | `eeprom top\|bottom ADDR [N]` | reads a board EEPROM (OP_3E) |
 | `sense` | gentle sense of the socket pins (OP_47, 12 bytes) |
 | `leds [orange] [red] [green] \| off` | LEDs (OP_40) |
@@ -73,8 +74,8 @@ cannot reach:
 | vccp | OP_1C (relay VCC) | 25, 34, 36, 38, 40, 44, 46 |
 | gnd | OP_1D (relay GND) | 15, 24, 34 |
 | vgnd | OP_1E (virtual GND) | all |
-| vhh1a | OP_21 | even pins |
-| vhh1b | OP_20 | odd pins |
+| vhh1a | OP_20 | even pins |
+| vhh1b | OP_21 | odd pins |
 | vhh2 | OP_22 | all |
 
 `shift`, `poke` and `raw` write the hardware directly and bypass this.
@@ -92,7 +93,6 @@ out of step; `reset` brings it back.
 Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
 (findings, "The LT48 debugging tool"). Still to be confirmed:
 
-- `shift`: which of the two VHH1 shift registers OP_44 and OP_45 write.
 - `eeprom`: Nn taken as a count of bytes. If it counts words, a read
   leaves the LT48 out of step.
 - `ilimit`'s enable byte and `pullen`'s value are sent raw (which of 0 and
@@ -113,11 +113,10 @@ scope readings (no accurate meter is available): good to a few percent,
 0.08 V per ADC count at 2 V/div.
 
 VHH2 on pin 40: about 2.2 V below the DAC's nominal value from 10 to 20 V
-(7.9 V at 10 V, 17.7 V at 20 V), 21.3 V at 25 V (limited). **VHH1A and VHH1B
-did not reach a pin** (`connect vhh1b` on pin 39, `connect vhh1a` on pin
-40, and `shift vhh1a FF FF FF FF`), and only after `ilimit 15 1` did a
-routing command change the shift-register copies in internal RAM 28h..2Fh:
-not understood yet (findings). The figures are from the scope: good to a few percent, 0.2 V per ADC
+(7.9 V at 10 V, 17.7 V at 20 V), 21.3 V at 25 V (limited). VHH1A and VHH1B
+did not reach a pin then, because the tool sent each to the wrong pins.
+VHH1A on pin 42 works (findings, "VHH1A reaches a socket pin"); switching it
+off gives a short pulse above 22 V. The figures are from the scope: good to a few percent, 0.2 V per ADC
 count at 5 V/div (findings, "The LT48 debugging tool").
 
 At the regulator test points inside the LT48 (2026-12-02, nothing routed):
@@ -125,5 +124,5 @@ all four DACs swept 0..255, monotonic, 50.6 / 101.5 / 101.7 / 100.0 mV per
 code for Vn 0..3 (within the scope's ~1 %), floor 1.1..1.35 V at low
 codes, VCCP limited at 10.67 V, the VHH rails up to 25.6..26.0 V at code
 255; no rail moved another (findings, "The four rail DACs at the
-regulator test points"). So the VHH2 drop and limit on the pin, and VHH1
-not reaching a pin, are in the routing.
+regulator test points"). So the VHH2 drop and limit on the pin are in the
+routing.
