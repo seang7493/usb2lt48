@@ -1,5 +1,33 @@
 # Release notes
 
+## Unreleased
+
+To update, run the new setup over the installed version.
+
+### New
+
+- **One program per adapter.** Two programs can no longer use the same
+  adapter at once and disturb each other. A second copy of the application
+  takes another free adapter, or says that the adapter is in use. Copies
+  installed with 1.0 do not take part: update all of them.
+- **Several adapters.** Each installed application remembers its adapter and
+  uses the same one the next time. An adapter without a USB serial number is
+  remembered by its USB port.
+
+### Fixed
+
+- **USB full speed (12 Mbit/s)**, as on a USB 1.1 port or hub: a reply of
+  exactly 64 bytes could get stuck.
+
+### Tested
+
+- Full speed: 10 minutes with the LT48, 65 million bytes exchanged, every one
+  checked, with no failures.
+
+### Not tried yet
+
+- Two real adapters on one PC (only simulated ones).
+
 ## 1.0
 
 The first release. It runs the LabTool-48 programmer from its original

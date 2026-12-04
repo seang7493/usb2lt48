@@ -201,8 +201,12 @@ same, with 64-byte packets.
 - Throughput, loopback: 51 KB/s out and 38 KB/s in with mixed packets
   (high speed the same day, 10 s: 68 and 52), 73 KB/s each way with full
   packets.
-- Through the DLL: the LT48's version string. No longer transfers were
-  tried through the DLL at full speed.
+- With the real LT48 through the DLL: `test_shim_hw` passes, and
+  `test_shim_stress` ran 10 minutes: 65 million strobes, every byte checked,
+  no failures, all 59,200 planted failing vectors reported exactly.
+- Time per strobe, full speed against high speed (60 s run the same day):
+  Echo Many 8.02 / 6.00 us, test vectors 9.23 / 7.20 us; the short calls
+  were not slower (echo23 63 / 83 us).
 - Switching back to high speed works the same way, without unplugging.
 
 ## Stress test in loopback (2026-11-25, `usb2lt48_stress`, extension v0.3)

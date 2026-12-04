@@ -537,8 +537,9 @@ can hang until the adapter is unplugged.
   Driver Board (shim spec section 2). Not tried: two real adapters.
 - **USB full speed works** (2026-12-04): `usb2lt48_speed full` makes the
   FX2 connect again at 12 Mbit/s (64-byte packets) without a USB 1.1 hub;
-  self-test, loopback stress and the LT48 version string pass (findings,
-  "Full speed on the real adapter"). Reads are one USB packet long.
+  self-test, loopback stress, `test_shim_hw` and 10 min of LT48 stress pass
+  (findings, "Full speed on the real adapter"). Reads are one USB packet
+  long.
 
 ## Next steps
 
