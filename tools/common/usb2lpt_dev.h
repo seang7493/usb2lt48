@@ -89,7 +89,9 @@ int usb2lpt_packet_size(HANDLE h);
    share mode they ask for, so the USB2LT48 programs keep each other out with
    a named object per adapter. It belongs to the process, not to a thread or
    a handle: claiming an adapter again is fine, and Windows frees it when
-   the process ends, however it ends. Not thread-safe: one thread at a time. */
+   the process ends. A program killed while it has reads pending cannot end;
+   its adapter counts as free, and usb2lpt_open finishes those reads. Not
+   thread-safe: one thread at a time. */
 
 /* 1 if the adapter is now (or already was) this process's, 0 if another
    program uses it. */

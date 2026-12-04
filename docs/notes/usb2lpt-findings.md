@@ -185,8 +185,13 @@ Derived:
   succeeds while the first handle is open. The shim and the tools keep each
   other out themselves (shim spec section 2, "One program per adapter").
   Tried: a loopback stress run and a DLL session were not disturbed while
-  other tools and a second DLL instance were refused; a killed program
-  frees the adapter.
+  other tools and a second DLL instance were refused.
+- A program killed with reads posted stays in the process list until another
+  program aborts them, or the adapter is unplugged. GetExitCodeProcess
+  already gives its exit code then, while a process still in its
+  DLL_PROCESS_DETACH gives STILL_ACTIVE. The next program therefore takes the
+  adapter over. Tried: DLL programs killed idle and during LT48 transfers,
+  then a tool or the DLL started; the killed process was gone afterwards.
 
 **Full speed on the real adapter** (2026-12-04). `tools/usb2lt48_speed`
 makes the FX2 connect again at full speed: disconnect (USBCS.3), CT1

@@ -24,13 +24,13 @@ import sys
 XP_API = {
     "kernel32.dll": """
         CancelIo CloseHandle CompareStringW CopyFileA CreateDirectoryA CreateEventA
-        CreateEventW CreateFileA CreateFileW CreateProcessA CreateRemoteThread CreateThread
+        CreateEventW CreateFileA CreateFileW CreateProcessA CreateRemoteThread CreateSemaphoreW CreateThread
         DeleteCriticalSection DeleteFileA DeviceIoControl DisableThreadLibraryCalls
         DosDateTimeToFileTime EnterCriticalSection ExitProcess FindClose FindFirstFileExA
         FindNextFileA FindResourceA FlushFileBuffers FreeEnvironmentStringsW FreeLibrary
         FreeLibraryAndExitThread GetACP GetCPInfo GetCommandLineA GetCommandLineW GetConsoleCP
         GetConsoleMode GetCurrentProcess GetCurrentProcessId GetCurrentThread GetCurrentThreadId
-        GetEnvironmentStringsW GetEnvironmentVariableA GetEnvironmentVariableW GetExitCodeThread
+        GetEnvironmentStringsW GetEnvironmentVariableA GetEnvironmentVariableW GetExitCodeProcess GetExitCodeThread
         GetFileAttributesA GetFileSize GetFileSizeEx GetFileType GetFullPathNameA GetLastError
         GetModuleFileNameA GetModuleFileNameW GetModuleHandleA GetModuleHandleW GetOEMCP
         GetOverlappedResult GetProcAddress GetProcessHeap GetStartupInfoW GetStdHandle
@@ -38,8 +38,8 @@ XP_API = {
         HeapReAlloc HeapSize InitializeCriticalSection InitializeCriticalSectionAndSpinCount
         InterlockedExchange IsDebuggerPresent IsProcessorFeaturePresent IsValidCodePage
         LCMapStringW LeaveCriticalSection LoadLibraryA LoadLibraryExA LoadLibraryExW LoadResource
-        LocalFileTimeToFileTime LockResource MultiByteToWideChar OpenEventW OpenProcess
-        QueryPerformanceCounter QueryPerformanceFrequency RaiseException ReadConsoleW ReadFile
+        LocalFileTimeToFileTime LockResource MultiByteToWideChar OpenProcess OpenSemaphoreW
+        QueryPerformanceCounter QueryPerformanceFrequency RaiseException ReadConsoleW ReadFile ReleaseSemaphore
         RemoveDirectoryA ResetEvent ResumeThread RtlUnwind SetConsoleCtrlHandler SetEndOfFile
         SetEnvironmentVariableA SetEnvironmentVariableW SetEvent SetFilePointerEx SetFileTime
         SetLastError SetStdHandle SetThreadPriority SetUnhandledExceptionFilter SizeofResource

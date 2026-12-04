@@ -304,15 +304,26 @@ int usb2lpt_choose_adapter(Usb2lptAdapter *list, int found, int index)
 /* ===========================================================================
  * One program per adapter
  *
- * The named object is an event nobody waits for: only its existence counts.
- * "Global" also keeps out another user logged on at the same time; their
- * object refuses this user's access, which means "in use" as well.
+ * The named object is a semaphore nobody waits for: its count is the owner's
+ * process ID. "Global" also keeps out another user logged on at the same
+ * time; their object refuses this user's access, which means "in use" as well.
+ *
+ * A killed program (Task Manager) cannot end while it has reads pending in
+ * USB2LPT.SYS, and keeps its object so long. Its adapter is free all the same:
+ * the next program passes over the object and creates one with the next
+ * number. It keeps the ones passed over open, so that the numbers before its
+ * own cannot be taken while it runs.
  * ======================================================================== */
 #define CLAIM_PREFIX L"Global\\USB2LT48 adapter "
 #define MAX_CLAIMS 8
+#define MAX_KILLED 8                        /* killed programs passed over */
+#define CLAIM_NAME_CHARS (MAX_DEVICE_ID_LEN + 40)
+#define PID_SHIFT 2                         /* room for the 1 that reading the count adds */
 static struct {
     WCHAR instance[MAX_DEVICE_ID_LEN];
-    HANDLE object;                          /* NULL = free entry */
+    HANDLE object[MAX_KILLED + 1];          /* the last one is ours */
+    int objects;                            /* 0 = free entry */
+    int abort_reads;                        /* a killed program's reads are still pending */
 } claims[MAX_CLAIMS];
 
 int usb2lpt_same_adapter(const WCHAR *instance_a, const WCHAR *instance_b)
@@ -321,8 +332,9 @@ int usb2lpt_same_adapter(const WCHAR *instance_a, const WCHAR *instance_b)
 }
 
 /* The object's name: the instance ID in upper case (object names may be
-   case-sensitive) with '/' for '\', which a name may not contain. */
-static void claim_name(const WCHAR *instance, WCHAR *name)
+   case-sensitive) with '/' for '\', which a name may not contain; then the
+   number, from the second one on. */
+static void claim_name(const WCHAR *instance, int number, WCHAR *name)
 {
     WCHAR *p;
     wcscpy(name, CLAIM_PREFIX);
@@ -332,48 +344,90 @@ static void claim_name(const WCHAR *instance, WCHAR *name)
         if (*p == L'\\') *p = L'/';
         else if (*p >= L'a' && *p <= L'z') *p = (WCHAR)(*p - L'a' + L'A');
     }
+    if (number > 0) {
+        *p++ = L' ';
+        *p++ = (WCHAR)(L'1' + number);
+        *p = 0;
+    }
+}
+
+/* Does the program that created the object still run? A killed one has an
+   exit code although it has not ended yet. */
+static int owner_runs(HANDLE object)
+{
+    LONG count = 0;
+    DWORD pid, code = 0;
+    HANDLE process;
+    int runs;
+
+    /* The count can only be read by changing it */
+    if (!ReleaseSemaphore(object, 1, &count)) return 1;
+    WaitForSingleObject(object, 0);
+    pid = (DWORD)count >> PID_SHIFT;
+    if (pid == GetCurrentProcessId()) return 0;     /* given up, or an earlier process's ID */
+    process = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid);
+    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER;     /* that one: no such process */
+    runs = !GetExitCodeProcess(process, &code) || code == STILL_ACTIVE;
+    CloseHandle(process);
+    return runs;
 }
 
 static int find_claim(const WCHAR *instance)
 {
     int i;
     for (i = 0; i < MAX_CLAIMS; i++)
-        if (claims[i].object && usb2lpt_same_adapter(claims[i].instance, instance)) return i;
+        if (claims[i].objects && usb2lpt_same_adapter(claims[i].instance, instance)) return i;
     return -1;
 }
 
 int usb2lpt_claim(const Usb2lptAdapter *a)
 {
-    WCHAR name[MAX_DEVICE_ID_LEN + 40];
-    HANDLE object;
-    int i;
+    WCHAR name[CLAIM_NAME_CHARS];
+    int i, n;
 
     if (find_claim(a->instance) >= 0) return 1;
-    for (i = 0; i < MAX_CLAIMS && claims[i].object; i++)
+    for (i = 0; i < MAX_CLAIMS && claims[i].objects; i++)
         ;
     if (i == MAX_CLAIMS) return 0;
-    claim_name(a->instance, name);
-    object = CreateEventW(NULL, TRUE, FALSE, name);
-    if (!object) return 0;                  /* another user's: access denied */
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        CloseHandle(object);
-        return 0;
+    for (n = 0; n <= MAX_KILLED; n++) {
+        HANDLE object;
+        int exists;
+        claim_name(a->instance, n, name);
+        object = CreateSemaphoreW(NULL, (LONG)(GetCurrentProcessId() << PID_SHIFT), 0x7FFFFFFF, name);
+        exists = GetLastError() == ERROR_ALREADY_EXISTS;
+        if (!object) break;                 /* another user's: access denied */
+        claims[i].object[n] = object;
+        if (!exists) {
+            wcscpy(claims[i].instance, a->instance);
+            claims[i].objects = n + 1;
+            claims[i].abort_reads = n > 0;
+            return 1;
+        }
+        if (owner_runs(object)) {
+            n++;
+            break;
+        }
     }
-    wcscpy(claims[i].instance, a->instance);
-    claims[i].object = object;
-    return 1;
+    while (n > 0) CloseHandle(claims[i].object[--n]);
+    return 0;
 }
 
 int usb2lpt_in_use(const Usb2lptAdapter *a)
 {
-    WCHAR name[MAX_DEVICE_ID_LEN + 40];
-    HANDLE object;
+    WCHAR name[CLAIM_NAME_CHARS];
+    int n;
 
     if (find_claim(a->instance) >= 0) return 0;
-    claim_name(a->instance, name);
-    object = OpenEventW(SYNCHRONIZE, FALSE, name);
-    if (!object) return GetLastError() != ERROR_FILE_NOT_FOUND;
-    CloseHandle(object);
+    for (n = 0; n <= MAX_KILLED; n++) {
+        HANDLE object;
+        int runs;
+        claim_name(a->instance, n, name);
+        object = OpenSemaphoreW(SEMAPHORE_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
+        if (!object) return GetLastError() != ERROR_FILE_NOT_FOUND;
+        runs = owner_runs(object);
+        CloseHandle(object);
+        if (runs) return 1;
+    }
     return 1;
 }
 
@@ -381,8 +435,24 @@ void usb2lpt_release(const WCHAR *instance)
 {
     int i = find_claim(instance);
     if (i < 0) return;
-    CloseHandle(claims[i].object);
-    claims[i].object = NULL;
+    while (claims[i].objects > 0) CloseHandle(claims[i].object[--claims[i].objects]);
+}
+
+/* Finishes every read pending on the adapter, whichever program posted it:
+   the driver has no cancel routine. Two driver bugs: only ever pass pipe 0 or
+   1 (not range-checked), and an output buffer of at least 4 bytes is required
+   although it is not used. */
+static void abort_reads(HANDLE h)
+{
+    DWORD pipe = 1, unused = 0, dummy = 0;
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof ov);
+    ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!ov.hEvent) return;
+    if (DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, &ov)
+        || GetLastError() == ERROR_IO_PENDING)
+        GetOverlappedResult(h, &ov, &dummy, TRUE);
+    CloseHandle(ov.hEvent);
 }
 
 /* A read must ask for exactly one packet (shim spec, section 2). */
@@ -402,13 +472,20 @@ int usb2lpt_packet_size(HANDLE h)
 HANDLE usb2lpt_open(const Usb2lptAdapter *a)
 {
     HANDLE h;
+    int i;
     if (!usb2lpt_claim(a)) {
         SetLastError(ERROR_BUSY);
         return INVALID_HANDLE_VALUE;
     }
     h = CreateFileW(a->path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                     OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (h != INVALID_HANDLE_VALUE) usb2lpt_packet_size(h);
+    if (h == INVALID_HANDLE_VALUE) return h;
+    i = find_claim(a->instance);
+    if (claims[i].abort_reads) {            /* they would take our replies */
+        abort_reads(h);
+        claims[i].abort_reads = 0;
+    }
+    usb2lpt_packet_size(h);
     return h;
 }
 
@@ -547,20 +624,8 @@ int usb2lpt_transact(HANDLE h, const BYTE *out, DWORD outlen,
         result = GetOverlappedResult(h, &ov, &n, FALSE) ? 1 : -1;
         if (result < 0) usb2lpt_report_error(h, "IOCTL_VLPT_OutIn");
     } else {
-        /* No reply. The driver has no cancel routine, so the read still
-           pending is finished with AbortPipe on the IN pipe. Two driver bugs:
-           only ever pass pipe 0 or 1 (not range-checked), and an output
-           buffer of at least 4 bytes is required although it is not used. */
-        DWORD pipe = 1, unused = 0, dummy = 0;
-        OVERLAPPED ov2;
-        memset(&ov2, 0, sizeof ov2);
-        ov2.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-        if (ov2.hEvent) {
-            if (DeviceIoControl(h, IOCTL_VLPT_AbortPipe, &pipe, sizeof pipe, &unused, sizeof unused, &dummy, &ov2)
-                || GetLastError() == ERROR_IO_PENDING)
-                GetOverlappedResult(h, &ov2, &dummy, TRUE);
-            CloseHandle(ov2.hEvent);
-        }
+        /* No reply: the read is still pending */
+        abort_reads(h);
         if (WaitForSingleObject(ov.hEvent, 2000) != WAIT_OBJECT_0)
             fprintf(stderr, "  The pending read did not finish after AbortPipe; closing may hang\n"
                             "  until the adapter is unplugged.\n");

@@ -529,7 +529,7 @@ can hang until the adapter is unplugged.
   Self-test, test_shim_hw, timing check and 5 min of LT48 stress pass.
 
 - **One program per adapter** (2026-12-04, owner): USB2LPT.SYS ignores the
-  share mode, so the DLL and the tools claim an adapter with a named event
+  share mode, so the DLL and the tools claim an adapter with a named semaphore
   per instance ID, held by the process until it ends (`usb2lpt_claim`).
   The card lock IOCTL is left alone: how the real one works is not known.
   The DLL stays with its adapter, remembers it per program (HKCU), takes
