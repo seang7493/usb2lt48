@@ -38,6 +38,9 @@ the LT48 keeps its own state.
 
 ## Commands
 
+Until 2026-12-04 `vhh1a` and `vhh1b` were the other way round in `dac`,
+`connect` and `disconnect` (the spec's names were swapped against the board's).
+
 | Command | Does |
 |---|---|
 | `dac vccp\|vhh1a\|vhh1b\|vhh2 V` | rail DAC (OP_10): a code 0..255, or volts with a V suffix (`5.00V`); VCCP 50 mV, VHH 100 mV per code |
@@ -70,8 +73,8 @@ cannot reach:
 | vccp | OP_1C (relay VCC) | 25, 34, 36, 38, 40, 44, 46 |
 | gnd | OP_1D (relay GND) | 15, 24, 34 |
 | vgnd | OP_1E (virtual GND) | all |
-| vhh1a | OP_20 | odd pins |
-| vhh1b | OP_21 | even pins |
+| vhh1a | OP_21 | even pins |
+| vhh1b | OP_20 | odd pins |
 | vhh2 | OP_22 | all |
 
 `shift`, `poke` and `raw` write the hardware directly and bypass this.
@@ -89,13 +92,7 @@ out of step; `reset` brings it back.
 Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
 (findings, "The LT48 debugging tool"). Still to be confirmed:
 
-- DAC numbers 1 and 2: section 8 gives Vn 1 = VHH1B, 2 = VHH1A (the tool
-  follows it); the memory map (spec 9.4) has C001 = VHH1A, C002 = VHH1B.
-  The board's silkscreen names them like the memory map: Vn 1 moves TP4
-  "VHH1A(EVEN)", Vn 2 TP7 "VHH1B(ODD)". Whether EVEN/ODD counts pins
-  from 0 or from 1 is not known, so which rail reaches pins 1, 3, 5, ...
-  is still open: to be seen on a pin (findings, "The four rail DACs at
-  the regulator test points").
+- `shift`: which of the two VHH1 shift registers OP_44 and OP_45 write.
 - `eeprom`: Nn taken as a count of bytes. If it counts words, a read
   leaves the LT48 out of step.
 - `ilimit`'s enable byte and `pullen`'s value are sent raw (which of 0 and
@@ -117,7 +114,7 @@ scope readings (no accurate meter is available): good to a few percent,
 
 VHH2 on pin 40: about 2.2 V below the DAC's nominal value from 10 to 20 V
 (7.9 V at 10 V, 17.7 V at 20 V), 21.3 V at 25 V (limited). **VHH1A and VHH1B
-did not reach a pin** (`connect vhh1a` on pin 39, `connect vhh1b` on pin
+did not reach a pin** (`connect vhh1b` on pin 39, `connect vhh1a` on pin
 40, and `shift vhh1a FF FF FF FF`), and only after `ilimit 15 1` did a
 routing command change the shift-register copies in internal RAM 28h..2Fh:
 not understood yet (findings). The figures are from the scope: good to a few percent, 0.2 V per ADC

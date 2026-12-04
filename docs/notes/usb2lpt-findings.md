@@ -1463,6 +1463,8 @@ trace's offset, taken off below.
 
   So the level at a pin is about 2.2 V below the DAC's nominal value
   (VCCP, through its relay, showed no such drop).
+- The next two bullets use the spec's old names: A and B swapped (corrected
+  2026-12-04, "The four rail DACs at the regulator test points").
 - **VHH1B on pin 40: nothing.** From the safe state, with Vn 1 and Vn 2
   both at code 100, LABTOOL_OP_21 with 4Fh left pin 40 at 0 V, and the
   copies of the VHH shift registers in internal RAM (28h..2Fh) stayed all
@@ -1500,19 +1502,12 @@ every ~0.6 s, and its test point read as the mean of 4,000 samples.
   | Vn 2 | VHH1A | 4 | TP7 | "VHH1B(ODD)" |
   | Vn 3 | VHH2 | 3 | TP6 | "VHH2" |
 
-  The board's A/B names are the other way round from section 8's; the
-  memory map (spec 9.4: C001 VHH1A, C002 VHH1B) uses the board's. Section
-  8 routes VHH1A to pins {1,3,5,...} (LABTOOL_OP_20) and VHH1B to
-  {2,4,6,...} (OP_21). The silkscreen's EVEN/ODD may count pins from 0 or
-  from 1 (owner: not known), so it does not settle which rail reaches
-  which pins:
-  - counted from 1: TP4 (Vn 1) feeds the even pins, as section 8's VHH1B;
-    section 8 is right and the board's names are swapped against it;
-  - counted from 0: TP4 (Vn 1) feeds pins 1, 3, 5, ..., as section 8's
-    VHH1A; the board's names and the memory map are right, and section
-    8's Vn numbers 1 and 2 are swapped.
-
-  To be worked out on a socket pin once VHH1 can be routed to one.
+  Settled on 2026-12-04: the board's names are right. VHH1A (Vn 1, U45)
+  feeds the even socket pins and VHH1B (Vn 2, U48) the odd ones, counted from
+  pin 1 (owner: almost certain that U45 drives the even pins). The memory map
+  (spec 9.3, 9.4) and the RAM byte changed by LABTOOL_OP_20 for pin 39 agree.
+  Section 8 had the two names swapped, and 9.4 at E800; both are corrected.
+  The table's second column gives the old names.
 - **Every rail settles within one reading** (< 0.2 s), up and down, with
   no load.
 - **Results** (scope windows of 0.5 V/div for VCCP and 1 V/div for VHH,

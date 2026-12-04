@@ -231,7 +231,7 @@ Symbols used for parameter bytes in the command definitions below.
 **Counts sent to the LT48 are the number of items minus one**, in one byte (**Nn**) or two (**Nl,Nm**): a count of 0 means one item, so a command with a count always has at least one item. Sending the number of items instead makes the LT48 take one byte too many, and every byte after that is interpreted out of step. Counts returned by the LT48 (**No**) are the actual number of items.
 
 ```plaintext
-Vn - DAC Number [0-3]->(VCCP,VHH1B,VHH1A,VHH2)
+Vn - DAC Number [0-3]->(VCCP,VHH1A,VHH1B,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
 Vp - DAC Value for Pullup DAC [0-F] 333mV steps. For LABTOOL_OP_11 (Pullup Enable) only [0|F]: off or on (T.B.C. which is which).
 Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] Quanta??
@@ -269,14 +269,14 @@ LABTOOL_OP_1A|P2,Tl,Tm          - Pulse Logic Level on Pin {all pins} for N/10 m
 LABTOOL_OP_1C|P1                - Route VCCP "Relay VCC" to Pins {25,34,36,38,40,44,46}
 LABTOOL_OP_1D|P1                - Route GND "Relay GND" to Pins {15,24,34}
 LABTOOL_OP_1E|P1                - Route GND "Virtual GND" to Pin {all pins}
-LABTOOL_OP_20|P1                - Route VHH1A to Pin {1,3,5,...}
-LABTOOL_OP_21|P1                - Route VHH1B to Pin {2,4,6,...}
+LABTOOL_OP_20|P1                - Route VHH1B to Pin {1,3,5,...}
+LABTOOL_OP_21|P1                - Route VHH1A to Pin {2,4,6,...}
 LABTOOL_OP_22|P1                - Route VHH2 to Pin {all pins}
-LABTOOL_OP_28|P1,Tu             - Pulse VHH1A on Pin {1,3,5,...} for N us
-LABTOOL_OP_29|P1,Tu             - Pulse VHH1B on Pin {2,4,6,...} for N us
+LABTOOL_OP_28|P1,Tu             - Pulse VHH1B on Pin {1,3,5,...} for N us
+LABTOOL_OP_29|P1,Tu             - Pulse VHH1A on Pin {2,4,6,...} for N us
 LABTOOL_OP_2A|P1,Tu             - Pulse VHH2  on Pin {all pins} for N us
-LABTOOL_OP_30|P1,Tl,Tm          - Pulse VHH1A on Pin {1,3,5,...} for N/10 ms
-LABTOOL_OP_31|P1,Tl,Tm          - Pulse VHH1B on Pin {2,4,6,...} for N/10 ms
+LABTOOL_OP_30|P1,Tl,Tm          - Pulse VHH1B on Pin {1,3,5,...} for N/10 ms
+LABTOOL_OP_31|P1,Tl,Tm          - Pulse VHH1A on Pin {2,4,6,...} for N/10 ms
 LABTOOL_OP_32|P1,Tl,Tm          - Pulse VHH2  on Pin {all pins} for N/10 ms
 LABTOOL_OP_38|AA,55,Di,...      - XC3030 Configure Arbitrary logic-map (0ADAh bytes)
 LABTOOL_OP_39|AA,55,Xl,Xm,Nl,Nm,Di,...  - XMem Write Array
@@ -290,8 +290,8 @@ LABTOOL_OP_40|Ld                - Set LEDs
 LABTOOL_OP_41|Tl,Tm,Di          - Start/Stop Oscillator on Pins 2b,2c,2d.(buggy - flawed ISR)(Timer value is half-microseconds).
 LABTOOL_OP_42|Xl,Xm,Di          - XMem Write Single Byte
 LABTOOL_OP_43|Xl,Xm,Do          - XMem Read Single Byte
-LABTOOL_OP_44|Di,Di,Di,Di       - Write Direct To VHH1A Shift register
-LABTOOL_OP_45|Di,Di,Di,Di       - Write Direct To VHH1B Shift register
+LABTOOL_OP_44|Di,Di,Di,Di       - Write Direct To VHH1A Shift register (T.B.C. which of the two)
+LABTOOL_OP_45|Di,Di,Di,Di       - Write Direct To VHH1B Shift register (T.B.C. which of the two)
 LABTOOL_OP_47|AA,55,Do,Do,...   - Gentle Sense Socket Pins (return 12 bytes)
 LABTOOL_OP_48|AA,55,Do,Do,...   - Gentle Sense Socket Pins (return 96 bytes)(buggy - trash LED/Pullup DAC state)
 LABTOOL_OP_49|AA,55             - Panic - Immediately Return to safe state
@@ -492,8 +492,8 @@ On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffe
 |                   | Bit[1]    - ~Reset
 |                   | Bit[2]    - Enable
 |                   | bit[7:3]  - Not Used. Write '0'.
-| 0xE800 (write)    | bit[0]    - Route "VHH1B". Strobe Bottom Board U45(UCN5833A) 32 bit Shift Register strobe input
-|                   | bit[1]    - Route "VHH1A". Strobe Bottom Board U48(UCN5833A) 32 bit Shift Register strobe input
+| 0xE800 (write)    | bit[0]    - Route "VHH1A". Strobe Bottom Board U45(UCN5833A) 32 bit Shift Register strobe input
+|                   | bit[1]    - Route "VHH1B". Strobe Bottom Board U48(UCN5833A) 32 bit Shift Register strobe input
 |                   | bit[7:2]  - Not Used. Write '0'.
 | 0xE800 (read)     | bit[7:0]  - Pump Data to PC. Simultaniously Read F000 AND Write it's value to C800. |
 |                   |              Data value read by MCU is discarded.            | 

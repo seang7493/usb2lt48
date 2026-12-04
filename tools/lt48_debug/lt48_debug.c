@@ -86,8 +86,8 @@ typedef struct {
 #define OP_ROUTE_VCCP       0x1C
 #define OP_ROUTE_GND_RELAY  0x1D
 #define OP_ROUTE_VGND       0x1E
-#define OP_ROUTE_VHH1A      0x20
-#define OP_ROUTE_VHH1B      0x21
+#define OP_ROUTE_VHH1B      0x20
+#define OP_ROUTE_VHH1A      0x21
 #define OP_ROUTE_VHH2       0x22
 #define OP_XMEM_WRITE_ARRAY 0x39
 #define OP_XMEM_READ_ARRAY  0x3A
@@ -95,7 +95,7 @@ typedef struct {
 #define OP_LEDS             0x40
 #define OP_XMEM_WRITE       0x42
 #define OP_XMEM_READ        0x43
-#define OP_SHIFT_VHH1A      0x44
+#define OP_SHIFT_VHH1A      0x44    /* or VHH1B: T.B.C., as OP_45 */
 #define OP_SHIFT_VHH1B      0x45
 #define OP_SENSE_PINS       0x47
 #define OP_PANIC            0x49
@@ -269,8 +269,8 @@ static const Supply supplies[] = {
     { "vccp",  OP_ROUTE_VCCP,      "VCCP (relay VCC)", VCCP_RELAY_PINS, 0 },
     { "gnd",   OP_ROUTE_GND_RELAY, "GND relay",        GND_RELAY_PINS,  0 },
     { "vgnd",  OP_ROUTE_VGND,      "virtual GND",      NULL,            0 },
-    { "vhh1a", OP_ROUTE_VHH1A,     "VHH1A",            NULL,            1 },
-    { "vhh1b", OP_ROUTE_VHH1B,     "VHH1B",            NULL,            2 },
+    { "vhh1a", OP_ROUTE_VHH1A,     "VHH1A",            NULL,            2 },
+    { "vhh1b", OP_ROUTE_VHH1B,     "VHH1B",            NULL,            1 },
     { "vhh2",  OP_ROUTE_VHH2,      "VHH2",             NULL,            0 },
 };
 #define SUPPLIES ((int)(sizeof supplies / sizeof supplies[0]))
@@ -392,11 +392,11 @@ static int cmd_leds(int argc, char **argv)
     return 1;
 }
 
-/* Vn: 0..3 -> VCCP, VHH1B, VHH1A, VHH2 (spec section 8) */
+/* Vn: 0..3 -> VCCP, VHH1A, VHH1B, VHH2 (spec section 8) */
 static const struct { const char *name; BYTE vn; double step; } dacs[] = {
     { "vccp",  0, 0.05 },
-    { "vhh1b", 1, 0.10 },
-    { "vhh1a", 2, 0.10 },
+    { "vhh1a", 1, 0.10 },
+    { "vhh1b", 2, 0.10 },
     { "vhh2",  3, 0.10 },
 };
 

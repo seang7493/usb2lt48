@@ -503,8 +503,9 @@ can hang until the adapter is unplugged.
   request and compares the results. Tried with \\.\NUL standing in for the
   driver and two shim captures; not yet on a PC with the real driver.
 - **Rail DACs** (2026-12-02): the four DACs at the regulator test points,
-  findings "The four rail DACs at the regulator test points"; which VHH1
-  rail reaches which pins is still open.
+  findings "The four rail DACs at the regulator test points". VHH1A feeds
+  the even socket pins, VHH1B the odd ones (2026-12-04; the spec's section 8
+  had the names swapped).
 - **Extension v0.26: the ArrayTest reply byte** (2026-12-02, owner): every
   executed ArrayTest reply carries exactly one InByte, the byte of its last
   test as received (ignored bits included), or 00h if it made none; none
