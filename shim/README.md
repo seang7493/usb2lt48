@@ -10,23 +10,27 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_protocol.h` | Protocol constants |
 | `u48_core.c/.h` | One transfer type (TT) as USB2LT48 operations, and the results back into `LtTransfer_t`. Plain C |
 | `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the a bit, settings already sent. Plain C, behind a transport |
-| `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted 512-byte reads, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: loads it, finds the adapter again after a disconnect |
-| `u48_notice.c/.h` | The Retry / Ignore box shown while the adapter is disconnected |
+| `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted reads of one USB packet, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: chooses the adapter, loads the extension, finds the adapter again after a disconnect |
+| `u48_notice.c/.h` | The message boxes: Retry / Ignore while the adapter is disconnected, notes and questions |
 | `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
 | `u48_capture.c/.h` | The capture file (`USB2LT48_CAPTURE`): pcapng with the driver interface records and the USB packets |
 | `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
 | `usb2lt48.def` | Exports |
 | `launcher/usb2lt48_run.c` | Starts `LT48WDR.exe` suspended, injects the DLL, installs the hooks |
 | `test/test_shim.c` | Layer 1/2 tests: core and session against a reference model of the old plug-in |
+| `test/test_adapters.c` | Which adapter the shim uses, with simulated adapters |
 | `test/test_shim_hw.c` | Layer 4 test: the real LT48 through the DLL in normal-DLL mode |
 | `test/test_shim_stress.c` | LT48 stress test (test plan 7.2): random rounds of Echo Many (TT 38 and TT 2D test vectors with planted failures), the version string (TT 2E, TT 35) and Echo Single, every byte checked |
+| `test/test_shim_fpga.c` | FPGA bytes (nCommand high) on the real LT48; see its header for which parts can be used |
+| `test/test_timing.c` | Pin timing check with test handlers on the LT48 (`tools/timing_sweep.py`) |
 
 ## Build and run
 
 ```
-tools\build_shim.cmd                 build\usb2lt48.dll, usb2lt48_run.exe, test_shim.exe, test_shim_hw.exe
+tools\build_shim.cmd                 build\usb2lt48.dll, usb2lt48_run.exe, lt48_debug.exe and the tests
 build\test_shim.exe [N] [SEED]       N random sequences of transfers, compared with the reference model
-build\test_shim_hw.exe               against the real LT48 (extension loaded, ZIF socket empty)
+build\test_adapters.exe              which adapter the shim uses (no hardware)
+build\test_shim_hw.exe               against the real LT48 (ZIF socket empty)
 build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF socket empty)
 build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim (no argument: LT48WDR.exe
                                      or DatamanWDR.exe beside the launcher, else LT48WDR.exe here);
@@ -160,7 +164,7 @@ On opening, the extension is loaded (`tools/common/u48_ext.c`, shared with
 the loader) unless the same one, same version block and stored CRC, is
 already hooked in. Whether it is intact is checked every time the session
 enters the mode (CHECK_EXTENSION); a damaged one is loaded again and the
-mode entered again. It must be version 0.8 or later.
+mode entered again. It must be version 0.27 or later.
 
 Before that, on every connect and again after EXTENSION_CORRUPT, the stock
 firmware in RAM is compared with its copy in the boot EEPROM
@@ -184,8 +188,9 @@ Windows' device instance ID: tied to the adapter's serial number, or
 without one to the USB port, not to the LT48 behind it.
 
 `build\test_adapters.exe` tests the choice with simulated adapters. Not
-tried: two real adapters, and how the application takes a KP_OPEN refused
-because the adapter is in use.
+tried: two real adapters, and a second copy of the application while the
+first has the only adapter. The application has a test mode that it enters
+when it finds no programmer.
 
 ## When the adapter disappears
 
@@ -282,9 +287,8 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   its posted reads: USB2LPT.SYS cannot cancel them, and with reads still
   pending the process cannot end (the launcher would wait for ever). A
   process killed from Task Manager gets no DLL_PROCESS_DETACH and stays
-  stuck; any request that times out on the adapter releases it, e.g.
-  `build\usb2lt48_send.exe "31 F0 08 00"` (its AbortPipe finishes every
-  pending read), or unplug the adapter.
+  stuck until the next program opens the adapter (which finishes its reads)
+  or the adapter is unplugged.
 - On opening the adapter the DLL throws away replies still queued in the
   FX2 from a program that ended with packets in flight, and it retries
   entering the mode once after a lost or stale reply.
@@ -326,12 +330,10 @@ alike (a timeout leaves the byte of the last vector that passed, or the
 value passed in if none passed in this call). Until 0.26 it was left
 unchanged after a timeout.
 
-## Not done yet
+## Not tried yet
 
-- Windows XP build: made (`tools\build_xp.cmd`, output in `build\xp\`) and
-  checked with `tools/check_xp.py`; it passes the tests on Windows 10, but
-  has not been run on XP.
-- Loading the extension from the DLL itself when it is missing.
-- Tested with `LT48WDR.exe` itself. DataMan-48 runs through the shim: it
-  finds the programmer and shows the LT48 firmware ID. Not yet tried:
-  reading or programming a device.
+- Programming a device. DataMan-48 finds the programmer through the shim and
+  has read an EEPROM.
+- Windows XP: the XP build (`tools\build_xp.cmd`, output in `build\xp\`) is
+  checked with `tools/check_xp.py` and passes the tests on Windows 10, but has
+  not been run on XP.

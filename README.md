@@ -29,8 +29,8 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   written for the old driver can use it directly.
 - **Firmware extension** (`firmware/`): an 8051 module (ASEM-51) uploaded at
   run time into free RAM above the stock USB2LPT firmware (from 2800h)
-  with `IOCTL_VLPT_XramWrite`, and hooked into the opcode ≥ 21h entry at
-  002Fh. It runs the byte-by-byte handshake with the LT48 on the FX2, so a
+  with `IOCTL_VLPT_XramWrite`, and hooked into its opcode handler (opcodes
+  ≥ 21h) and its main loop. It runs the byte-by-byte handshake with the LT48 on the FX2, so a
   whole block costs one USB round trip instead of one per byte. Nothing is
   flashed: unplug the adapter and it's back to stock.
 - **Driver board** (`driver_board/`): sits between the adapter and the LT48.
@@ -48,10 +48,10 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 | Specifications | Device driver interface, parallel interface, USB2LPT hardware description and USB2LT48 protocol written, two reviews closed, updated with the measurements (`docs/specs/`) |
 | USB2LPT adapter | Driver and firmware behaviour checked on hardware: discovery, fingerprint, timing, overlapped I/O, decoupled reads; the stock firmware is checked against its boot EEPROM (`docs/notes/usb2lpt-findings.md`) |
 | Driver board | Designed and built (KiCad files in `driver_board/`). Detection, power-up and monitoring work; power-up, pin timing and crosstalk measured on a scope. Parallel cable at most 2 m (0.3 to 3 m tested) |
-| Firmware extension | v0.27: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, a check for lost USB packets, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. 12-hour stress run over 1.8 m: 3.45 billion strobes, every byte checked, no failures |
-| Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs DataMan-48 with the real LT48 (finds the programmer, reads an EEPROM). Loads the extension itself, resets the LT48, reconnects after an unplug |
+| Firmware extension | v0.27: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, a check for lost USB packets, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. Stress runs over 1.8 m, every byte checked, no failures: 12 hours (v0.14, 3.45 billion strobes) and 8 hours (v0.26, 3.83 billion) |
+| Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs the DataMan-48 and AEC software with the real LT48; DataMan-48 has read an EEPROM. Loads the extension itself, resets the LT48, reconnects after an unplug, keeps two programs off the same adapter. Works at USB high and full speed |
 | Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
-| Test plan | `docs/notes/test-plan.md` |
+| Tests | Emulator, reference model, stress and pin timing tests done (`docs/notes/test-plan.md`). Still to do: programming a device, Windows XP, Windows 11 |
 
 ## Getting the hardware
 
@@ -171,9 +171,11 @@ from an unpacked application folder with the shim (`shim/README.md`).
 | `tools/usb2lt48_load/` | Loads the firmware extension into the adapter's RAM and self-tests it |
 | `tools/usb2lt48_stress/` | USB transport stress test in loopback (test plan section 7.1) |
 | `tools/usb2lt48_send/` | Sends packets given in hex and prints the replies, for bringing things up by hand |
+| `tools/usb2lt48_speed/` | Makes the adapter connect at USB full or high speed, for tests |
 | `tools/lt48_debug/` | LT48 hardware debugging tool: DACs, supply routing, shift registers, memory (through the shim DLL). Experimental, for professional use only: improper use could damage the LT48 |
 | `tools/usb2lt48_setup/` | Installs the application from its original installer together with the shim, so it starts like a normal program |
 | `tools/lt48_extract/` | Takes the application's files out of its old InstallShield 3 installer without running it |
+| `tools/u48_capture_dump.py`, `tools/u48_capture_compare.py`, `tools/wireshark/` | Reading and comparing capture files (`shim/README.md`) |
 | `tools/common/` | Adapter discovery and access, and the InstallShield 3 reader, shared by the tools |
 | `tools/msvc.cmd` | Runs a command with the Visual Studio C/C++ build environment set up |
 | `third_party/` | Local copies of third-party sources and tools, **not committed** (see below) |
