@@ -1498,16 +1498,16 @@ every ~0.6 s, and its test point read as the mean of 4,000 samples.
   | DAC (LABTOOL_OP_10) | Spec section 8 | CH | Test point | Silkscreen |
   |---|---|---|---|---|
   | Vn 0 | VCCP | 2 | TP5 | "VCCP" |
-  | Vn 1 | VHH1B | 1 | TP4 | "VHH1A(EVEN)" |
-  | Vn 2 | VHH1A | 4 | TP7 | "VHH1B(ODD)" |
+  | Vn 1 | VHH1A | 1 | TP4 | "VHH1A(EVEN)" |
+  | Vn 2 | VHH1B | 4 | TP7 | "VHH1B(ODD)" |
   | Vn 3 | VHH2 | 3 | TP6 | "VHH2" |
 
   Settled on 2026-12-04: the board's names are right. VHH1A (Vn 1, U45)
   feeds the even socket pins and VHH1B (Vn 2, U48) the odd ones, counted from
   pin 1 (owner: almost certain that U45 drives the even pins). The memory map
   (spec 9.3, 9.4) and the RAM byte changed by LABTOOL_OP_20 for pin 39 agree.
-  Section 8 had the two names swapped, and 9.4 at E800; both are corrected.
-  The table's second column gives the old names.
+  Section 8 had the two names swapped, and 9.4 at E800; both are corrected,
+  and the table above gives the corrected names.
 - **Every rail settles within one reading** (< 0.2 s), up and down, with
   no load.
 - **Results** (scope windows of 0.5 V/div for VCCP and 1 V/div for VHH,
