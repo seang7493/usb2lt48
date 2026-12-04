@@ -12,6 +12,8 @@ adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 > is made and checked, but not yet tried on XP. Public domain (CC0-1.0,
 > see [License](#license)).
 
+Discussion: [the announcement on the EEVblog forum](https://www.eevblog.com/forum/reviews/chipmaster-6000-aka-labtool-48-dataman-48-48lv-48xp-teardown-a-request/msg6418791/#msg6418791).
+
 ## How it works
 
 ```
