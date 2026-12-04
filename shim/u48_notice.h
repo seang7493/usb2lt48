@@ -17,4 +17,7 @@ int u48_ask_retry_ignore(const char *text, int (*present)(void));
    thread's active window, and waits for OK. */
 void u48_tell(const char *text);
 
+/* Shows a question with the buttons Yes and No. Returns 1 for Yes. */
+int u48_confirm(const char *text);
+
 #endif

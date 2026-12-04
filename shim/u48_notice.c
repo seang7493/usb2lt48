@@ -87,3 +87,10 @@ void u48_tell(const char *text)
     MessageBoxA(owner, text, "USB2LT48",
                 MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | (owner ? 0 : MB_TASKMODAL));
 }
+
+int u48_confirm(const char *text)
+{
+    HWND owner = GetActiveWindow();
+    return MessageBoxA(owner, text, "USB2LT48",
+                       MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | (owner ? 0 : MB_TASKMODAL)) == IDYES;
+}

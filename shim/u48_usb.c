@@ -68,6 +68,7 @@ struct U48Usb {
     U48Transport transport;
     U48AskRetry ask;
     U48Tell tell;
+    U48Confirm confirm;
     int ignored;                    /* the user chose Ignore: no more questions */
     DWORD last_search;              /* GetTickCount of the last quiet search */
     int reconnected;                /* connected again since prepare last asked */
@@ -178,22 +179,206 @@ static void drain_replies(U48Usb *u)
 }
 
 /* ---- Connecting and disconnecting ------------------------------------------------- */
-static int find_adapter(Usb2lptAdapter *found)
+/* Which adapter. The process claims one (usb2lpt_claim: no other program
+   can use it) and stays with it until it ends. The choice is remembered
+   per Windows user and program file, as the device instance ID: Windows
+   ties it to the adapter's serial number, or without one to the USB port.
+   All of this outlives a U48Usb: the application closes and opens the
+   plug-in several times. */
+#define SAVED_KEY L"Software\\USB2LT48\\Adapters"   /* HKCU; value name = program path */
+#define MAX_OTHERS 32
+
+typedef WCHAR Instance[MAX_DEVICE_ID_LEN];
+
+static Instance bound;              /* the process's adapter, "" = none yet */
+static int settled;                 /* a Driver Board was found on it: never try others */
+static int save_choice;             /* save it once a Driver Board is found */
+static Instance others[MAX_OTHERS]; /* plugged in beside it: never taken in its place */
+static int other_count;
+static Instance rejected[MAX_ADAPTERS];     /* no Driver Board, in this KP_OPEN */
+static int rejected_count;
+
+static int in_list(Instance *list, int count, const WCHAR *instance)
 {
-    Usb2lptAdapter list[MAX_ADAPTERS];
-    int n = usb2lpt_find_adapters(list, MAX_ADAPTERS), i;
-    if (n > MAX_ADAPTERS) n = MAX_ADAPTERS;
-    for (i = 0; i < n; i++)
-        if (list[i].supported) {
-            if (found) *found = list[i];
-            return 1;
-        }
+    int i;
+    for (i = 0; i < count; i++)
+        if (usb2lpt_same_adapter(list[i], instance)) return 1;
     return 0;
 }
 
+/* The supported adapters plugged in now; returns how many. */
+static int list_adapters(Usb2lptAdapter *list)
+{
+    int n = usb2lpt_find_adapters(list, MAX_ADAPTERS), i, kept = 0;
+    if (n > MAX_ADAPTERS) n = MAX_ADAPTERS;
+    for (i = 0; i < n; i++)
+        if (list[i].supported) list[kept++] = list[i];
+    return kept;
+}
+
+/* Notes the adapters plugged in beside the process's own. */
+static void note_others(void)
+{
+    Usb2lptAdapter list[MAX_ADAPTERS];
+    int n = list_adapters(list), i;
+    for (i = 0; i < n; i++)
+        if (!usb2lpt_same_adapter(list[i].instance, bound) && other_count < MAX_OTHERS
+            && !in_list(others, other_count, list[i].instance))
+            wcscpy(others[other_count++], list[i].instance);
+}
+
+static void read_saved(WCHAR *instance)
+{
+    WCHAR program[MAX_PATH];
+    DWORD type = 0, size = (MAX_DEVICE_ID_LEN - 1) * sizeof(WCHAR), n;
+    HKEY key;
+    memset(instance, 0, sizeof(Instance));
+    n = GetModuleFileNameW(NULL, program, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, SAVED_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+    if (RegQueryValueExW(key, program, NULL, &type, (BYTE *)instance, &size) != ERROR_SUCCESS || type != REG_SZ)
+        instance[0] = 0;
+    RegCloseKey(key);
+}
+
+static void write_saved(const WCHAR *instance)
+{
+    WCHAR program[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, program, MAX_PATH);
+    HKEY key;
+    if (n == 0 || n >= MAX_PATH) return;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, SAVED_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) != ERROR_SUCCESS)
+        return;
+    RegSetValueExW(key, program, 0, REG_SZ, (const BYTE *)instance, (DWORD)((wcslen(instance) + 1) * sizeof(WCHAR)));
+    RegCloseKey(key);
+    LOG(("u48: adapter remembered for this program: %ls\n", instance));
+}
+
+static const char IN_USE_TEXT[] =
+    "The USB2LPT adapter is in use by another program. Close that program and try again.";
+
+/* The process has an adapter: that one, or one that was not there before
+   (the same adapter, moved to another USB port). */
+static int select_bound(Usb2lptAdapter *list, int n, Usb2lptAdapter *found, char *why, int why_size)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (usb2lpt_same_adapter(list[i].instance, bound)) {
+            if (!usb2lpt_claim(&list[i])) {
+                _snprintf(why, (size_t)why_size, "%s", IN_USE_TEXT);
+                return 0;
+            }
+            *found = list[i];
+            return 1;
+        }
+    for (i = 0; i < n; i++)
+        if (!in_list(others, other_count, list[i].instance) && usb2lpt_claim(&list[i])) {
+            *found = list[i];
+            return 1;
+        }
+    _snprintf(why, (size_t)why_size, n ?
+              "The USB2LPT adapter this program uses is not plugged in. Another one is, but it may belong "
+              "to another LabTool-48. To use that one, close this program and start it again." :
+              "No supported USB2LPT 1.7 (FX2) adapter is plugged in.");
+    return -1;
+}
+
+/* The process's first adapter: the remembered one if it is free. If it is
+   in use, any free one. If it is missing (or has no Driver Board): the only
+   one left, or ask. */
+static int select_first(U48Usb *u, Usb2lptAdapter *list, int n, Usb2lptAdapter *found, char *why, int why_size)
+{
+    Instance saved;
+    int i, pick, usable, free_count, first_free, saved_at, tries;
+
+    read_saved(saved);
+    for (tries = 0; tries < MAX_ADAPTERS; tries++) {    /* again if another program is quicker */
+        usable = free_count = 0;
+        first_free = saved_at = -1;
+        for (i = 0; i < n; i++) {
+            if (in_list(rejected, rejected_count, list[i].instance)) continue;
+            usable++;
+            if (saved[0] && usb2lpt_same_adapter(list[i].instance, saved)) saved_at = i;
+            if (usb2lpt_in_use(&list[i])) continue;
+            free_count++;
+            if (first_free < 0) first_free = i;
+        }
+        if (!free_count) {
+            _snprintf(why, (size_t)why_size, "%s", usable <= 1 ? IN_USE_TEXT :
+                      "All USB2LPT adapters are in use by other programs. Close one of them and try again.");
+            return 0;
+        }
+        pick = first_free;
+        save_choice = !saved[0];
+        if (saved_at >= 0) {
+            if (!usb2lpt_in_use(&list[saved_at])) pick = saved_at;
+        } else if (saved[0] && free_count == 1) {
+            save_choice = usable == 1;
+        } else if (saved[0] && u->confirm) {
+            for (pick = -1, i = 0; i < n && pick < 0; i++) {
+                char text[900];
+                if (in_list(rejected, rejected_count, list[i].instance) || usb2lpt_in_use(&list[i])) continue;
+                _snprintf(text, sizeof text, "The USB2LPT adapter this program used last time is not available, "
+                          "and several others are plugged in.\n\nUse this one from now on?\n\n%ls\n%ls\n\n"
+                          "No: the next one.", list[i].name, list[i].instance);
+                text[sizeof text - 1] = 0;
+                if (u->confirm(text)) pick = i;
+            }
+            if (pick < 0) {
+                why[0] = 0;         /* the user wants none of them */
+                return 0;
+            }
+            save_choice = 1;
+        }
+        if (usb2lpt_claim(&list[pick])) {
+            *found = list[pick];
+            return 1;
+        }
+    }
+    _snprintf(why, (size_t)why_size, "%s", IN_USE_TEXT);
+    return 0;
+}
+
+/* Finds and claims the adapter to connect to. Returns 1, -1 if it is not
+   plugged in, 0 if it cannot be used (reason in why). */
+static int select_adapter(U48Usb *u, Usb2lptAdapter *found, char *why, int why_size)
+{
+    Usb2lptAdapter list[MAX_ADAPTERS];
+    int n = list_adapters(list);
+    if (bound[0]) return select_bound(list, n, found, why, why_size);
+    if (n == 0) {
+        _snprintf(why, (size_t)why_size, "No supported USB2LPT 1.7 (FX2) adapter is plugged in.");
+        return -1;
+    }
+    return select_first(u, list, n, found, why, why_size);
+}
+
+/* Also called by the Retry / Ignore box's thread, while this one waits. */
 int u48_usb_adapter_present(void)
 {
-    return find_adapter(NULL);
+    Usb2lptAdapter list[MAX_ADAPTERS];
+    int n = list_adapters(list), i;
+    if (!bound[0]) return n > 0;
+    for (i = 0; i < n; i++)
+        if (usb2lpt_same_adapter(list[i].instance, bound)
+            || (!in_list(others, other_count, list[i].instance) && !usb2lpt_in_use(&list[i])))
+            return 1;
+    return 0;
+}
+
+/* Connected: this is the process's adapter from now on. */
+static void bind_adapter(const Usb2lptAdapter *a)
+{
+    if (bound[0] && !usb2lpt_same_adapter(bound, a->instance)) {
+        Instance saved;
+        LOG(("u48: the adapter has moved: was %ls\n", bound));
+        read_saved(saved);
+        if (usb2lpt_same_adapter(saved, bound)) write_saved(a->instance);
+        usb2lpt_release(bound);
+    }
+    wcscpy(bound, a->instance);
+    note_others();
+    LOG(("u48: using adapter %ls\n", bound));
 }
 
 /* The stock firmware in RAM against the boot EEPROM. The EEPROM image is
@@ -233,21 +418,15 @@ static int check_stock(HANDLE h, int known_build, int read_eeprom, char *why, in
     return 0;
 }
 
-/* Opens the first supported adapter, loads the extension if it is not
-   there, posts the reads. Returns 1, -1 if no adapter is plugged in, 0 on
-   another failure (reason in why). */
-static int connect(U48Usb *u, char *why, int why_size)
+/* Opens the claimed adapter, loads the extension if it is not there, posts
+   the reads. Returns 1, or 0 with the reason in why. */
+static int connect_to(U48Usb *u, const Usb2lptAdapter *adapter, char *why, int why_size)
 {
-    static Usb2lptAdapter adapter;
     HANDLE h;
     BYTE usbcs = 0;
     int i, known_build;
 
-    if (!find_adapter(&adapter)) {
-        _snprintf(why, (size_t)why_size, "No supported USB2LPT 1.7 (FX2) adapter is plugged in.");
-        return -1;
-    }
-    h = usb2lpt_open(&adapter);
+    h = usb2lpt_open(adapter);
     if (h == INVALID_HANDLE_VALUE) {
         _snprintf(why, (size_t)why_size, "The USB2LPT adapter could not be opened (Win32 error %lu).",
                   (unsigned long)GetLastError());
@@ -295,6 +474,21 @@ static int connect(U48Usb *u, char *why, int why_size)
     return 1;
 }
 
+/* Finds the adapter and connects to it. Returns 1, -1 if it is not plugged
+   in, 0 on another failure (reason in why). */
+static int connect(U48Usb *u, char *why, int why_size)
+{
+    static Usb2lptAdapter adapter;
+    int r = select_adapter(u, &adapter, why, why_size);
+    if (r != 1) return r;
+    if (!connect_to(u, &adapter, why, why_size)) {
+        if (!usb2lpt_same_adapter(adapter.instance, bound)) usb2lpt_release(adapter.instance);
+        return 0;
+    }
+    bind_adapter(&adapter);
+    return 1;
+}
+
 /* Closes the handle of an adapter that has gone. Its posted reads have
    failed or are cancelled; closing a handle with reads still pending would
    hang until the adapter is unplugged, so they are waited for first. */
@@ -310,6 +504,7 @@ static void disconnect(U48Usb *u)
     }
     CloseHandle(u->h);
     u->h = INVALID_HANDLE_VALUE;
+    note_others();                  /* plugged in since connecting */
 }
 
 /* After a failed or timed-out call: has the adapter gone? err is the
@@ -547,8 +742,60 @@ static int usb_reload(void *ctx)
     return 1;
 }
 
+/* ---- Adapters without a Driver Board ------------------------------------------------- */
+/* Is there another free adapter that has not been tried? */
+static int untried_adapter(void)
+{
+    Usb2lptAdapter list[MAX_ADAPTERS];
+    int n = list_adapters(list), i;
+    for (i = 0; i < n; i++)
+        if (!usb2lpt_same_adapter(list[i].instance, bound)
+            && !in_list(rejected, rejected_count, list[i].instance) && !usb2lpt_in_use(&list[i]))
+            return 1;
+    return 0;
+}
+
+int u48_usb_has_next(U48Usb *u)
+{
+    return !settled && u->h != INVALID_HANDLE_VALUE && rejected_count < MAX_ADAPTERS
+           && (rejected_count > 0 || untried_adapter());
+}
+
+int u48_usb_next(U48Usb *u)
+{
+    char why[400];
+    Instance saved;
+    int untried = untried_adapter();
+
+    LOG(("u48: no Driver Board on %ls\n", bound));
+    finish_reads(u);
+    CloseHandle(u->h);
+    u->h = INVALID_HANDLE_VALUE;
+    usb2lpt_release(bound);
+    wcscpy(rejected[rejected_count++], bound);
+    bound[0] = 0;
+    other_count = 0;
+    if (untried && connect(u, why, sizeof why) == 1) return 1;
+
+    /* None has one: back to the first, which is the one to report */
+    wcscpy(bound, rejected[0]);
+    rejected_count = 0;
+    read_saved(saved);
+    save_choice = !saved[0];
+    if (connect(u, why, sizeof why) != 1) LOG(("u48: %s\n", why));
+    return 0;
+}
+
+void u48_usb_keep(U48Usb *u)
+{
+    (void)u;
+    settled = 1;
+    if (save_choice) write_saved(bound);
+    save_choice = 0;
+}
+
 /* ---- Opening and closing ------------------------------------------------------------- */
-U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size)
+U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *why, int why_size)
 {
     U48Usb *u;
     int i, r;
@@ -560,6 +807,8 @@ U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, char *why, int why_size)
     u->h = INVALID_HANDLE_VALUE;
     u->ask = ask;
     u->tell = tell;
+    u->confirm = confirm;
+    rejected_count = 0;
     u->write_ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     for (i = 0; i < READS; i++) u->reads[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     u->transport.ctx = u;

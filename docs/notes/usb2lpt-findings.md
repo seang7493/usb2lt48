@@ -176,6 +176,15 @@ Derived:
   number. Read buffer = exactly one max packet. Full-speed caveat: avoid
   replies of exactly 64 bytes (or send a ZLP) if the buffer stays 512.
 
+## Opening an adapter twice (2026-12-04)
+
+- USB2LPT.SYS ignores the share mode: a second CreateFile with share mode 0
+  succeeds while the first handle is open. The shim and the tools keep each
+  other out themselves (shim spec section 2, "One program per adapter").
+  Tried: a loopback stress run and a DLL session were not disturbed while
+  other tools and a second DLL instance were refused; a killed program
+  frees the adapter.
+
 ## Stress test in loopback (2026-11-25, `usb2lt48_stress`, extension v0.3)
 
 - Mixed packets (random operations plus edge sizes 4, 5, 63, 64, 65,

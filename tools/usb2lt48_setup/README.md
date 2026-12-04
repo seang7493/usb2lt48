@@ -59,6 +59,7 @@ installer, ask for elevation and install for the wrong user.
    | Start menu, `USB2LT48\<Name>` | shortcut to the launcher, with the application's icon |
    | Desktop (if the user says yes) | the same shortcut |
    | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\USB2LT48 <Name>` | the Add/Remove Programs entry |
+   | `HKCU\Software\USB2LT48\Adapters` | the adapter each program uses (written by the shim, removed on uninstall) |
 
    Running setup again over an installation replaces its files.
 6. Offers to start the application.

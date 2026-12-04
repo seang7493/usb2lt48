@@ -38,7 +38,7 @@ XP_API = {
         HeapReAlloc HeapSize InitializeCriticalSection InitializeCriticalSectionAndSpinCount
         InterlockedExchange IsDebuggerPresent IsProcessorFeaturePresent IsValidCodePage
         LCMapStringW LeaveCriticalSection LoadLibraryA LoadLibraryExA LoadLibraryExW LoadResource
-        LocalFileTimeToFileTime LockResource MultiByteToWideChar OpenProcess
+        LocalFileTimeToFileTime LockResource MultiByteToWideChar OpenEventW OpenProcess
         QueryPerformanceCounter QueryPerformanceFrequency RaiseException ReadConsoleW ReadFile
         RemoveDirectoryA ResetEvent ResumeThread RtlUnwind SetConsoleCtrlHandler SetEndOfFile
         SetEnvironmentVariableA SetEnvironmentVariableW SetEvent SetFilePointerEx SetFileTime
@@ -49,7 +49,10 @@ XP_API = {
         GetModuleHandleExW InitializeSListHead InterlockedFlushSList
         DecodePointer EncodePointer
     """,                        # last line: XP SP2
-    "advapi32.dll": "RegCloseKey RegCreateKeyExA RegDeleteKeyA RegOpenKeyExW RegSetValueExA",
+    "advapi32.dll": """
+        RegCloseKey RegCreateKeyExA RegCreateKeyExW RegDeleteKeyA RegDeleteValueA RegDeleteValueW RegOpenKeyExA
+        RegOpenKeyExW RegQueryInfoKeyA RegQueryValueExW RegSetValueExA RegSetValueExW
+    """,
     "comdlg32.dll": "GetOpenFileNameA",
     "ole32.dll": "CoCreateInstance CoInitialize CoUninitialize",
     "setupapi.dll": """

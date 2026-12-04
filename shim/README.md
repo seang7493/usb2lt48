@@ -169,6 +169,24 @@ firmware in RAM is compared with its copy in the boot EEPROM
 the shim stops and asks for the adapter to be unplugged and plugged in
 again.
 
+## Several programs, several adapters
+
+USB2LPT.SYS does not keep a second program off an adapter, so the shim and
+the tools do (`usb2lpt_claim`; rules in shim spec section 2): one process
+per adapter, until it ends. A second instance of the application takes the
+next free adapter; with none free, KP_OPEN fails with "in use by another
+program". Copies of the shim built before 2026-12-04 do not take part:
+install them again.
+
+The adapter is remembered for each program file, in
+`HKCU\Software\USB2LT48\Adapters` (delete the value to forget it), as
+Windows' device instance ID: tied to the adapter's serial number, or
+without one to the USB port, not to the LT48 behind it.
+
+`build\test_adapters.exe` tests the choice with simulated adapters. Not
+tried: two real adapters, and how the application takes a KP_OPEN refused
+because the adapter is in use.
+
 ## When the adapter disappears
 
 USB2LPT.SYS fails every call on the old handle at once once the adapter

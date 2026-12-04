@@ -36,7 +36,7 @@
 
 typedef struct {
     WCHAR path[512];                        /* device interface path, for CreateFileW */
-    WCHAR instance[MAX_DEVICE_ID_LEN];      /* for display only: instance IDs are opaque */
+    WCHAR instance[MAX_DEVICE_ID_LEN];      /* opaque: only compared as a whole (usb2lpt_same_adapter) */
     WCHAR name[128];                        /* friendly name, e.g. "USB2LPT (LPT1)" */
     WCHAR hwids[USB2LPT_HWIDS_CHARS];       /* hardware ID list (multi-string) */
     int supported;                          /* 1 = accepted hardware ID; firmware not yet checked */
@@ -71,12 +71,33 @@ Usb2lptDriverState usb2lpt_driver_state(void);
 void usb2lpt_print_adapter(int index, const Usb2lptAdapter *a);
 
 /* Picks an adapter: the given index, or with index < 0 the first supported
-   one. Prints the list and, on failure, the reason. Returns the chosen
-   index, or -1. */
+   one no other program uses, and claims it. Prints the list and, on
+   failure, the reason. Returns the chosen index, or -1. */
 int usb2lpt_choose_adapter(Usb2lptAdapter *list, int found, int index);
 
-/* Opens the adapter for OVERLAPPED I/O. INVALID_HANDLE_VALUE on failure. */
+/* Opens the adapter for OVERLAPPED I/O. INVALID_HANDLE_VALUE on failure;
+   GetLastError() is ERROR_BUSY if another program uses it. */
 HANDLE usb2lpt_open(const Usb2lptAdapter *a);
+
+/* ---- One program per adapter ------------------------------------------------
+   USB2LPT.SYS lets any number of programs open an adapter at once, whatever
+   share mode they ask for, so the USB2LT48 programs keep each other out with
+   a named object per adapter. It belongs to the process, not to a thread or
+   a handle: claiming an adapter again is fine, and Windows frees it when
+   the process ends, however it ends. Not thread-safe: one thread at a time. */
+
+/* 1 if the adapter is now (or already was) this process's, 0 if another
+   program uses it. */
+int usb2lpt_claim(const Usb2lptAdapter *a);
+
+/* 1 if another program uses the adapter. Claims nothing. */
+int usb2lpt_in_use(const Usb2lptAdapter *a);
+
+/* Gives a claimed adapter up before the process ends. */
+void usb2lpt_release(const WCHAR *instance);
+
+/* 1 if two instance IDs are the same (whole strings, ignoring case). */
+int usb2lpt_same_adapter(const WCHAR *instance_a, const WCHAR *instance_b);
 
 /* ---- Firmware ------------------------------------------------------------ */
 

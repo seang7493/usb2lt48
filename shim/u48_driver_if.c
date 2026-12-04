@@ -573,6 +573,16 @@ static int ask_retry(const char *text)
     return retry;
 }
 
+/* Several adapters and none remembered (u48_usb.c asks which). */
+static int confirm(const char *text)
+{
+    int yes;
+    log_printf("Asking: %s\n", text);
+    yes = u48_confirm(text);
+    log_printf("Answer: %s\n", yes ? "Yes" : "No");
+    return yes;
+}
+
 static const char RESET_FAILED_TEXT[] =
     "The LabTool-48 did not restart when it was reset through the USB2LT48 Driver Board. "
     "It may not work correctly; if it does not, switch it off and on again.";
@@ -594,7 +604,8 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
     }
     if (!usb) {
-        usb = u48_usb_open(ask_retry, tell, why, sizeof why);
+        int rc;
+        usb = u48_usb_open(ask_retry, tell, confirm, why, sizeof why);
         if (!usb) {
             if (why[0]) show_problem(why);
             kp->hKernelPlugIn = 0;
@@ -610,7 +621,17 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
            KP_CLOSE and KP_OPEN. */
         if (!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET))
             u48_session_request_reset(&session);
-        switch (u48_session_enter(&session)) {
+        rc = u48_session_enter(&session);
+        /* Perhaps an adapter used as a printer port: try the others */
+        while (rc == RC_NO_DRIVER_BOARD && u48_usb_has_next(usb)) {
+            int found;
+            u48_session_leave(&session);
+            found = u48_usb_next(usb);
+            rc = u48_session_enter(&session);
+            if (!found) break;
+        }
+        if (rc == RC_SUCCESS || rc == RC_LT48_UNPOWERED || rc == RC_LT48_RESET_FAILED) u48_usb_keep(usb);
+        switch (rc) {
         case RC_SUCCESS: break;
         case RC_LT48_RESET_FAILED:
             show_problem(RESET_FAILED_TEXT);

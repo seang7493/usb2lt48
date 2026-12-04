@@ -702,6 +702,38 @@ static int uninstall_start(void)
 }
 
 /*
+ * forget_adapters - removes the adapters the shim remembered for the
+ * installed programs (shim/u48_usb.c), and the keys if nothing is left.
+ */
+static void forget_adapters(const char *folder, const Manifest *m)
+{
+    char path[MAX_PATH];
+    DWORD values = 1;
+    HKEY key;
+    int i;
+
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\USB2LT48\\Adapters", 0,
+                      KEY_SET_VALUE | KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    for (i = 0; i < m->count; i++)
+        if (join_path(path, folder, m->files[i])) RegDeleteValueA(key, path);
+    if (RegQueryInfoKeyA(key, NULL, NULL, NULL, NULL, NULL, NULL, &values, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+        values = 1;
+    RegCloseKey(key);
+    if (values) return;
+    RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\USB2LT48\\Adapters");
+    /* the parent too, if it is empty */
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\USB2LT48", 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+    {
+        DWORD subkeys = 1;
+        if (RegQueryInfoKeyA(key, NULL, NULL, NULL, &subkeys, NULL, NULL, &values, NULL, NULL, NULL, NULL)
+            != ERROR_SUCCESS) subkeys = 1;
+        RegCloseKey(key);
+        if (!subkeys && !values) RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\USB2LT48");
+    }
+}
+
+/*
  * uninstall_finish - --uninstall-from: remove what the manifest lists,
  * the shortcuts and the entry. Keeps the manifest and the entry if a
  * file could not be removed, so it can be tried again.
@@ -744,6 +776,7 @@ static int uninstall_finish(const char *folder, DWORD parent_pid)
     }
     sprintf(key_name, "%s%s", UNINSTALL_KEY, m.name);
     RegDeleteKeyA(HKEY_CURRENT_USER, key_name);
+    forget_adapters(folder, &m);
     join_path(path, folder, MANIFEST_NAME);
     DeleteFileA(path);
     if (RemoveDirectoryA(folder)) {

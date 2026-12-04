@@ -105,6 +105,7 @@ tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common 
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped   (also --force-firmware)
 tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
+build\test_adapters.exe                       which adapter the shim uses, simulated adapters (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
 build\lt48_debug.exe ["dac vccp 5.00V" "connect vccp 40" ...]   LT48 hardware debugging: DACs,
                                               routing (break before make), memory; no args = prompt;
@@ -522,6 +523,14 @@ can hang until the adapter is unplugged.
   (`strobes_left`) on every path (`extension-notes.md`). Shim and stress
   tool need 0.27; `usb2lt48_stress --inject-drops N` tries lost packets.
   Self-test, test_shim_hw, timing check and 5 min of LT48 stress pass.
+
+- **One program per adapter** (2026-12-04, owner): USB2LPT.SYS ignores the
+  share mode, so the DLL and the tools claim an adapter with a named event
+  per instance ID, held by the process until it ends (`usb2lpt_claim`).
+  The card lock IOCTL is left alone: how the real one works is not known.
+  The DLL stays with its adapter, remembers it per program (HKCU), takes
+  the next free one if it is in use, and passes over adapters without a
+  Driver Board (shim spec section 2). Not tried: two real adapters.
 
 ## Next steps
 

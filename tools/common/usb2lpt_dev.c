@@ -269,17 +269,22 @@ int usb2lpt_choose_adapter(Usb2lptAdapter *list, int found, int index)
     printf("\n");
 
     if (index < 0) {
-        for (i = 0; i < shown && !list[i].supported; i++)
-            ;
-        if (i == shown) {
+        int supported = 0;
+        for (i = 0; i < shown; i++) {
+            if (!list[i].supported) continue;
+            supported++;
+            if (usb2lpt_claim(&list[i])) return i;
+        }
+        if (supported)
+            fprintf(stderr, "%s in use by another program. Close that program first.\n",
+                    supported == 1 ? "The adapter is" : "All supported adapters are");
+        else
             fprintf(stderr,
                 "No supported adapter found.\n"
                 "USB2LT48 needs the USB2LPT built on the Cypress FX2 (CY7C68013A), e.g. USB2LPT 1.7.\n"
                 "If yours is one, but Windows reports a hardware ID not listed here, add the ID\n"
                 "with the USB2LT48_ACCEPT_HWID environment variable (or --accept-hwid).\n");
-            return -1;
-        }
-        return i;
+        return -1;
     }
     if (index >= shown) {
         fprintf(stderr, "Adapter %d does not exist: %d found\n", index, shown);
@@ -289,11 +294,103 @@ int usb2lpt_choose_adapter(Usb2lptAdapter *list, int found, int index)
         fprintf(stderr, "Adapter %d is not supported: %s\n", index, list[index].verdict);
         return -1;
     }
+    if (!usb2lpt_claim(&list[index])) {
+        fprintf(stderr, "Adapter %d is in use by another program. Close that program first.\n", index);
+        return -1;
+    }
     return index;
+}
+
+/* ===========================================================================
+ * One program per adapter
+ *
+ * The named object is an event nobody waits for: only its existence counts.
+ * "Global" also keeps out another user logged on at the same time; their
+ * object refuses this user's access, which means "in use" as well.
+ * ======================================================================== */
+#define CLAIM_PREFIX L"Global\\USB2LT48 adapter "
+#define MAX_CLAIMS 8
+static struct {
+    WCHAR instance[MAX_DEVICE_ID_LEN];
+    HANDLE object;                          /* NULL = free entry */
+} claims[MAX_CLAIMS];
+
+int usb2lpt_same_adapter(const WCHAR *instance_a, const WCHAR *instance_b)
+{
+    return _wcsicmp(instance_a, instance_b) == 0;
+}
+
+/* The object's name: the instance ID in upper case (object names may be
+   case-sensitive) with '/' for '\', which a name may not contain. */
+static void claim_name(const WCHAR *instance, WCHAR *name)
+{
+    WCHAR *p;
+    wcscpy(name, CLAIM_PREFIX);
+    p = name + wcslen(name);
+    wcscpy(p, instance);
+    for (; *p; p++) {
+        if (*p == L'\\') *p = L'/';
+        else if (*p >= L'a' && *p <= L'z') *p = (WCHAR)(*p - L'a' + L'A');
+    }
+}
+
+static int find_claim(const WCHAR *instance)
+{
+    int i;
+    for (i = 0; i < MAX_CLAIMS; i++)
+        if (claims[i].object && usb2lpt_same_adapter(claims[i].instance, instance)) return i;
+    return -1;
+}
+
+int usb2lpt_claim(const Usb2lptAdapter *a)
+{
+    WCHAR name[MAX_DEVICE_ID_LEN + 40];
+    HANDLE object;
+    int i;
+
+    if (find_claim(a->instance) >= 0) return 1;
+    for (i = 0; i < MAX_CLAIMS && claims[i].object; i++)
+        ;
+    if (i == MAX_CLAIMS) return 0;
+    claim_name(a->instance, name);
+    object = CreateEventW(NULL, TRUE, FALSE, name);
+    if (!object) return 0;                  /* another user's: access denied */
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(object);
+        return 0;
+    }
+    wcscpy(claims[i].instance, a->instance);
+    claims[i].object = object;
+    return 1;
+}
+
+int usb2lpt_in_use(const Usb2lptAdapter *a)
+{
+    WCHAR name[MAX_DEVICE_ID_LEN + 40];
+    HANDLE object;
+
+    if (find_claim(a->instance) >= 0) return 0;
+    claim_name(a->instance, name);
+    object = OpenEventW(SYNCHRONIZE, FALSE, name);
+    if (!object) return GetLastError() != ERROR_FILE_NOT_FOUND;
+    CloseHandle(object);
+    return 1;
+}
+
+void usb2lpt_release(const WCHAR *instance)
+{
+    int i = find_claim(instance);
+    if (i < 0) return;
+    CloseHandle(claims[i].object);
+    claims[i].object = NULL;
 }
 
 HANDLE usb2lpt_open(const Usb2lptAdapter *a)
 {
+    if (!usb2lpt_claim(a)) {
+        SetLastError(ERROR_BUSY);
+        return INVALID_HANDLE_VALUE;
+    }
     return CreateFileW(a->path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                        OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
 }
