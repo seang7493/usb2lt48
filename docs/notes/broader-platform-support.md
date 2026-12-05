@@ -2,7 +2,8 @@
 
 Status: ideas only (owner, 2026-12-05). Nothing decided, nothing written
 or tried. Direction liked by the owner: a native Linux USB helper (option
-3 below), as the path to Wine, native Linux programs and more programmers.
+3 below), as the path to Wine, native Linux programs and more programmers,
+and to an adapter used over the network from any OS.
 
 ## Where we are
 
@@ -120,6 +121,55 @@ First experiment, before any code: `test_shim.exe` and
 `test_adapters.exe` under Wine (no hardware), then the application
 through `usb2lt48_run`, which should start and show the "no adapter" box.
 That checks the launcher, the import table patch and the GUI.
+
+## Over the network
+
+Idea (owner, 2026-12-05): the helper on a small Linux box (a NUC, a
+Raspberry Pi) next to the programmer, every client (the Windows shim,
+Wine, macOS, native programs) reaching it over the LAN. With the socket
+interface of option 3 this costs little more than a remote address.
+
+- Timing: all pin timing and Busy timeouts run in the FX2, so network
+  jitter cannot cause a bad strobe or a false timeout on the LT48. The
+  box needs nothing real-time.
+- Speed: the application makes one synchronous call per transfer, so
+  each reply costs a round trip: wired LAN about 0.2..0.5 ms on top of
+  ~260 us of USB (DataMan-48's 488-transfer EEPROM read: roughly 0.25 s
+  more). Bulk work with 3 packets in flight hardly changes. Wi-Fi works
+  but is slower and jumpier: the shim's reply timeouts need margin.
+- Failures: a lost link is handled like an unplug (timeout at the first
+  unconfirmed wait, the Retry / Ignore box: to the application a pulled
+  parallel cable). The idle watcher's reconnect becomes a reconnect to
+  the server.
+- Security: a network service that can switch programming voltages onto
+  a socket.
+  - Off by default; listens only when configured, only on the LAN.
+  - A shared key or pairing, or no invented protocol at all: SSH port
+    forwarding to a helper that listens on localhost only.
+  - One client at a time (the claim rule across the network).
+  - The helper itself refuses EEPROM and feature register writes,
+    whatever a client sends.
+- Finding the server: an address in the registry or an env var first,
+  maybe mDNS later. The server reports the adapter's own ID strings; the
+  shim compares them whole as before.
+
+### Trying it without new hardware
+
+- **USB/IP, no code**: Linux `usbip` exports the adapter, usbip-win2
+  attaches it on Windows as if local, so the stock `USB2LPT.SYS` and our
+  whole Windows stack run against a remote adapter. Shows the latency and
+  whether AbortPipe survives the trip. Check usbip-win2's driver signing
+  and stability first. If good enough it may cover the Windows case on
+  its own; the helper is still needed for Wine, macOS and native programs.
+- **WSL2 + usbipd-win** (the opposite direction: Windows exports a local
+  USB device to WSL2 over USB/IP): the real Linux helper with libusb on
+  this PC, no second machine. Exercises libusb, hotplug and USB/IP too.
+- **A Windows build of the helper** (on `usb2lpt_dev.c` and the stock
+  driver) with a Linux VM as the client over the virtual network: tests
+  the socket protocol and the client side without USB passthrough. It
+  also lets other machines use an adapter plugged into a Windows PC.
+- A VM with USB passthrough (VirtualBox, VMware; Hyper-V has none) for
+  the Linux helper: works too, one more USB layer to doubt.
 
 ## Layers for what comes after
 
