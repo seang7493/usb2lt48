@@ -77,8 +77,10 @@ If the listing shows the bare board, look for the CY7C68013A, the large
 chip in the [photo below](#driver-board). The SSOP package (shown) and the
 QFN package are equally good.
 
-**What to avoid.** Some adapters sold as "USB2LPT" are plain USB printer
-adapters, which cannot be used here. If the listing doesn't show the
+**What to avoid.** Other USB2LPT releases will not work: each release is
+built around a different microcontroller, and USB2LT48 needs the CY7C68013A
+of Release 1.7. Some adapters sold as "USB2LPT" are plain USB printer
+adapters, which cannot be used here either. If the listing doesn't show the
 features above, ask the seller whether the adapter has a CY7C68013A.
 
 **When it arrives.** Most adapters are already programmed: install the
@@ -87,10 +89,10 @@ it doesn't, [docs/usb2lpt-bringup.md](docs/usb2lpt-bringup.md) shows how to
 tell what you have, and how to program a blank board. That also works for a
 CY7C68013A development board.
 
-The project has been tested only on a Release 1.7 with the stock firmware
-of 2011-09-22. The shim checks for that firmware, and loads on any other
-only with `--force-firmware`. A clone's wiring to the D-Sub connector may
-differ from the Release 1.7 schematic. Reports are welcome.
+The stock firmware should be the build of 2011-09-22. The shim checks for
+it, and loads on any other only with `--force-firmware`. A clone's wiring
+to the D-Sub connector may differ from the Release 1.7 schematic. Reports
+are welcome.
 
 ### Driver Board
 
