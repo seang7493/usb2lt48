@@ -174,6 +174,14 @@ The stress test on Linux (same options except `--index` and
 gcc -Wall -Wextra -O2 -I tools/linux -o /tmp/usb2lt48/usb2lt48_stress tools/usb2lt48_stress/usb2lt48_stress.c tools/linux/usb2lpt_dev_linux.c $(pkg-config --cflags --libs libusb-1.0)
 ```
 
+The LT48 stress test on Linux runs the shim's core and session directly
+over a libusb transport (`tools/linux/u48_usb_linux.c`; no DLL, no
+driver interface; loads build/usb2lt48.hex, or `--extension HEX`):
+
+```
+gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c $(pkg-config --cflags --libs libusb-1.0)
+```
+
 `u48_ext.c` builds unchanged on both: `u48_ext.h` takes
 `tools/linux/usb2lpt_dev_linux.h` (the same calls through libusb)
 when not `_WIN32`. The self-test table is shared in

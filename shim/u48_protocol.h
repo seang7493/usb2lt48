@@ -6,7 +6,11 @@
 
 typedef unsigned char  u8;
 typedef unsigned short u16;
+#ifdef _WIN32
 typedef unsigned long  u32;
+#else
+typedef unsigned int   u32;         /* 32 bits, as on Windows: the core relies on it */
+#endif
 
 /* ReturnCode values (section 4.6) */
 #define RC_SUCCESS          0x00

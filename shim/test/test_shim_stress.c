@@ -22,17 +22,28 @@
  *
  * Usage: test_shim_stress [--seconds N] [--seed S]   (Ctrl+C stops)
  * The LT48's LEDs are orange while it runs and green when it has finished.
- * The LT48's LEDs are orange while it runs and green when it has finished.
  * Needs: the extension loaded, the Driver Board and a powered LT48, and
  * usb2lt48.dll next to this program.
+ *
+ * On Linux the same rounds run through the shim's session directly (no
+ * DLL, no driver interface) over the libusb transport
+ * (tools/linux/u48_usb_linux.c), which loads the extension from
+ * build/usb2lt48.hex (--extension HEX or USB2LT48_EXTENSION), from the
+ * repository root:
+ *   gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common
+ *       -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c
+ *       shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c
+ *       tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c
+ *       $(pkg-config --cflags --libs libusb-1.0)
  */
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <winioctl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winioctl.h>
 
 #define WINDRVR_IOCTL(n) ((DWORD)CTL_CODE(0x8000 + 5432, 0x0901 + (n), METHOD_NEITHER, FILE_ANY_ACCESS))
 #define IOCTL_1A_KP_OPEN           WINDRVR_IOCTL(0x1A)
@@ -53,6 +64,22 @@ typedef struct {
 typedef HANDLE (WINAPI *CreateFileA_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef BOOL (WINAPI *DeviceIoControl_t)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
 typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
+#else
+#include "u48_usb_linux.h"
+#include <signal.h>
+#include <time.h>
+typedef unsigned char BYTE;
+typedef unsigned short WORD;
+typedef unsigned long DWORD;        /* as on Windows, for the %lu formats */
+/* The fields of LtTransfer_t this test uses, in native layout: nothing
+   crosses a driver interface here. */
+typedef struct {
+    DWORD ReturnData_ResumeData;
+    DWORD PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3;
+    BYTE *BufferPtr; WORD TestVecSize, RequestSize; DWORD CheckFailed;
+    BYTE CheckBitsActual, CheckBitsIgnore;
+} LtTransfer_t;
+#endif
 
 #define PADDING     0xD0            /* as the vendor's application: harmless as an
                                        opcode (50h needs AA 55) and as FPGA data
@@ -62,12 +89,19 @@ typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
 #define LED_ORANGE  0x01            /* LABTOOL_OP_40 bits */
 #define LED_GREEN   0x04
 
+#ifdef _WIN32
 static CreateFileA_t u48_CreateFileA;
 static DeviceIoControl_t u48_DeviceIoControl;
 static CloseHandle_t u48_CloseHandle;
 static HANDLE drv;
 static DWORD plugin;
 static volatile LONG stop_requested;
+static LARGE_INTEGER freq;
+#else
+static U48UsbLinux *usb;
+static U48Session session;
+static volatile sig_atomic_t stop_requested;
+#endif
 static DWORD rng = 1;
 
 enum { R_ECHO38, R_VECTORS, R_VER2E, R_VER35, R_ECHO23, ROUND_TYPES };
@@ -79,7 +113,6 @@ static struct {
 } stats[ROUND_TYPES];
 static unsigned long planted, caught, failures_described;
 static BYTE version_ref[VERSION_LEN];
-static LARGE_INTEGER freq;
 
 static DWORD rnd(void)                         /* xorshift32 */
 {
@@ -89,6 +122,7 @@ static DWORD rnd(void)                         /* xorshift32 */
     return rng;
 }
 
+#ifdef _WIN32
 static BOOL WINAPI on_ctrl_c(DWORD type)
 {
     (void)type;
@@ -113,6 +147,56 @@ static DWORD kp_call(DWORD tt, LtTransfer_t *t)
     u48_DeviceIoControl(drv, IOCTL_1C_KP_CALL, &call, sizeof call, NULL, 0, &n, NULL);
     return call.dwResult;
 }
+#else
+static void on_signal(int sig)
+{
+    (void)sig;
+    stop_requested = 1;
+}
+
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
+static void log_to_stderr(const char *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    vfprintf(stderr, format, ap);
+    va_end(ap);
+}
+
+/* A hardware TT straight to the session, as the driver interface's
+   kp_call does with the application's LtTransfer_t. */
+static DWORD kp_call(DWORD tt, LtTransfer_t *t)
+{
+    U48Transfer x;
+    DWORD result;
+    memset(&x, 0, sizeof x);
+    x.return_data = t->ReturnData_ResumeData;
+    x.padding_byte = (u8)t->PaddingByte;
+    x.opcode_byte = (u8)t->OpcodeByte;
+    x.param[0] = (u8)t->ParamByte_1;
+    x.param[1] = (u8)t->ParamByte_2;
+    x.param[2] = (u8)t->ParamByte_3;
+    x.buffer = t->BufferPtr;
+    x.test_vec_size = t->TestVecSize;
+    x.request_size = t->RequestSize;
+    x.check_failed = t->CheckFailed;
+    x.check_bits_actual = t->CheckBitsActual;
+    x.check_bits_ignore = t->CheckBitsIgnore;
+    result = u48_session_transfer(&session, (int)tt, &x);
+    t->ReturnData_ResumeData = x.return_data;
+    t->BufferPtr += x.buffer_advance;
+    t->RequestSize = x.request_size;
+    t->CheckFailed = x.check_failed;
+    t->CheckBitsActual = x.check_bits_actual;
+    return result;
+}
+#endif
 
 static DWORD fixed(DWORD tt, BYTE op, BYTE p1, BYTE p2, BYTE p3, BYTE *returned)
 {
@@ -296,20 +380,37 @@ static int round_echo23(void)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
     HMODULE dll;
     WD_KERNEL_PLUGIN kp;
     LTPortSpec_t port = { 0x378, 20000 };
+    DWORD n, seed = GetTickCount() | 1;
+#else
+    const char *hex_path = "build/usb2lt48.hex";
+    char why[600];
+    int rc;
+    DWORD seed = (DWORD)time(NULL) | 1;
+#endif
     double seconds = 60, start, last_report, now;
     unsigned long total = 0, total_failures = 0;
-    DWORD n, seed = GetTickCount() | 1;
     int i;
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0) | 1;
-        else { printf("usage: test_shim_stress [--seconds N] [--seed S]\n"); return 2; }
+#ifndef _WIN32
+        else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
+#endif
+        else { printf("usage: test_shim_stress [--seconds N] [--seed S]%s\n",
+#ifdef _WIN32
+                      ""
+#else
+                      " [--extension HEX]"
+#endif
+                      ); return 2; }
     }
     rng = seed;
+#ifdef _WIN32
     QueryPerformanceFrequency(&freq);
     SetConsoleCtrlHandler(on_ctrl_c, TRUE);
 
@@ -327,6 +428,25 @@ int main(int argc, char **argv)
     u48_DeviceIoControl(drv, IOCTL_1A_KP_OPEN, &kp, sizeof kp, NULL, 0, &n, NULL);
     plugin = kp.hKernelPlugIn;
     if (!plugin) { printf("KP_OPEN failed\n"); return 1; }
+#else
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    u48_log = log_to_stderr;
+    usb = u48_usb_linux_open(hex_path, why, sizeof why);
+    if (!usb) { printf("%s\n", why); return 1; }
+    /* As KP_OPEN, the first in a process: enter the mode with the Driver
+       Board powered, and reset the LT48 (shim spec 5.7). */
+    u48_session_init(&session, u48_usb_linux_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, 20000);
+    u48_session_request_reset(&session);
+    rc = u48_session_enter(&session);
+    if (rc != RC_SUCCESS) {
+        printf("Entering USB2LT48_MODE: ReturnCode %d (7 no Driver Board, 8 LT48 unpowered, "
+               "10 LT48 reset failed)\n", rc);
+        u48_session_leave(&session);
+        u48_usb_linux_close(usb);
+        return 1;
+    }
+#endif
 
     if (fixed(0x1D, 0x00, 0, 0, 0, NULL) != 1 || !round_ver2e(version_ref)
         || memcmp(version_ref, "LabTool-48", 10) != 0) {
@@ -377,8 +497,13 @@ int main(int argc, char **argv)
 
     fixed(0x1D, 0x00, 0, 0, 0, NULL);
     fixed(0x1E, 0x40, LED_GREEN, 0, 0, NULL);
+#ifdef _WIN32
     u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
     u48_CloseHandle(drv);
+#else
+    u48_session_leave(&session);
+    u48_usb_linux_close(usb);
+#endif
     printf(total_failures ? "RESULT: %lu FAILURES\n" : "RESULT: no failures\n", total_failures);
     return total_failures ? 1 : 0;
 }
