@@ -74,34 +74,91 @@ static int hwid_accepted(const char *id)
     return 0;
 }
 
-HANDLE usb2lpt_linux_open(void)
+/* ---------------------------------------------------------------------------
+ * ensure_context - starts libusb once. Returns 1 if it runs.
+ * ------------------------------------------------------------------------ */
+static int ensure_context(void)
+{
+    if (ctx == NULL && libusb_init_context(&ctx, NULL, 0) != 0) {
+        fprintf(stderr, "libusb could not be started\n");
+        ctx = NULL;
+        return 0;
+    }
+    return 1;
+}
+
+/* ---------------------------------------------------------------------------
+ * describe - for an adapter's device: whether it is a USB2LPT, its two
+ * hardware ID forms (with and without REV) and its instance ID
+ * ("usb-BUS-PORT.PORT...", the place it is plugged in). Returns 1 for a
+ * USB2LPT (accepted or not).
+ * ------------------------------------------------------------------------ */
+static int describe(libusb_device *dev, char ids[2][HWID_LEN], char *instance, size_t instance_size)
+{
+    struct libusb_device_descriptor dd;
+    uint8_t ports[8];
+    int n, k;
+    size_t at;
+    if (libusb_get_device_descriptor(dev, &dd) != 0
+        || dd.idVendor != USB2LPT_VID || dd.idProduct != USB2LPT_PID)
+        return 0;
+    snprintf(ids[0], HWID_LEN, "USB\\VID_%04X&PID_%04X&REV_%04X&MI_%02X",
+             dd.idVendor, dd.idProduct, dd.bcdDevice, USB2LPT_INTERFACE);
+    snprintf(ids[1], HWID_LEN, "USB\\VID_%04X&PID_%04X&MI_%02X",
+             dd.idVendor, dd.idProduct, USB2LPT_INTERFACE);
+    at = (size_t)snprintf(instance, instance_size, "usb-%u-", libusb_get_bus_number(dev));
+    n = libusb_get_port_numbers(dev, ports, sizeof ports);
+    for (k = 0; k < n && at < instance_size; k++)
+        at += (size_t)snprintf(instance + at, instance_size - at, k ? ".%u" : "%u", ports[k]);
+    if (n <= 0 && at < instance_size)
+        snprintf(instance + at, instance_size - at, "d%u", libusb_get_device_address(dev));
+    return 1;
+}
+
+static char open_instance[40];
+
+int usb2lpt_linux_list(Usb2lptLinuxAdapter *list, int max)
+{
+    libusb_device **devs = NULL;
+    ssize_t n;
+    int found = 0;
+    if (!ensure_context()) return 0;
+    n = libusb_get_device_list(ctx, &devs);
+    for (ssize_t d = 0; d < n && found < max; d++) {
+        char ids[2][HWID_LEN];
+        Usb2lptLinuxAdapter *a = &list[found];
+        if (!describe(devs[d], ids, a->instance, sizeof a->instance)) continue;
+        if (!hwid_accepted(ids[0]) && !hwid_accepted(ids[1])) continue;
+        snprintf(a->hwid, sizeof a->hwid, "%s", ids[0]);
+        a->high_speed = libusb_get_device_speed(devs[d]) >= LIBUSB_SPEED_HIGH;
+        found++;
+    }
+    if (n >= 0) libusb_free_device_list(devs, 1);
+    return found;
+}
+
+HANDLE usb2lpt_linux_open_instance(const char *instance, int *why)
 {
     libusb_device **list = NULL;
     libusb_device_handle *found = NULL;
     ssize_t n;
-    int seen = 0;
+    int seen = 0, reason = USB2LPT_OPEN_NONE;
 
-    if (ctx == NULL && libusb_init_context(&ctx, NULL, 0) != 0) {
-        fprintf(stderr, "libusb could not be started\n");
+    if (!ensure_context()) {
+        if (why) *why = USB2LPT_OPEN_FAILED;
         return NULL;
     }
     n = libusb_get_device_list(ctx, &list);
     for (ssize_t d = 0; d < n && found == NULL; d++) {
-        struct libusb_device_descriptor dd;
-        char ids[2][HWID_LEN];
+        char ids[2][HWID_LEN], here[40];
         libusb_device_handle *h;
         int rc;
 
-        if (libusb_get_device_descriptor(list[d], &dd) != 0
-            || dd.idVendor != USB2LPT_VID || dd.idProduct != USB2LPT_PID)
-            continue;
+        if (!describe(list[d], ids, here, sizeof here)) continue;
+        if (instance && *instance && strcmp(instance, here) != 0) continue;
         seen++;
-        snprintf(ids[0], HWID_LEN, "USB\\VID_%04X&PID_%04X&REV_%04X&MI_%02X",
-                 dd.idVendor, dd.idProduct, dd.bcdDevice, USB2LPT_INTERFACE);
-        snprintf(ids[1], HWID_LEN, "USB\\VID_%04X&PID_%04X&MI_%02X",
-                 dd.idVendor, dd.idProduct, USB2LPT_INTERFACE);
-        printf("Adapter on bus %u, device %u: %s\n", libusb_get_bus_number(list[d]),
-               libusb_get_device_address(list[d]), ids[0]);
+        printf("Adapter on bus %u, device %u: %s (%s)\n", libusb_get_bus_number(list[d]),
+               libusb_get_device_address(list[d]), ids[0], here);
         if (!hwid_accepted(ids[0]) && !hwid_accepted(ids[1])) {
             printf("  hardware ID not accepted (USB2LT48_ACCEPT_HWID adds one); skipped\n");
             continue;
@@ -109,25 +166,40 @@ HANDLE usb2lpt_linux_open(void)
         rc = libusb_open(list[d], &h);
         if (rc != 0) {
             printf("  cannot open it: %s (a udev rule for the user?)\n", libusb_error_name(rc));
+            reason = USB2LPT_OPEN_FAILED;
             continue;
         }
         rc = libusb_claim_interface(h, USB2LPT_INTERFACE);
         if (rc != 0) {
             printf("  cannot claim interface 0: %s (another program has it?)\n", libusb_error_name(rc));
+            reason = rc == LIBUSB_ERROR_BUSY ? USB2LPT_OPEN_IN_USE : USB2LPT_OPEN_FAILED;
             libusb_close(h);
             continue;
         }
         found = h;
+        snprintf(open_instance, sizeof open_instance, "%s", here);
     }
     if (n >= 0) libusb_free_device_list(list, 1);
     if (found == NULL) {
         if (!seen) fprintf(stderr, "No USB2LPT (%04x:%04x) found.\n", USB2LPT_VID, USB2LPT_PID);
+        if (why) *why = reason;
         libusb_exit(ctx);
         ctx = NULL;
         return NULL;
     }
+    if (why) *why = USB2LPT_OPEN_OK;
     usb2lpt_packet_size(found);
     return found;
+}
+
+HANDLE usb2lpt_linux_open(void)
+{
+    return usb2lpt_linux_open_instance(NULL, NULL);
+}
+
+const char *usb2lpt_linux_instance(void)
+{
+    return open_instance;
 }
 
 void usb2lpt_linux_close(HANDLE h)
@@ -203,6 +275,11 @@ BOOL usb2lpt_eeprom_read(HANDLE h, WORD addr, BYTE *buf, DWORD len)
 void usb2lpt_force_firmware(void)
 {
     force_firmware = 1;
+}
+
+void usb2lpt_force_firmware_set(int on)
+{
+    force_firmware = on;
 }
 
 int usb2lpt_check_firmware(HANDLE h)

@@ -66,6 +66,7 @@ typedef BOOL (WINAPI *DeviceIoControl_t)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, D
 typedef BOOL (WINAPI *CloseHandle_t)(HANDLE);
 #else
 #include "u48_usb_linux.h"
+#include "u48_client.h"
 #include <signal.h>
 #include <time.h>
 typedef unsigned char BYTE;
@@ -100,6 +101,7 @@ static LARGE_INTEGER freq;
 #else
 static U48UsbLinux *usb;
 static U48Session session;
+static U48Client *helper;           /* --helper: the session runs in u48usbd */
 static volatile sig_atomic_t stop_requested;
 #endif
 static DWORD rng = 1;
@@ -188,7 +190,13 @@ static DWORD kp_call(DWORD tt, LtTransfer_t *t)
     x.check_failed = t->CheckFailed;
     x.check_bits_actual = t->CheckBitsActual;
     x.check_bits_ignore = t->CheckBitsIgnore;
-    result = u48_session_transfer(&session, (int)tt, &x);
+    if (helper) {
+        char problem[400];
+        result = u48c_transfer(helper, (int)tt, &x, problem, sizeof problem);
+        if (problem[0]) printf("     helper: %s\n", problem);
+    } else {
+        result = u48_session_transfer(&session, (int)tt, &x);
+    }
     t->ReturnData_ResumeData = x.return_data;
     t->BufferPtr += x.buffer_advance;
     t->RequestSize = x.request_size;
@@ -387,6 +395,7 @@ int main(int argc, char **argv)
     DWORD n, seed = GetTickCount() | 1;
 #else
     const char *hex_path = "build/usb2lt48.hex";
+    int helper_port = 0;
     char why[600];
     int rc;
     DWORD seed = (DWORD)time(NULL) | 1;
@@ -400,12 +409,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0) | 1;
 #ifndef _WIN32
         else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
+        else if (!strcmp(argv[i], "--helper") && i + 1 < argc) helper_port = atoi(argv[++i]);
 #endif
         else { printf("usage: test_shim_stress [--seconds N] [--seed S]%s\n",
 #ifdef _WIN32
                       ""
 #else
-                      " [--extension HEX]"
+                      " [--extension HEX | --helper PORT]"
 #endif
                       ); return 2; }
     }
@@ -432,19 +442,53 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     u48_log = log_to_stderr;
-    usb = u48_usb_linux_open(hex_path, why, sizeof why);
-    if (!usb) { printf("%s\n", why); return 1; }
-    /* As KP_OPEN, the first in a process: enter the mode with the Driver
-       Board powered, and reset the LT48 (shim spec 5.7). */
-    u48_session_init(&session, u48_usb_linux_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, 20000);
-    u48_session_request_reset(&session);
-    rc = u48_session_enter(&session);
-    if (rc != RC_SUCCESS) {
-        printf("Entering USB2LT48_MODE: ReturnCode %d (7 no Driver Board, 8 LT48 unpowered, "
-               "10 LT48 reset failed)\n", rc);
-        u48_session_leave(&session);
-        u48_usb_linux_close(usb);
-        return 1;
+    if (helper_port) {
+        /* The same, through the helper on this machine: claim the first
+           adapter, enter the mode with the LT48 reset. */
+        MpWriter w;
+        U48Reply r;
+        helper = u48c_connect("127.0.0.1", helper_port, "test_shim_stress", why, sizeof why);
+        if (!helper) { printf("%s\n", why); return 1; }
+        mp_w_init(&w);
+        mp_w_array(&w, 2);
+        mp_w_str(&w, "");
+        mp_w_map(&w, 0);
+        if (!u48c_call(helper, "claim", &w, &r) || r.code) {
+            printf("claim: %s (code %d)\n", r.text, r.code);
+            return 1;
+        }
+        printf("Helper: claimed %.*s\n", (int)mp_map_get(r.result, "instance_id")->u.s.len,
+               (const char *)mp_map_get(r.result, "instance_id")->u.s.p);
+        u48c_reply_free(&r);
+        mp_w_free(&w);
+        mp_w_init(&w);
+        mp_w_array(&w, 1);
+        mp_w_map(&w, 1);
+        mp_w_str(&w, "reset_lt48");
+        mp_w_bool(&w, 1);
+        rc = u48c_call(helper, "enter", &w, &r) && !r.code ? (int)mp_get_int(r.result, "return_code", -1) : -1;
+        mp_w_free(&w);
+        u48c_reply_free(&r);
+        if (rc != RC_SUCCESS) {
+            printf("enter: ReturnCode %d\n", rc);
+            u48c_close(helper);
+            return 1;
+        }
+    } else {
+        usb = u48_usb_linux_open(NULL, hex_path, 0, NULL, why, sizeof why);
+        if (!usb) { printf("%s\n", why); return 1; }
+        /* As KP_OPEN, the first in a process: enter the mode with the Driver
+           Board powered, and reset the LT48 (shim spec 5.7). */
+        u48_session_init(&session, u48_usb_linux_transport(usb), MODE_USB2LT48 | MODE_DRIVER_POWER, 20000);
+        u48_session_request_reset(&session);
+        rc = u48_session_enter(&session);
+        if (rc != RC_SUCCESS) {
+            printf("Entering USB2LT48_MODE: ReturnCode %d (7 no Driver Board, 8 LT48 unpowered, "
+                   "10 LT48 reset failed)\n", rc);
+            u48_session_leave(&session);
+            u48_usb_linux_close(usb);
+            return 1;
+        }
     }
 #endif
 
@@ -501,8 +545,14 @@ int main(int argc, char **argv)
     u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
     u48_CloseHandle(drv);
 #else
-    u48_session_leave(&session);
-    u48_usb_linux_close(usb);
+    if (helper) {
+        U48Reply r;
+        if (u48c_call(helper, "release", NULL, &r)) u48c_reply_free(&r);
+        u48c_close(helper);
+    } else {
+        u48_session_leave(&session);
+        u48_usb_linux_close(usb);
+    }
 #endif
     printf(total_failures ? "RESULT: %lu FAILURES\n" : "RESULT: no failures\n", total_failures);
     return total_failures ? 1 : 0;

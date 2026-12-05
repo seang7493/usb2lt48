@@ -42,6 +42,27 @@ DWORD GetLastError(void);
    and reads the packet size. Prints what it finds. NULL on failure. */
 HANDLE usb2lpt_linux_open(void);
 
+/* An adapter with an accepted hardware ID, as usb2lpt_linux_list finds it. */
+typedef struct {
+    char instance[40];          /* "usb-BUS-PORT.PORT...": opaque to everyone else */
+    char hwid[64];              /* USB\VID_xxxx&PID_xxxx&REV_xxxx&MI_00 */
+    int high_speed;
+} Usb2lptLinuxAdapter;
+
+/* Lists up to max accepted adapters (opens none). Returns how many. */
+int usb2lpt_linux_list(Usb2lptLinuxAdapter *list, int max);
+
+/* As usb2lpt_linux_open, for the adapter with this instance ID (NULL or
+   "": the first accepted one that can be claimed). On failure NULL, and
+   *why (may be NULL) is USB2LPT_OPEN_NONE (not plugged in),
+   USB2LPT_OPEN_IN_USE (another program has claimed it) or
+   USB2LPT_OPEN_FAILED. */
+enum { USB2LPT_OPEN_OK, USB2LPT_OPEN_NONE, USB2LPT_OPEN_IN_USE, USB2LPT_OPEN_FAILED };
+HANDLE usb2lpt_linux_open_instance(const char *instance, int *why);
+
+/* The instance ID of an open adapter. */
+const char *usb2lpt_linux_instance(void);
+
 /* Releases interface 0 and closes the adapter (and libusb). */
 void usb2lpt_linux_close(HANDLE h);
 
@@ -57,6 +78,7 @@ void usb2lpt_report_error(HANDLE h, const char *what);
 int usb2lpt_packet_size(HANDLE h);
 int usb2lpt_check_firmware(HANDLE h);
 void usb2lpt_force_firmware(void);
+void usb2lpt_force_firmware_set(int on);    /* for a program that claims more than once */
 BOOL usb2lpt_xram_read(HANDLE h, WORD addr, BYTE *buf, DWORD len);
 BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len);
 BOOL usb2lpt_eeprom_read(HANDLE h, WORD addr, BYTE *buf, DWORD len);

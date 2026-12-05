@@ -200,24 +200,29 @@ static int usb_reload(void *ctx)
 }
 
 /* ---- Opening and closing ----------------------------------------------------------------- */
-U48UsbLinux *u48_usb_linux_open(const char *hex_path, char *why, int why_size)
+U48UsbLinux *u48_usb_linux_open(const char *instance, const char *hex_path, int force_firmware,
+                                int *reason, char *why, int why_size)
 {
     U48UsbLinux *u;
     const char *env = getenv("USB2LT48_EXTENSION");
-    int i, known_build;
+    int i, known_build, why_open, dummy;
 
+    if (!reason) reason = &dummy;
+    *reason = U48L_FAILED;
     u = calloc(1, sizeof *u);
     if (!u) {
         snprintf(why, (size_t)why_size, "out of memory");
         return NULL;
     }
     if (env && *env) hex_path = env;
+    *reason = U48L_EXTENSION_FAILED;
     if (!u48_ext_read_file(&u->extension, hex_path, why, why_size)) goto fail;
     if (u->extension.version < MIN_EXTENSION) {
         snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension must be version 0.27 or later "
                  "(%s is %u.%u).", hex_path, u->extension.version >> 8, u->extension.version & 0xFF);
         goto fail;
     }
+    *reason = U48L_FAILED;
     for (i = 0; i < READS; i++) {
         u->reads[i].t = libusb_alloc_transfer(0);
         if (!u->reads[i].t) {
@@ -225,23 +230,34 @@ U48UsbLinux *u48_usb_linux_open(const char *hex_path, char *why, int why_size)
             goto fail;
         }
     }
-    u->h = usb2lpt_linux_open();
+    u->h = usb2lpt_linux_open_instance(instance, &why_open);
     if (!u->h) {
-        snprintf(why, (size_t)why_size, "No USB2LPT adapter could be opened.");
+        *reason = why_open == USB2LPT_OPEN_NONE ? U48L_NO_ADAPTER
+                : why_open == USB2LPT_OPEN_IN_USE ? U48L_IN_USE : U48L_FAILED;
+        snprintf(why, (size_t)why_size, "%s",
+                 *reason == U48L_NO_ADAPTER ? "No supported USB2LPT 1.7 (FX2) adapter is plugged in."
+                 : *reason == U48L_IN_USE ? "The USB2LPT adapter is in use by another program."
+                 : "The USB2LPT adapter could not be opened.");
         goto fail;
     }
+    usb2lpt_force_firmware_set(force_firmware);
     known_build = usb2lpt_check_firmware(u->h);
     if (!known_build) {
+        *reason = U48L_FIRMWARE_UNKNOWN;
         snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
-                 "(USB2LPT2 of 2011-09-22). To try anyway: USB2LT48_FORCE_FIRMWARE=1.");
+                 "(USB2LPT2 of 2011-09-22).");
         goto fail;
     }
-    if (!check_stock(u, known_build == 1, 1, why, why_size)) goto fail;
+    if (!check_stock(u, known_build == 1, 1, why, why_size)) {
+        *reason = U48L_FIRMWARE_MODIFIED;
+        goto fail;
+    }
     if (u48_ext_matches(u->h, &u->extension)) {
         LOG(("u48: the extension is already loaded\n"));
     } else {
         char load_why[300];
         if (!u48_ext_load(u->h, &u->extension, load_why, sizeof load_why)) {
+            *reason = U48L_EXTENSION_FAILED;
             snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension could not be loaded: %s",
                      load_why);
             goto fail;
@@ -264,11 +280,28 @@ U48UsbLinux *u48_usb_linux_open(const char *hex_path, char *why, int why_size)
     u->transport.prepare = NULL;    /* no reconnection yet */
     post_all(u);
     drain_replies(u);
+    *reason = U48L_OK;
     return u;
 
 fail:
     u48_usb_linux_close(u);
     return NULL;
+}
+
+const char *u48_usb_linux_instance(U48UsbLinux *u)
+{
+    (void)u;
+    return usb2lpt_linux_instance();
+}
+
+unsigned u48_usb_linux_extension_version(U48UsbLinux *u)
+{
+    return u->extension.version;
+}
+
+int u48_usb_linux_high_speed(U48UsbLinux *u)
+{
+    return u->transport.max_packet == 512;
 }
 
 U48Transport *u48_usb_linux_transport(U48UsbLinux *u)
