@@ -2209,17 +2209,19 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
   - **The weak pull is on the LT48, not the probe.** The test read the
     replies with OP_73:
     - Bytes: `seq 00 D0 01 02 02 02 02 02 02 02 01 03 03 03 03 03`. Each
-      reply reads the pin 1 us after its byte, and the bytes are 3.5 us
-      apart.
+      reply reads the pin 1 us after its byte, and the bytes are 5 us
+      apart (10 machine cycles; first written here as 3.5 us, corrected
+      after the scope measured it).
     - Probe in the socket and probe out gave the same row, three times
       each: 01 FFh; the first 02 or 03 after it FFh; every later one FEh.
-    - So the pin is below the reply's threshold within 4.5 us of the 02 or
+    - So the pin is below the reply's threshold within 6 us of the 02 or
       03 even with nothing attached.
     - A probe of 10 MOhm could not pull that fast anyway: that needs about
       35 uA (15 pF, 2.5 V in 1.1 us).
-    - What on the LT48 pulls the pin is not known. Whether the probe's
+    - The pull is the input bias with the pull-up enable off (see "The
+      pull-up DAC and the pull-up enable" below). Whether the probe's
       capacitance slows the fall was not measured: the reply only resolves
-      3.5 us.
+      5 us.
   - The reply still reads the pin, so after a 01, a state 2 or 3 reply
     depends on how long ago the 01 was. This fits the compare replies
     above: FFh while still high, FEh once low.
@@ -2356,4 +2358,28 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     within 0.1 V.
   - Not measured: the input bias's time constant with the enable on, and
     how much current the DAC level can source in state 1.
+- **Rise and fall of an input pin's bias** (CH1 socket pin 1, CH2 socket
+  pin 8 as the trigger; both 10x, ground on the FX2 USB connector shell;
+  10 us/div, 20 ns per sample; 4 STOP shots per case, all alike).
+  - One OP_73 call: `1D 02 02 ... 00 1C` (pin 8 high as the trigger, then
+    pin 1 an input for 65 us), or `1D 01 02 ...` for the fall.
+  - Pin 1 changed exactly 5 us after pin 8, one OP_73 byte (10 machine
+    cycles) later.
+  - Times below are from the 02 write; 10..90 % of the step:
+
+  | Case | Step | 50 % | 63 % | 90 % | 10..90 % |
+  |---|---|---|---|---|---|
+  | Rise, enable on, Vp F | 0.07 -> 5.43 V | 1.1 us | 1.6 us | 4.2 us | 4.0 us |
+  | Rise, enable on, Vp 8 | 0.08 -> 3.63 V | 0.65 us | 0.87 us | 1.4 us | 1.3 us |
+  | Fall, enable off, from state 1 at Vp F | 5.51 -> 0.04 V | 1.0 us | 1.5 us | 4.3 us | 4.2 us |
+
+  - Not a single RC: at Vp 8 the rise is about twice as fast as at Vp F,
+    and at Vp F the last 10 % is slow, approaching about 5.4 V. The cause
+    is not known; the source of the DAC level may be weaker near the top.
+  - The probe adds about 12..15 pF; with nothing attached the edges are
+    presumably a little faster (not measured).
+  - For the device engine: after turning a pin into an input with the
+    pull-up on, wait about 5 us at Vp F before reading it as high
+    (1.5 us at Vp 8). Pulled down, wait about 5 us before reading low.
+    These waits are needed only for a pin nothing drives.
 - Not tried yet: other pins.

@@ -93,7 +93,8 @@ RESTORE_REGISTERS MACRO
 ; LABTOOL_OP_73 - sequence
 ; In:   internal RAM 56h (address offset), 57h (count), 58h.. (bytes)
 ; Out:  internal RAM 68h.. (one reply per byte), 55h = 73h
-; Per byte: write F000h + offset, read it. 7 cycles (3.5 us) per byte.
+; Per byte: write F000h + offset, read it. 10 cycles (5 us) per byte; the
+; read 2 cycles (1 us) after the write (5 us measured on the scope).
 ; =============================================================================
         ORG     4300h
 sequence:
