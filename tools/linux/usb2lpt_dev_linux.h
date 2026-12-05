@@ -18,9 +18,12 @@
 typedef unsigned char BYTE;
 typedef uint16_t WORD;
 typedef uint32_t DWORD;
+typedef unsigned long long ULONGLONG;
 typedef int BOOL;
 typedef libusb_device_handle *HANDLE;
 
+#define LOBYTE(w) ((BYTE)((w) & 0xFF))
+#define HIBYTE(w) ((BYTE)(((w) >> 8) & 0xFF))
 #define _vsnprintf vsnprintf
 
 /* The last libusb error as a positive number (libusb_error_name(-n) gives
@@ -28,6 +31,8 @@ typedef libusb_device_handle *HANDLE;
 DWORD GetLastError(void);
 
 #define USB2LPT_MAX_PACKET 512      /* bulk packet size at high speed */
+#define USB2LPT_EP_OUT     0x02     /* USB2LPT.SYS's pipe 0 */
+#define USB2LPT_EP_IN      0x86     /* USB2LPT.SYS's pipe 1 */
 
 /* ---- Opening ------------------------------------------------------------- */
 
@@ -39,6 +44,13 @@ HANDLE usb2lpt_linux_open(void);
 
 /* Releases interface 0 and closes the adapter (and libusb). */
 void usb2lpt_linux_close(HANDLE h);
+
+/* The libusb context of the open adapter, for asynchronous transfers
+   (libusb_handle_events_timeout_completed). */
+libusb_context *usb2lpt_linux_context(void);
+
+/* Prints "what failed: libusb error name" to stderr. */
+void usb2lpt_report_error(HANDLE h, const char *what);
 
 /* ---- As in usb2lpt_dev.h --------------------------------------------------- */
 

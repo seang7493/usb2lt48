@@ -208,6 +208,28 @@ extension's variables start random after power-on; the self-test's first
 packet (leave with RECOVERY_RESYNC) brings it to a known state, as on
 Windows.
 
+**The loopback stress test from Linux** (same day, extension v0.27,
+high speed): `tools/usb2lt48_stress` now builds on both systems; only
+its I/O is written per system (Linux: libusb async transfers, a pool of
+posted reads, cancelling in place of AbortPipe). All runs without a
+fault, every reply byte checked:
+
+| Run | Packets | Out / in | Result |
+|---|---|---|---|
+| 30 s mixed, depth 4 | 8,873 | 68 / 51 KB/s | no faults |
+| 30 s, injected faults every 97th, timeouts every 89th, lost packets every 83rd | 3,081 | 23 / 16 KB/s | 95 injected, all recovered (285 discarded after them); no faults |
+| 20 s full 512-byte packets, depth 8 | 3,235 | 83 / 83 KB/s | no faults |
+| 600 s mixed, depth 4 | 174,942 (40.0 MB out, 30.3 MB in) | 67 / 51 KB/s | no faults |
+
+Mixed packets run as fast as on Windows (68 / 52 KB/s on 2026-12-04):
+the FX2 sets the pace, not usbip. Reply latency in the 600 s run
+(OUT submitted to reply in, 4 packets in flight): most 10..50 ms, 174
+over 50 ms, the longest 194 ms; no Windows figure from the same run to
+compare. gcc found that `check_reply` returned before setting
+`*injected` for a reply matching no packet in flight, so `recover()`
+read an unset flag (it could count such a recovery as injected); fixed
+for both systems.
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |

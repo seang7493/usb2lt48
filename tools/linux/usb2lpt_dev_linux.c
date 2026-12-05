@@ -11,8 +11,8 @@
 #define USB2LPT_VID          0x16C0
 #define USB2LPT_PID          0x06B3
 #define USB2LPT_INTERFACE    0
-#define EP_OUT               0x02       /* the driver's pipe 0 */
-#define EP_IN                0x86       /* the driver's pipe 1 */
+#define EP_OUT               USB2LPT_EP_OUT
+#define EP_IN                USB2LPT_EP_IN
 
 #define REQUEST_TYPE_VENDOR_OUT 0x40    /* vendor, device, host to device */
 #define REQUEST_TYPE_VENDOR_IN  0xC0    /* vendor, device, device to host */
@@ -140,6 +140,17 @@ void usb2lpt_linux_close(HANDLE h)
         libusb_exit(ctx);
         ctx = NULL;
     }
+}
+
+libusb_context *usb2lpt_linux_context(void)
+{
+    return ctx;
+}
+
+void usb2lpt_report_error(HANDLE h, const char *what)
+{
+    (void)h;
+    fprintf(stderr, "  %s failed: %s\n", what, libusb_error_name(-last_error));
 }
 
 int usb2lpt_packet_size(HANDLE h)

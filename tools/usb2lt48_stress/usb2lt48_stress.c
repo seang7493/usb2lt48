@@ -62,8 +62,22 @@
  *
  * Build (32- or 64-bit; Windows XP and later):
  *   cl /W4 /O2 /I tools\common tools\usb2lt48_stress\usb2lt48_stress.c tools\common\usb2lpt_dev.c
+ * Build on Linux (libusb; the I/O is the one part written per system,
+ * below "The adapter"):
+ *   gcc -Wall -Wextra -O2 -I tools/linux -o usb2lt48_stress \
+ *       tools/usb2lt48_stress/usb2lt48_stress.c tools/linux/usb2lpt_dev_linux.c \
+ *       $(pkg-config --cflags --libs libusb-1.0)
+ *   (--index and --accept-hwid are Windows only; USB2LT48_ACCEPT_HWID works
+ *   on both.)
  */
+#ifdef _WIN32
 #include "usb2lpt_dev.h"
+#else
+#include "usb2lpt_dev_linux.h"
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -462,26 +476,43 @@ static int want_details(void)
     return 1;
 }
 
-/* ---- Timing ------------------------------------------------------------------ */
-static LARGE_INTEGER qpc_freq;
+/* ---- The adapter ------------------------------------------------------------
+   The one part written per system. Both versions give the same calls:
+     now_us()               a monotonic clock in microseconds
+     io_setup(op)           prepares a Read's or a Slot's I/O state
+     post_read(r)           an IN-only read of one packet, left pending
+     send_slot(s)           an OUT-only write of s->pkt, left pending
+     wait_read(r, ms, &n)   1 the read finished (n bytes), 0 not within ms,
+                            -1 it failed
+     wait_write(s, ms)      1 the write finished (ok or not), 0 not within ms
+     finish_write(s)        waits for a write; counts it if it failed
+     abort_write(s)         makes a pending write finish
+     abort_reads()          makes every posted read finish
+     install_stop_handler() Ctrl+C sets stop_requested
+   Windows: USB2LPT.SYS with OVERLAPPED I/O (IOCTL_VLPT_OutIn OUT-only and
+   IN-only, IOCTL_VLPT_AbortPipe). Linux: libusb's asynchronous transfers
+   on EP 02h and 86h; cancelling a transfer takes the place of AbortPipe. */
 
-static double elapsed_us(LARGE_INTEGER from, LARGE_INTEGER to)
-{
-    return (double)(to.QuadPart - from.QuadPart) * 1e6 / (double)qpc_freq.QuadPart;
-}
-
-/* ---- The adapter ------------------------------------------------------------ */
+#ifdef _WIN32
+typedef struct { OVERLAPPED ov; } IoOp;
+#else
 typedef struct {
-    OVERLAPPED ov;
+    struct libusb_transfer *t;
+    volatile int busy;                  /* submitted, not yet completed */
+} IoOp;
+#endif
+
+typedef struct {
+    IoOp op;
     BYTE buf[PACKET_SIZE];
     int posted;
 } Read;
 
 typedef struct {
-    OVERLAPPED ov;
+    IoOp op;
     Packet pkt;
     ULONGLONG number;
-    LARGE_INTEGER sent;
+    double sent;        /* now_us() when the write was submitted */
     int injected;       /* made to fail on purpose */
     double min_us;      /* an injected timeout must take at least this long */
 } Slot;
@@ -492,7 +523,18 @@ static Slot slots[MAX_DEPTH];
 static int depth = 4;
 static int oldest_slot, in_flight, next_read;
 
+#ifdef _WIN32
+/* ---- Windows: USB2LPT.SYS ---------------------------------------------------- */
 static volatile LONG stop_requested;
+static LARGE_INTEGER qpc_freq;
+
+static double now_us(void)
+{
+    LARGE_INTEGER t;
+    if (qpc_freq.QuadPart == 0) QueryPerformanceFrequency(&qpc_freq);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart * 1e6 / (double)qpc_freq.QuadPart;
+}
 
 static BOOL WINAPI on_console_ctrl(DWORD type)
 {
@@ -503,12 +545,23 @@ static BOOL WINAPI on_console_ctrl(DWORD type)
     return FALSE;
 }
 
+static void install_stop_handler(void)
+{
+    SetConsoleCtrlHandler(on_console_ctrl, TRUE);
+}
+
+static int io_setup(IoOp *op)
+{
+    op->ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    return op->ov.hEvent != NULL;
+}
+
 static int post_read(Read *r)
 {
     DWORD dummy = 0;
-    ResetEvent(r->ov.hEvent);
-    r->ov.Internal = r->ov.InternalHigh = 0;
-    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, NULL, 0, r->buf, (DWORD)packet_size, &dummy, &r->ov)
+    ResetEvent(r->op.ov.hEvent);
+    r->op.ov.Internal = r->op.ov.InternalHigh = 0;
+    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, NULL, 0, r->buf, (DWORD)packet_size, &dummy, &r->op.ov)
         && GetLastError() != ERROR_IO_PENDING) {
         usb2lpt_report_error(dev, "Posting an IN-only read");
         st.failed_calls++;
@@ -522,10 +575,10 @@ static int post_read(Read *r)
 static int send_slot(Slot *s)
 {
     DWORD dummy = 0;
-    ResetEvent(s->ov.hEvent);
-    s->ov.Internal = s->ov.InternalHigh = 0;
-    QueryPerformanceCounter(&s->sent);
-    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, s->pkt.out, s->pkt.outlen, NULL, 0, &dummy, &s->ov)
+    ResetEvent(s->op.ov.hEvent);
+    s->op.ov.Internal = s->op.ov.InternalHigh = 0;
+    s->sent = now_us();
+    if (!DeviceIoControl(dev, IOCTL_VLPT_OutIn, s->pkt.out, s->pkt.outlen, NULL, 0, &dummy, &s->op.ov)
         && GetLastError() != ERROR_IO_PENDING) {
         usb2lpt_report_error(dev, "OUT-only write");
         st.failed_calls++;
@@ -536,12 +589,27 @@ static int send_slot(Slot *s)
     return 1;
 }
 
+static int wait_read(Read *r, DWORD timeout_ms, DWORD *n)
+{
+    if (WaitForSingleObject(r->op.ov.hEvent, timeout_ms) != WAIT_OBJECT_0) return 0;
+    r->posted = 0;
+    if (!GetOverlappedResult(dev, &r->op.ov, n, FALSE)) {
+        usb2lpt_report_error(dev, "IN-only read");
+        return -1;
+    }
+    return 1;
+}
+
+static int wait_write(Slot *s, DWORD timeout_ms)
+{
+    return WaitForSingleObject(s->op.ov.hEvent, timeout_ms) == WAIT_OBJECT_0;
+}
+
 /* Waits for a slot's write to finish before the slot is reused. */
 static void finish_write(Slot *s)
 {
     DWORD n;
-    if (WaitForSingleObject(s->ov.hEvent, READ_TIMEOUT_MS) != WAIT_OBJECT_0
-        || !GetOverlappedResult(dev, &s->ov, &n, FALSE))
+    if (!wait_write(s, READ_TIMEOUT_MS) || !GetOverlappedResult(dev, &s->op.ov, &n, FALSE))
         st.failed_calls++;
 }
 
@@ -560,6 +628,13 @@ static void abort_pipe(DWORD pipe)
     CloseHandle(ov.hEvent);
 }
 
+/* AbortPipe(OUT) finishes every pending write, not only this one. */
+static void abort_write(Slot *s)
+{
+    (void)s;
+    abort_pipe(0);
+}
+
 /* Finishes every posted read with AbortPipe(IN). Returns 0 if one would not
    finish (closing the handle may then hang until the adapter is unplugged). */
 static int abort_reads(void)
@@ -568,7 +643,7 @@ static int abort_reads(void)
     abort_pipe(1);
     for (i = 0; i < depth; i++) {
         if (!reads[i].posted) continue;
-        if (WaitForSingleObject(reads[i].ov.hEvent, READ_TIMEOUT_MS) != WAIT_OBJECT_0) {
+        if (WaitForSingleObject(reads[i].op.ov.hEvent, READ_TIMEOUT_MS) != WAIT_OBJECT_0) {
             fprintf(stderr, "A posted read did not finish after AbortPipe(IN).\n");
             ok = 0;
         }
@@ -576,6 +651,137 @@ static int abort_reads(void)
     }
     return ok;
 }
+
+#else
+/* ---- Linux: libusb ------------------------------------------------------------ */
+static volatile sig_atomic_t stop_requested;
+
+static double now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
+}
+
+static void on_signal(int sig)
+{
+    (void)sig;
+    stop_requested = 1;
+}
+
+static void install_stop_handler(void)
+{
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+}
+
+/* Completion callback, run inside libusb_handle_events: the op is done. */
+static void LIBUSB_CALL io_done(struct libusb_transfer *t)
+{
+    ((IoOp *)t->user_data)->busy = 0;
+}
+
+static int io_setup(IoOp *op)
+{
+    op->t = libusb_alloc_transfer(0);
+    op->busy = 0;
+    return op->t != NULL;
+}
+
+/* Runs libusb's events until op has completed or timeout_ms has passed.
+   Returns 1 if it completed. */
+static int io_wait(IoOp *op, DWORD timeout_ms)
+{
+    double deadline = now_us() + timeout_ms * 1000.0;
+    while (op->busy) {
+        struct timeval tv = { 0, 50000 };
+        libusb_handle_events_timeout_completed(usb2lpt_linux_context(), &tv, NULL);
+        if (op->busy && now_us() >= deadline) return 0;
+    }
+    return 1;
+}
+
+static int io_submit(IoOp *op, const char *what)
+{
+    int rc;
+    op->busy = 1;
+    rc = libusb_submit_transfer(op->t);
+    if (rc != 0) {
+        op->busy = 0;
+        fprintf(stderr, "  %s failed: %s\n", what, libusb_error_name(rc));
+        st.failed_calls++;
+        return 0;
+    }
+    return 1;
+}
+
+static int post_read(Read *r)
+{
+    libusb_fill_bulk_transfer(r->op.t, dev, USB2LPT_EP_IN, r->buf, packet_size, io_done, &r->op, 0);
+    r->posted = io_submit(&r->op, "Posting an IN-only read");
+    return r->posted;
+}
+
+static int send_slot(Slot *s)
+{
+    libusb_fill_bulk_transfer(s->op.t, dev, USB2LPT_EP_OUT, s->pkt.out, (int)s->pkt.outlen,
+                              io_done, &s->op, 0);
+    s->sent = now_us();
+    if (!io_submit(&s->op, "OUT-only write")) return 0;
+    st.packets_sent++;
+    st.bytes_out += s->pkt.outlen;
+    return 1;
+}
+
+static int wait_read(Read *r, DWORD timeout_ms, DWORD *n)
+{
+    if (!io_wait(&r->op, timeout_ms)) return 0;
+    r->posted = 0;
+    if (r->op.t->status != LIBUSB_TRANSFER_COMPLETED) {
+        fprintf(stderr, "  IN-only read failed: %s\n", libusb_error_name(r->op.t->status));
+        return -1;
+    }
+    *n = (DWORD)r->op.t->actual_length;
+    return 1;
+}
+
+static int wait_write(Slot *s, DWORD timeout_ms)
+{
+    return io_wait(&s->op, timeout_ms);
+}
+
+/* Waits for a slot's write to finish before the slot is reused. */
+static void finish_write(Slot *s)
+{
+    if (!wait_write(s, READ_TIMEOUT_MS) || s->op.t->status != LIBUSB_TRANSFER_COMPLETED
+        || s->op.t->actual_length != s->op.t->length)
+        st.failed_calls++;
+}
+
+static void abort_write(Slot *s)
+{
+    if (s->op.busy) libusb_cancel_transfer(s->op.t);
+}
+
+/* Cancels every posted read and waits for it. Returns 0 if one would not
+   finish. */
+static int abort_reads(void)
+{
+    int i, ok = 1;
+    for (i = 0; i < depth; i++)
+        if (reads[i].posted && reads[i].op.busy) libusb_cancel_transfer(reads[i].op.t);
+    for (i = 0; i < depth; i++) {
+        if (!reads[i].posted) continue;
+        if (!io_wait(&reads[i].op, READ_TIMEOUT_MS)) {
+            fprintf(stderr, "A posted read did not finish after cancelling it.\n");
+            ok = 0;
+        }
+        reads[i].posted = 0;
+    }
+    return ok;
+}
+#endif
+
 
 /* Puts the extension into USB2LT48_MODE with LOOPBACK from any state
    (RECOVERY_RESYNC: expected a = 0), sets AssertionCheckIgnoreBits to
@@ -632,9 +838,9 @@ static int recover(const char *why, int after_injected)
     if (!abort_reads()) return 0;
     for (i = 0; i < in_flight; i++) {
         Slot *s = &slots[(oldest_slot + i) % depth];
-        if (WaitForSingleObject(s->ov.hEvent, read_timeout_ms) != WAIT_OBJECT_0) {
-            abort_pipe(0);
-            WaitForSingleObject(s->ov.hEvent, READ_TIMEOUT_MS);
+        if (!wait_write(s, read_timeout_ms)) {
+            abort_write(s);
+            wait_write(s, READ_TIMEOUT_MS);
         }
         if (after_injected) st.discarded++; else st.lost++;
     }
@@ -651,12 +857,13 @@ static int recover(const char *why, int after_injected)
 /* Matches a reply to a packet in flight and checks it. Returns 0 if the
    pipeline needs a recovery; *injected is set if that is expected (the
    reply was the error of an injected fault). */
-static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injected)
+static int check_reply(const BYTE *reply, DWORD n, double now, int *injected)
 {
     int k, i;
     Slot *s;
     double us;
 
+    *injected = 0;
     st.bytes_in += n;
     /* A reply starts with the SequenceNumber of its packet's first operation. */
     for (k = 0; k < in_flight && n >= 2; k++)
@@ -673,7 +880,7 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
     for (i = 0; i < k; i++) {
         s = &slots[oldest_slot];
         if (want_details())
-            printf("  Packet #%I64u lost (packet #%I64u answered first)\n",
+            printf("  Packet #%llu lost (packet #%llu answered first)\n",
                    s->number, slots[(oldest_slot + k) % depth].number);
         finish_write(s);
         st.lost++;
@@ -685,14 +892,14 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
     finish_write(s);
     *injected = 0;
     if (s->injected && n == s->pkt.expectlen && memcmp(reply, s->pkt.expect, n) == 0
-        && elapsed_us(s->sent, now) >= s->min_us) {
+        && now - s->sent >= s->min_us) {
         st.injected++;
         *injected = 1;
         oldest_slot = (oldest_slot + 1) % depth;
         in_flight--;
         return 0;
     }
-    us = elapsed_us(s->sent, now);
+    us = now - s->sent;
     for (i = 0; i < N_LATENCY_BINS - 1 && us >= latency_limits_us[i]; i++) {}
     st.latency[i]++;
     if (us > st.latency_max_us) st.latency_max_us = us;
@@ -700,7 +907,7 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
     if (n != s->pkt.expectlen) {
         st.length_errors++;
         if (want_details()) {
-            printf("  Packet #%I64u: reply of %lu bytes, expected %lu\n    got     ",
+            printf("  Packet #%llu: reply of %lu bytes, expected %lu\n    got     ",
                    s->number, (unsigned long)n, (unsigned long)s->pkt.expectlen);
             print_bytes(reply, n);
             printf("\n    expected");
@@ -719,7 +926,7 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
         st.data_errors++;
         st.bit_errors += (ULONGLONG)bits;
         if (want_details())
-            printf("  Packet #%I64u: %lu wrong byte(s), %d bit error(s); first at offset %lu:"
+            printf("  Packet #%llu: %lu wrong byte(s), %d bit error(s); first at offset %lu:"
                    " got %02X, expected %02X (xor %02X)\n",
                    s->number, (unsigned long)bad_bytes, bits, (unsigned long)first,
                    reply[first], s->pkt.expect[first], reply[first] ^ s->pkt.expect[first]);
@@ -744,7 +951,7 @@ static int check_reply(const BYTE *reply, DWORD n, LARGE_INTEGER now, int *injec
 static void print_progress(double seconds)
 {
     double s = seconds > 0 ? seconds : 1;
-    printf("[%6.0f s] packets %I64u  out %.1f MB (%.0f KB/s)  in %.1f MB (%.0f KB/s)  faults %I64u\n",
+    printf("[%6.0f s] packets %llu  out %.1f MB (%.0f KB/s)  in %.1f MB (%.0f KB/s)  faults %llu\n",
            seconds, st.packets_sent,
            st.bytes_out / 1e6, st.bytes_out / 1e3 / s, st.bytes_in / 1e6, st.bytes_in / 1e3 / s,
            faults());
@@ -755,27 +962,27 @@ static void print_summary(double seconds, DWORD seed)
     int i;
     double s = seconds > 0 ? seconds : 1;
     printf("\nSummary after %.1f s (seed %lu, depth %d):\n", seconds, (unsigned long)seed, depth);
-    printf("  packets sent        %I64u (%.0f per second)\n", st.packets_sent, st.packets_sent / s);
-    printf("  replies correct     %I64u\n", st.replies_ok);
-    printf("  bytes out           %I64u (%.0f KB/s)\n", st.bytes_out, st.bytes_out / 1e3 / s);
-    printf("  bytes in            %I64u (%.0f KB/s)\n", st.bytes_in, st.bytes_in / 1e3 / s);
-    printf("  wrong bytes         %I64u replies, %I64u bit errors\n", st.data_errors, st.bit_errors);
-    printf("  wrong lengths       %I64u\n", st.length_errors);
-    printf("  lost packets        %I64u\n", st.lost);
-    printf("  unexpected replies  %I64u\n", st.unexpected);
-    printf("  error ReturnCodes   %I64u\n", st.error_codes);
-    printf("  read timeouts       %I64u\n", st.timeouts);
-    printf("  failed calls        %I64u\n", st.failed_calls);
-    printf("  recoveries          %I64u\n", st.recoveries);
+    printf("  packets sent        %llu (%.0f per second)\n", st.packets_sent, st.packets_sent / s);
+    printf("  replies correct     %llu\n", st.replies_ok);
+    printf("  bytes out           %llu (%.0f KB/s)\n", st.bytes_out, st.bytes_out / 1e3 / s);
+    printf("  bytes in            %llu (%.0f KB/s)\n", st.bytes_in, st.bytes_in / 1e3 / s);
+    printf("  wrong bytes         %llu replies, %llu bit errors\n", st.data_errors, st.bit_errors);
+    printf("  wrong lengths       %llu\n", st.length_errors);
+    printf("  lost packets        %llu\n", st.lost);
+    printf("  unexpected replies  %llu\n", st.unexpected);
+    printf("  error ReturnCodes   %llu\n", st.error_codes);
+    printf("  read timeouts       %llu\n", st.timeouts);
+    printf("  failed calls        %llu\n", st.failed_calls);
+    printf("  recoveries          %llu\n", st.recoveries);
     if (st.injected)
-        printf("  injected faults     %I64u recovered, %I64u packets discarded after them\n",
+        printf("  injected faults     %llu recovered, %llu packets discarded after them\n",
                st.injected, st.discarded);
     printf("  reply latency (OUT submitted to reply complete), max %.0f us:\n", st.latency_max_us);
     for (i = 0; i < N_LATENCY_BINS; i++) {
         if (i < N_LATENCY_BINS - 1)
-            printf("    < %6.0f us  %I64u\n", latency_limits_us[i], st.latency[i]);
+            printf("    < %6.0f us  %llu\n", latency_limits_us[i], st.latency[i]);
         else
-            printf("    >= %5.0f us  %I64u\n", latency_limits_us[i - 1], st.latency[i]);
+            printf("    >= %5.0f us  %llu\n", latency_limits_us[i - 1], st.latency[i]);
     }
     printf(faults() ? "RESULT: FAULTS FOUND\n" : "RESULT: no faults\n");
 }
@@ -791,7 +998,7 @@ static int extension_ok(unsigned min_version)
     unsigned version;
     if (!usb2lpt_xram_read(dev, VERSION_ADDR, v, sizeof v)
         || !usb2lpt_xram_read(dev, HOOK_ADDR, hook, sizeof hook)) {
-        usb2lpt_report_error(dev, "Reading the extension's version (IOCTL_VLPT_XramRead)");
+        usb2lpt_report_error(dev, "Reading the extension's version (XRAM read, A3h)");
         return 0;
     }
     version = v[0] | (v[1] << 8);
@@ -819,24 +1026,78 @@ static void leave_mode(void)
         printf("Leaving USB2LT48_MODE did not answer as expected.\n");
 }
 
+/* ---- Opening and closing (per system) ------------------------------------------ */
+#ifdef _WIN32
+static int index_option = -1;           /* --index */
+
+/* Finds, claims and opens the adapter. Returns 1, or 0 (message printed). */
+static int open_device(void)
+{
+    Usb2lptAdapter adapters[8];
+    int found = usb2lpt_find_adapters(adapters, 8);
+    int chosen = usb2lpt_choose_adapter(adapters, found, index_option);
+    if (chosen < 0) return 0;
+    dev = usb2lpt_open(&adapters[chosen]);
+    if (dev == INVALID_HANDLE_VALUE) {
+        fprintf(stderr, "Opening adapter %d failed: Win32 error %lu\n", chosen, (unsigned long)GetLastError());
+        return 0;
+    }
+    return 1;
+}
+
+static void close_device(void)
+{
+    CloseHandle(dev);
+}
+
+static DWORD clock_seed(void)
+{
+    return GetTickCount() ^ (GetCurrentProcessId() << 16);
+}
+#else
+static int open_device(void)
+{
+    dev = usb2lpt_linux_open();
+    return dev != NULL;
+}
+
+static void close_device(void)
+{
+    for (int i = 0; i < MAX_DEPTH; i++) {    /* none is pending any more */
+        if (reads[i].op.t && !reads[i].op.busy) libusb_free_transfer(reads[i].op.t);
+        if (slots[i].op.t && !slots[i].op.busy) libusb_free_transfer(slots[i].op.t);
+        reads[i].op.t = slots[i].op.t = NULL;
+    }
+    usb2lpt_linux_close(dev);
+}
+
+static DWORD clock_seed(void)
+{
+    return (DWORD)time(NULL) ^ ((DWORD)getpid() << 16);
+}
+#endif
+
 /* ---- main ------------------------------------------------------------------------ */
 int main(int argc, char **argv)
 {
-    Usb2lptAdapter adapters[8];
-    int index = -1, full_only = 0, stop_on_error = 0, interval = 10, found, chosen, i, ok = 1;
+    int full_only = 0, stop_on_error = 0, interval = 10, i, ok = 1;
     unsigned inject_every = 0, inject_timeout_every = 0, inject_drop_every = 0;
-    DWORD seed = GetTickCount() ^ (GetCurrentProcessId() << 16);
+    DWORD seed = clock_seed();
     ULONGLONG max_packets = 0, next_number = 0;
-    double max_seconds = 0, next_report;
-    LARGE_INTEGER start, now;
+    double max_seconds = 0, next_report, start, now;
 
+#ifdef _WIN32
     usb2lpt_accept_hwids_from_environment();
+#endif
     for (i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--index") && i + 1 < argc) index = atoi(argv[++i]);
+#ifdef _WIN32
+        if (!strcmp(argv[i], "--index") && i + 1 < argc) index_option = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--accept-hwid") && i + 1 < argc) usb2lpt_accept_hwid(argv[++i]);
-        else if (!strcmp(argv[i], "--depth") && i + 1 < argc) depth = atoi(argv[++i]);
+        else
+#endif
+        if (!strcmp(argv[i], "--depth") && i + 1 < argc) depth = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) max_seconds = atof(argv[++i]);
-        else if (!strcmp(argv[i], "--packets") && i + 1 < argc) max_packets = _strtoui64(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--packets") && i + 1 < argc) max_packets = strtoull(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--interval") && i + 1 < argc) interval = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--full")) full_only = 1;
@@ -869,58 +1130,49 @@ int main(int argc, char **argv)
         + (DWORD)depth * MAX_STROBES_PER_PACKET * ((DWORD)loopback_busy_us + BUSY_ROUNDING_US) / 1000;
     if (seed == 0) seed = 1;
 
-    found = usb2lpt_find_adapters(adapters, 8);
-    chosen = usb2lpt_choose_adapter(adapters, found, index);
-    if (chosen < 0) return 1;
-    dev = usb2lpt_open(&adapters[chosen]);
-    if (dev == INVALID_HANDLE_VALUE) {
-        fprintf(stderr, "Opening adapter %d failed: Win32 error %lu\n", chosen, (unsigned long)GetLastError());
-        return 1;
-    }
+    if (!open_device()) return 1;
     packet_size = usb2lpt_packet_size(dev);
     if (!packet_size) {
         fprintf(stderr, "Reading the USB speed failed\n");
-        CloseHandle(dev);
+        close_device();
         return 1;
     }
     printf("USB %s speed: %d-byte packets\n", packet_size == 512 ? "high" : "full", packet_size);
     if (!usb2lpt_check_firmware(dev)
         || !extension_ok(MIN_VERSION)) {
-        CloseHandle(dev);
+        close_device();
         return 1;
     }
 
-    QueryPerformanceFrequency(&qpc_freq);
     for (i = 0; i < MAX_DEPTH; i++) {
-        reads[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-        slots[i].ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-        if (!reads[i].ov.hEvent || !slots[i].ov.hEvent) {
-            fprintf(stderr, "CreateEvent failed\n");
+        if (!io_setup(&reads[i].op) || !io_setup(&slots[i].op)) {
+            fprintf(stderr, "Setting up the I/O failed\n");
+            close_device();
             return 1;
         }
     }
 
     drain();
-    if (!resync()) { CloseHandle(dev); return 1; }
+    if (!resync()) { close_device(); return 1; }
     for (i = 0; i < depth; i++)
-        if (!post_read(&reads[i])) { abort_reads(); CloseHandle(dev); return 1; }
+        if (!post_read(&reads[i])) { abort_reads(); close_device(); return 1; }
 
-    SetConsoleCtrlHandler(on_console_ctrl, TRUE);
+    install_stop_handler();
     printf("Stress test in loopback: seed %lu, depth %d, %s packets", (unsigned long)seed, depth,
            full_only ? "full 512-byte" : "mixed");
     if (loopback_busy_us) printf(", Busy %u us per strobe", loopback_busy_us);
     printf(". Ctrl+C stops.\n");
-    QueryPerformanceCounter(&start);
+    start = now_us();
     next_report = interval;
 
     for (;;) {
         Read *r;
         DWORD n = 0;
         double t;
-        int limit_reached, drop;
+        int limit_reached, drop, rr;
 
-        QueryPerformanceCounter(&now);
-        t = elapsed_us(start, now) / 1e6;
+        now = now_us();
+        t = (now - start) / 1e6;
         if (t >= next_report) {
             print_progress(t);
             next_report += interval;
@@ -986,18 +1238,17 @@ int main(int argc, char **argv)
 
         /* The oldest posted read gets the next reply. */
         r = &reads[next_read];
-        if (WaitForSingleObject(r->ov.hEvent, read_timeout_ms) != WAIT_OBJECT_0) {
+        rr = wait_read(r, read_timeout_ms, &n);
+        if (rr == 0) {
             st.timeouts++;
             if (want_details())
-                printf("  No reply within %lu ms (%d packet(s) in flight, oldest #%I64u)\n",
+                printf("  No reply within %lu ms (%d packet(s) in flight, oldest #%llu)\n",
                        (unsigned long)read_timeout_ms, in_flight, slots[oldest_slot].number);
             if (stop_on_error || !recover("timeout", 0)) { ok = 0; break; }
             continue;
         }
-        QueryPerformanceCounter(&now);
-        r->posted = 0;
-        if (!GetOverlappedResult(dev, &r->ov, &n, FALSE)) {
-            usb2lpt_report_error(dev, "IN-only read");
+        now = now_us();
+        if (rr < 0) {
             st.failed_calls++;
             if (stop_on_error || !recover("failed read", 0)) { ok = 0; break; }
             continue;
@@ -1019,14 +1270,17 @@ int main(int argc, char **argv)
         next_read = (next_read + 1) % depth;
     }
 
-    QueryPerformanceCounter(&now);
+    now = now_us();
     if (!abort_reads()) ok = 0;
     for (i = 0; i < in_flight; i++) {           /* only after a failed recovery */
         Slot *s = &slots[(oldest_slot + i) % depth];
-        WaitForSingleObject(s->ov.hEvent, READ_TIMEOUT_MS);
+        if (!wait_write(s, READ_TIMEOUT_MS)) {
+            abort_write(s);
+            wait_write(s, READ_TIMEOUT_MS);
+        }
     }
     if (ok) leave_mode();
-    print_summary(elapsed_us(start, now) / 1e6, seed);
-    CloseHandle(dev);
+    print_summary((now - start) / 1e6, seed);
+    close_device();
     return (ok && faults() == 0) ? 0 : 1;
 }

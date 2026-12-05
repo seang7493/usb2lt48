@@ -167,6 +167,13 @@ gcc -Wall -Wextra -O2 -I tools/linux -I tools/common -o /tmp/usb2lt48/usb2lt48_l
                                               (--unload, --test-only, --no-test, --force-firmware)
 ```
 
+The stress test on Linux (same options except `--index` and
+`--accept-hwid`):
+
+```
+gcc -Wall -Wextra -O2 -I tools/linux -o /tmp/usb2lt48/usb2lt48_stress tools/usb2lt48_stress/usb2lt48_stress.c tools/linux/usb2lpt_dev_linux.c $(pkg-config --cflags --libs libusb-1.0)
+```
+
 `u48_ext.c` builds unchanged on both: `u48_ext.h` takes
 `tools/linux/usb2lpt_dev_linux.h` (the same calls through libusb)
 when not `_WIN32`. The self-test table is shared in
@@ -628,7 +635,12 @@ can hang until the adapter is unplugged.
   usb2lt48_load.c`, the same `u48_ext.c`): EEPROM check, leave, load,
   read back, self-test, damage test, unload and reload all pass, also
   into a freshly powered adapter (replugged, attached to Linux before
-  Windows ran anything: RAM random, load 22 ms).
+  Windows ran anything: RAM random, load 22 ms). **The loopback stress
+  test runs on Linux** (`tools/usb2lt48_stress` builds on both; only
+  its I/O is per system): 10 min mixed, 174,942 packets, no faults, at
+  Windows' throughput (67/51 KB/s, FX2-bound); injected faults
+  recovered; full packets at depth 8 83 KB/s each way. XP build still
+  passes.
 
 ## Next steps
 
