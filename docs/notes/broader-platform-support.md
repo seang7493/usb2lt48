@@ -326,7 +326,7 @@ Apache Thrift (latest stable 0.25.0, 2026-09-30):
 | Debugging | Self-describing | Needs the IDL |
 | Dependencies | None worth mentioning | C++11, OpenSSL; GLib for C |
 
-Leaning (not decided): MessagePack-RPC, with what the missing IDL would
+MessagePack-RPC (decided, below), with what the missing IDL would
 have given made up by:
 - a method table in our own spec: `hello` (versions, capabilities),
   `claim`, `transfer`, `abort`, `status`, `release`, and the
@@ -341,7 +341,14 @@ In the instrument of the thought bubble below, the outside interface
 would be HiSLIP or its own commands; MessagePack-RPC stays the inside
 link between the shim and the helper.
 
-**Wanted (owner, 2026-12-05): proof-of-concept tests with MessagePack-RPC**
+**Decided (owner, 2026-12-05): standard MessagePack-RPC**, string method
+names included: the spec's own convention (method is "a string"), so any
+MessagePack-RPC library works unchanged. (Integer method numbers were
+considered first and dropped: they save a few bytes against a ~260 us USB
+round trip.) Draft: `docs/specs/USB2LT48 Helper Protocol Specification
+(draft).md`.
+
+**Wanted (owner, 2026-12-05): proof-of-concept tests of this RPC**
 between the application (the shim) and the helper, both as a Linux
 daemon and as a Windows service. Not started; scope to be set when it
 begins.
@@ -349,7 +356,7 @@ begins.
 ## Layers for what comes after
 
 The reliability layer belongs next to the LT48 (owner, 2026-12-05).
-Sequence numbers, the a bit, packing and packets in flight protect the USB
+Sequence numbers, the opcode "a" bit, packing and packets in flight protect the USB
 hop between the PC side and the FX2. A network transport brings its own
 reliability (TCP, TLS), so network messages carry transfers, close to the
 driver's transfer types, and none of that.
