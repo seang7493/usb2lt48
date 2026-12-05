@@ -226,14 +226,50 @@ relying on it):
 | EPICS, Tango | physics labs | Whole control systems: overkill |
 | Xilinx Virtual Cable | remote JTAG | The same pattern (a few commands, the hardware does the timing, a small daemon by the board); a tiny published protocol, a model for one of our own |
 | GDB remote protocol, OpenOCD remote bitbang, RFC 2217 | debuggers, serial ports | More precedents for "local device, remote user" |
-| gRPC (Protocol Buffers), ZeroMQ | general | Typed interface and generated clients in many languages (gRPC, TLS); messaging (ZeroMQ) |
+| ZeroMQ | general | Messaging library (MPL), not an RPC or a protocol on its own |
 
-Two sensible directions:
+RPC (owner, 2026-12-05: a natural fit, since a transfer is already a
+call that waits for its result):
+
+| RPC system | Licence | Notes |
+|---|---|---|
+| ONC RPC / XDR (RFC 5531, RFC 4506) | open IETF standards | Basis of NFS and VXI-11. Small, binary, `rpcgen` makes C stubs from an IDL. Fine on XP with a small client |
+| gRPC (Protocol Buffers) | Apache 2.0 | Typed IDL, generated clients in every language, TLS, concurrent calls, streaming. Heavy C++ library; very likely no XP |
+| Apache Thrift | Apache 2.0 | IDL and generated code, simpler transports; older releases may build for XP, large C++ dependencies |
+| Cap'n Proto RPC | MIT | Fast, zero-copy; its call pipelining does not help a synchronous application; C++14, XP doubtful |
+| JSON-RPC 2.0 | public spec | A page of spec, trivial in C or Python, request ids allow concurrent calls; text, so buffers as base64 or hex. Friendliest for outside developers |
+| MessagePack-RPC | open | JSON-RPC's model, binary; small C implementations exist |
+| DCE / MS-RPC | built into Windows, Samba on Linux | Works, heavy and awkward off Windows |
+| CORBA, XML-RPC | open | Too heavy or too dated |
+
+What decides it:
+- The client runs on XP inside the application (the shim; every import
+  through `check_xp.py`): plain C with XP imports only. ONC RPC, JSON-RPC,
+  MessagePack-RPC or protobuf-c messages over our own framing qualify;
+  full gRPC does not on the shim side (other clients could still use it).
+- Abort: HiSLIP has a separate channel for device clear. An RPC must
+  allow a second call (abort, status) while the first waits, or use a
+  second connection.
+- Session and lock: RPC systems do not define "one client holds the
+  adapter"; we would (the session is the connection, closing it releases
+  the adapter, as in HiSLIP).
+- Security: built into gRPC; TLS around the socket, SSH or a VPN for the
+  rest.
+- For outside developers an IDL file (protobuf, Thrift, XDR) or a short
+  JSON-RPC method list is the documentation, simpler than HiSLIP's state
+  machine.
+
+Directions, nothing chosen:
 
 1. **HiSLIP**, a transfer per message: standard locking, abort and TLS,
-   off-the-shelf clients. The most familiar for outside developers.
-2. **A small protocol of our own** (XVC-sized, or gRPC for a typed
-   interface and generated clients) over SSH or a VPN: least to build.
+   off-the-shelf clients. Costs some IEEE 488.2 machinery we would not
+   use.
+2. **RPC with an IDL** (protobuf or XDR) over a simple framed TCP
+   connection with TLS, a hand-written C client in the shim for XP;
+   outside developers generate their own clients from the same IDL.
+   **JSON-RPC** if readability and easy debugging matter more than bytes.
+3. **A small protocol of our own** (XVC-sized) over SSH or a VPN: least
+   to build.
 
 With transfers rather than packets on the wire, HiSLIP's synchronous mode
 is enough; nothing has to be matched by sequence number across the
