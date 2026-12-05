@@ -37,8 +37,8 @@
 ; SAFETY: the only external addresses either handler touches are F000h..
 ; F03Fh (the FPGA: the offset is masked to 6 bits; F800h onwards are relay
 ; drivers and must never be reached). The PC chooses the bytes; with the default logic-map a byte can
-; only pull a socket pin low or release it to the pull-up rail (parallel
-; spec, section 6), and the ZIF socket must be empty.
+; only pull a socket pin low, put it at the pull-up DAC level or make it an
+; input (parallel spec, section 6), and the ZIF socket must be empty.
 ;
 ; All registers used are saved and restored (only register bank 0 must
 ; survive, section 9.1; the rest is a precaution).

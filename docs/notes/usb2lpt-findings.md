@@ -2320,4 +2320,40 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     affected.
   - Not seen by this method: a low pin turning into an input (it reads low
     either way). Not tried: the vendor's own logic-maps.
-- Not tried yet: other pins and other pull-up levels.
+- **The pull-up DAC and the pull-up enable** (OP_0F and OP_11, F838h bits
+  3..0 and 7; `test_fpga_bus pullup DAC EN BYTE`; CH1 10x in socket pin 1,
+  ZIF socket otherwise empty).
+  - Method: every DAC level 0..F, enable 0 and F, pin 1 in states 0, 1 and
+    2. Static levels on the scope, AUTO sweep, two reads 0.5 s apart after
+    a 1 s settle. The decisive rows were run up and down.
+  - A first, faster sweep (0.4 s settle) gave some readings one step late
+    (the scope still showed the previous setting). Only the slow runs are
+    used below.
+
+  | DAC | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | State 1, enable F (V) | 1.08 | 1.38 | 1.73 | 2.05 | 2.37 | 2.71 | 3.04 | 3.38 | 3.72 | 4.02 | 4.38 | 4.68 | 4.96 | 5.23 | 5.31 | 5.29 |
+  | State 1, enable 0 (V) | 1.05 | 1.37 | 1.72 | 2.06 | 2.36 | 2.67 | 3.02 | 3.36 | 3.69 | 4.00 | 4.35 | 4.67 | 4.96 | 5.24 | 5.26 | 5.28 |
+  | State 2, enable F (V) | 0.91 | 1.23 | 1.60 | 1.94 | 2.26 | 2.56 | 2.91 | 3.25 | 3.60 | 3.92 | 4.25 | 4.60 | 4.90 | 5.21 | 5.29 | 5.28 |
+
+  - **State 1 puts the pin at the DAC level, whatever the enable.** The
+    level is about 1.06 V at DAC 0, then about 0.32 V per step, and it
+    stops rising at about 5.25 V from D upwards. Up and down gave the same
+    values to within 0.03 V.
+  - **The enable sets the bias of an input pin (state 2):**
+    - Enable F: the pin goes to about the DAC level, 0.1..0.15 V below
+      state 1's.
+    - Enable 0: about 0.15 V at every DAC level. This is the weak
+      pull-down seen earlier, so the earlier tests ran with the enable at
+      0.
+    - So OP_11 0 is "pull down" and F is "pull up to the DAC level". This
+      fits the 10K biasing resistor to the "pullup/down DAC rail" in the
+      parallel spec's FPGA pin notes.
+  - **State 0:** about 0.15 V at every DAC level and both enable settings.
+  - The earlier finding "at Vp 4 and below the pin stayed at about 0.14 V"
+    (section "The FPGA path and socket pin 0") was not reproduced: DAC
+    0..4 give 1.06..2.37 V. Levels 5..D agree with the earlier table to
+    within 0.1 V.
+  - Not measured: the input bias's time constant with the enable on, and
+    how much current the DAC level can source in state 1.
+- Not tried yet: other pins.

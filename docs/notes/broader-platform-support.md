@@ -500,9 +500,9 @@ bytes from address N") instead of sending pin operations over the link.
 What the parallel spec already says:
 - The default logic-map is nearly a P2 engine (section 6): each pin
   number selects only its own pin, the reply carries the pin's level. It
-  has an input (states 2 and 3, with a weak pull-down, 2026-12-05) but no
-  compare, and no active high
-  (state 1 releases the pin to the Vp pull-up rail).
+  has an input (states 2 and 3, biased down or up by LABTOOL_OP_11) and a
+  high at the Vp level (state 1), but no compare (all measured
+  2026-12-05).
 - The XC3030A sits on the MCU's bus (section 10.2): D7..D0, A5..A0, /RD
   and /WR decoded by the CPLD at F000h. A soft opcode reaches it with
   MOVX at F000h..F03Fh (about 1 us per MOVX at 24 MHz), no strobes.
@@ -537,8 +537,9 @@ To find out:
   - 32 bytes gave the same replies on both paths.
   - On the scope a write to F000h changes the pin at that write. The MCU
     wrote a byte every 1.5 us (3 machine cycles).
-  - States 2 and 3 are the same input with a weak pull-down: after a 01
-    the pin takes about 1.1 us to fall to 2.5 V, where state 0 takes 8 ns.
+  - States 2 and 3 are the same input, weakly biased: down with the
+    pull-ups off (after a 01 about 1.1 us to fall to 2.5 V, where state 0
+    takes 8 ns), up to the Vp level with them on.
     With socket pins bridged they read a driven pin. There is no compare,
     and only reply bit 0 carries information.
   - All of F000h..F03Fh act the same: the default image ignores A5..A0.
@@ -569,13 +570,14 @@ nothing decided:
     in between (two LT48 pins: about 2.5 V). Data pins go to state 2
     before the device's output enable goes active, and back to output
     only after it is released.
-  - **High levels.** State 1's high follows Vp: about 2.6 V at Vp 5, up
-    to 5.16 V at Vp F. At Vp 4 and below the pin stayed low (not
-    explained). 3.3 V parts look fine; a high below about 2.6 V is not
-    covered yet.
-  - **Floating inputs read 0** because of the weak pull-down. That is
-    predictable, but "no device" and "device outputs 00" look alike
-    without another check.
+  - **High levels.** State 1's high is the Vp level: about 1.06 V at
+    Vp 0, 0.32 V per step, up to about 5.25 V. That covers 5 V, 3.3 V
+    and 1.8 V parts as outputs. The current it can source is not
+    measured, nor whether a 1.8 V output reads as high (threshold).
+  - **Floating inputs** read 0 with the pull-ups off and 1 with them on
+    (Vp above the threshold). Reading a pin both ways tells a floating
+    pin from a driven one, so "no device" and "device outputs 00" can be
+    told apart.
   - **The read threshold** is below about 2.4 V, which suits 5 V TTL and
     3.3 V outputs. The exact value is not known.
   - **One pin per access** is the real cost. It is fine for EPROMs,

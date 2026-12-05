@@ -202,13 +202,13 @@ With the default logic-map, each byte written to the FPGA is **P2** (section 8):
 
 - Each pin number selects only its own pin (all 48 tried).
 - Pin numbers 48..63 (bytes C0h..FFh) are not rejected: each acts as pin number N - 16, in every state, on that pin only (bit 4 of the pin number is ignored when bit 5 is set). All 64 such bytes were tried, among 48 pins held high and among 48 pins held low.
-- **State 1** releases the pin. The pull-up rail (level **LABTOOL_OP_0F**, **Vp**; switched on and off by **LABTOOL_OP_11**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
-- **State 0** drives the pin low (about 0.14 V), even against the pull-up rail at full scale.
-- **States 2 and 3** make the pin an input with a weak pull-down: a pin that nothing drives goes low (about 0.2 V), but slowly (after state 1, about 1.1 us from 5.3 V to 2.5 V); a pin driven from outside is not pulled down. The two states behave the same.
+- **State 1** puts the pin at the pull-up DAC level (**LABTOOL_OP_0F**, **Vp**): about 1.06 V at Vp 0, about 0.32 V more per step, and about 5.25 V from Vp D upwards (the level stops rising). The pull-up enable (**LABTOOL_OP_11**) does not change it. The rising edge is fast (about 12 ns at Vp F).
+- **State 0** drives the pin low (about 0.14 V), at every Vp level and either pull-up enable setting.
+- **States 2 and 3** make the pin an input, biased weakly by **LABTOOL_OP_11**. With the pull-ups off (0), a pin that nothing drives goes low (about 0.15 V), but slowly: after state 1, about 1.1 us from 5.3 V to 2.5 V. With the pull-ups on (F), it goes to about the Vp level (0.1..0.15 V below that of state 1). A pin driven from outside follows the driver. The two states behave the same.
 - A change to state 1 takes effect on its own strobe. A change from high to low takes effect only on the *next* strobe, of either kind: an FPGA byte for any pin, or a command byte. Command bytes are never taken as pin data. Sending a byte twice always leaves the pin in its final state.
 - **The reply:** bit 0 reads the pin back; it is not a compare with an expected level. State 1 always replies 1 and state 0 always 0. States 2 and 3 reply the pin's actual level, also of a pin driven from outside; the threshold is below about 2.4 V (a pin held at about 2.5 V read as 1). Bits 1..7 of the reply are not driven by the default logic-map: they read 1, the bus's idle level.
 - The reply is on the **BackData** pins about 0.1 us before **Busy** falls. **Busy** was high for 4.67..5.08 us per FPGA byte.
-- Two socket pins bridged, one in state 0 and the other in state 1: neither wins; the pins sit at about 2.5 V (pull-up level F). Each pin's reply still gives its own state (0 or 1), not the level.
+- Two socket pins bridged, one in state 0 and the other in state 1: neither wins; the pins sit at about 2.5 V (Vp F). Each pin's reply still gives its own state (0 or 1), not the level.
 - Written by the MCU to F000h (section 9.4), the same bytes give the same replies as through the port, and a change takes effect at the write itself, low as well as high.
 
 A byte of 00h as FPGA data therefore pulls socket pin 1 (pin number field 0) low, one strobe later. The vendor's padding byte, D0h (section 5.1), is pin number 52, state 0: it pulls socket pin 37 low.
@@ -236,7 +236,7 @@ Symbols used for parameter bytes in the command definitions below.
 ```plaintext
 Vn - DAC Number [0-3]->(VCCP,VHH1A,VHH1B,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
-Vp - DAC Value for Pullup DAC [0-F] 333mV steps. For LABTOOL_OP_11 (Pullup Enable) only [0|F]: off or on (T.B.C. which is which).
+Vp - DAC Value for Pullup DAC [0-F] 333mV steps (measured: about 1.06 V at 0, 0.32 V per step, about 5.25 V from D). For LABTOOL_OP_11 (Pullup Enable) only [0|F]: 0 off, F on (section 6).
 Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] Quanta??
 Tl,Tm - Timer LSB,MSB [10ths of a millisecond] (unless stated otherwise)
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
@@ -259,10 +259,13 @@ Ea - EEPROM Word Address [0-3F]
 LABTOOL_OP_xx - "xx" is the hexadecimal encoding of the opcode
   
 LABTOOL_OP_00|                  - NOP, no operation
-LABTOOL_OP_0F|Vp                - Pullup DAC: sets the level only (0xF838 bit[3:0])
+LABTOOL_OP_0F|Vp                - Pullup DAC: sets the level only (0xF838 bit[3:0]): the high level of a pin in state 1,
+                                  and the bias level of input pins while the pullups are on (section 6)
 LABTOOL_OP_10|Vn,Vv             - VHHx DAC Immediate
 LABTOOL_OP_11|Vp                - Pullup Enable: switches the pullups on or off only (0xF838 bit[7]).
                                   Independent of LABTOOL_OP_0F: setting the level does not switch them on.
+                                  Off (0): input pins are pulled down; on (F): pulled up to the Vp level.
+                                  A pin in state 1 is at the Vp level either way (section 6).
 LABTOOL_OP_12|Vn,Vv,Vv,Vv,Tu,Tx - VHHx DAC Ramp (initial,final,step,)
 LABTOOL_OP_13|Vn,Vv,Vv          - VHHx DAC Ramp fast settling (initial,final)
 LABTOOL_OP_14|Vn,Nn,Tu,Di,Di,...- VHHx DAC Play Waveform. (Nn <- count(Di)-1)

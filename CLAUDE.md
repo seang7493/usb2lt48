@@ -559,9 +559,12 @@ can hang until the adapter is unplugged.
     as high.
   - Scope on socket pin 1: one write every 1.5 us; 11 machine cycles take
     5.50 us (24 MHz, 12 clocks per cycle).
-  - **State 0** drives the pin low. **State 1** pulls it high.
-  - **States 2 and 3** are the same: an input with a weak pull-down on
-    the LT48, not from the probe (1.1 us from high to 2.5 V).
+  - **State 0** drives the pin low. **State 1** puts it at the pull-up
+    DAC level (OP_0F: about 1.06 V + 0.32 V per step, up to about
+    5.25 V), whatever the enable.
+  - **States 2 and 3** are the same: an input weakly biased by the
+    pull-up enable (OP_11: 0 pulls down, 1.1 us from high to 2.5 V; F
+    pulls up to the DAC level). `test_fpga_bus pullup DAC EN BYTE`.
   - **No compare in the default image.** Only reply bit 0 carries
     information, and in states 2 and 3 it is the pin's level. Bits 1..7
     are not driven: the 1s are the bus's idle level (owner). States 0

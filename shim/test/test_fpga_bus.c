@@ -22,6 +22,9 @@
  *   test_fpga_bus illegal
  *       bytes for pin numbers 48..63 (C0h..FFh): do they change any of the
  *       48 real pins? (all pins pulled up in turn)
+ *   test_fpga_bus pullup DAC EN BYTE
+ *       pull-up level (OP_0F), pull-up enable (OP_11, 0 or F), then one
+ *       FPGA byte; left as set, for a scope (--no-reset keeps it later)
  *   test_fpga_bus addrscan
  *       the same pin bytes at each of F000h..F03Fh, replies compared with
  *       F000h's; then writes at each address read back at F000h
@@ -35,7 +38,7 @@
  * SAFETY: bytes for pin numbers 0..2, or D0h (the vendor's padding: pin
  * number 52, which acts as 36 and pulls socket pin 37 low); `illegal` sets all 48 pins high and low in turn and
  * writes pin numbers 48..63. With the default logic-map a byte can only pull
- * a socket pin low, pull it up to the Vp rail or make it an input. The ZIF
+ * a socket pin low, put it at the Vp level or make it an input. The ZIF
  * socket must be EMPTY. seq and toggle send what they are given.
  *
  * Needs: the extension loaded, the Driver Board, a powered LT48 with the ZIF
@@ -326,7 +329,7 @@ static int cmd_compare(void)
     int port[LIST_MAX], n = 0, i, bit0_diff = 0, other_diff = 0;
     memcpy(all, prefix, sizeof prefix); n += sizeof prefix;
     memcpy(all + n, body, sizeof body); n += sizeof body;
-    /* the pull-up rail at full scale, as in the earlier measurements */
+    /* pull-up DAC level F, as in the earlier measurements */
     if (fixed(0x1E, 0x0F, 0x0F, 0, 0, NULL) != 1) { printf("LABTOOL_OP_0F failed\n"); return 1; }
     for (i = 0; i < n; i++)
         if ((port[i] = port_exchange(all[i])) < 0) { printf("FPGA byte %02X through the port failed\n", all[i]); return 1; }
@@ -501,6 +504,26 @@ static int cmd_illegal(void)
     return changed ? 1 : 0;
 }
 
+/* pullup DAC EN BYTE: LABTOOL_OP_0F DAC (pull-up level, hex 0..F), then
+   LABTOOL_OP_11 EN (pull-up enable, 0 or F), then one FPGA byte (hex)
+   through LABTOOL_OP_73; the pins stay as set when the program ends (use
+   --no-reset on later runs to keep them). For a scope on a socket pin. */
+static int cmd_pullup(int argc, char **argv)
+{
+    BYTE dac, en, b, r;
+    if (argc < 3) { printf("pullup DAC EN BYTE\n"); return 1; }
+    dac = (BYTE)strtoul(argv[0], NULL, 16);
+    en = (BYTE)strtoul(argv[1], NULL, 16);
+    b = (BYTE)strtoul(argv[2], NULL, 16);
+    if (dac > 0x0F || (en != 0 && en != 0x0F)) { printf("pullup: DAC 0..F, EN 0 or F\n"); return 1; }
+    if (fixed(0x1E, 0x0F, dac, 0, 0, NULL) != 1) { printf("RESULT FAIL LABTOOL_OP_0F\n"); return 1; }
+    if (fixed(0x1E, 0x11, en, 0, 0, NULL) != 1) { printf("RESULT FAIL LABTOOL_OP_11\n"); return 1; }
+    if (!bus_sequence(&b, 1, &r)) { printf("RESULT FAIL LABTOOL_OP_73\n"); return 1; }
+    printf("PULLUP DAC %X EN %X SENT %02X REPLY %02X\n", dac, en, b, r);
+    printf("RESULT PASS\n");
+    return 0;
+}
+
 #define LED_ORANGE      0x01        /* LABTOOL_OP_40 */
 #define LED_GREEN       0x04
 
@@ -544,7 +567,7 @@ int main(int argc, char **argv)
 {
     int reset = 1, r = 1, i, first = 2;
     if (argc < 2) {
-        printf("usage: test_fpga_bus compare [--no-reset] | seq [--addr NN] HEX... | addrscan | illegal | toggle A B C ROUNDS [REPEAT]\n");
+        printf("usage: test_fpga_bus compare [--no-reset] | seq [--addr NN] HEX... | addrscan | illegal | pullup DAC EN BYTE | toggle A B C ROUNDS [REPEAT]\n");
         return 2;
     }
     for (i = 2; i < argc; i++)
@@ -557,6 +580,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "seq")) r = cmd_seq(argc - first, argv + first);
     else if (!strcmp(argv[1], "addrscan")) r = cmd_addrscan();
     else if (!strcmp(argv[1], "illegal")) r = cmd_illegal();
+    else if (!strcmp(argv[1], "pullup")) r = cmd_pullup(argc - first, argv + first);
     else if (!strcmp(argv[1], "toggle") && argc - first >= 4) r = cmd_toggle(argc - first, argv + first);
     else printf("unknown command or missing arguments\n");
     disarm_handlers();
