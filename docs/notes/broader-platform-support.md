@@ -500,7 +500,8 @@ bytes from address N") instead of sending pin operations over the link.
 What the parallel spec already says:
 - The default logic-map is nearly a P2 engine (section 6): each pin
   number selects only its own pin, the reply carries the pin's level. It
-  lacks a true input (states 2 and 3 hold the pin low) and an active high
+  has an input (states 2 and 3, with a weak pull-down, 2026-12-05) but no
+  compare, and no active high
   (state 1 releases the pin to the Vp pull-up rail).
 - The XC3030A sits on the MCU's bus (section 10.2): D7..D0, A5..A0, /RD
   and /WR decoded by the CPLD at F000h. A soft opcode reaches it with

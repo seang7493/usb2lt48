@@ -198,15 +198,17 @@ It is noteworthy that the vendor-supplied application did not seem to use this f
 
 When **nCommand** is logic '1', data written to and read from the LT48 internally writes to and reads from a Xilinx XC3030A FPGA. This FPGA in turn, interfaces to the externally exposed programming socket. The FPGA configuration is loaded by the LT48 firmware during the boot sequence. It may be re-loaded by the PC with any arbitrary configuration logic-map. The logic-map is held in volatile memory and is lost whenever the LT48 powers down. The default logic-map is held in the LT48 firmware image, along with the microcontroller command interpreter code.
 
-With the default logic-map, each byte written to the FPGA is **P2** (section 8): the upper 6 bits are the socket pin number less one (0..47), the lower 2 bits a state. Measured on one LT48, firmware version 2.20, ZIF socket empty (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0"):
+With the default logic-map, each byte written to the FPGA is **P2** (section 8): the upper 6 bits are the socket pin number less one (0..47), the lower 2 bits a state. Measured on one LT48, firmware version 2.20, ZIF socket empty unless stated (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0" and "The FPGA over the LT48's own bus"):
 
 - Each pin number selects only its own pin (all 48 tried).
 - **State 1** releases the pin. The pull-up rail (level **LABTOOL_OP_0F**, **Vp**; switched on and off by **LABTOOL_OP_11**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
-- **States 0, 2 and 3** hold the pin low (about 0.14 V), even against the pull-up rail at full scale. States 2 and 3 do not act as inputs.
+- **State 0** drives the pin low (about 0.14 V), even against the pull-up rail at full scale.
+- **States 2 and 3** make the pin an input with a weak pull-down: a pin that nothing drives goes low (about 0.2 V), but slowly (after state 1, about 1.1 us from 5.3 V to 2.5 V); a pin driven from outside is not pulled down. The two states behave the same.
 - A change to state 1 takes effect on its own strobe. A change from high to low takes effect only on the *next* strobe, of either kind: an FPGA byte for any pin, or a command byte. Command bytes are never taken as pin data. Sending a byte twice always leaves the pin in its final state.
-- **The reply:** bit 0 reads the pin back; it is not a compare with an expected level. State 1 always replies 1 and state 0 always 0. States 2 and 3 reply the pin's actual level, with a threshold somewhere between 3.6 V and 5.2 V (two points measured). Bits 1..7 of the reply were not examined.
+- **The reply:** bit 0 reads the pin back; it is not a compare with an expected level. State 1 always replies 1 and state 0 always 0. States 2 and 3 reply the pin's actual level, also of a pin driven from outside; the threshold is below about 2.4 V (a pin held at about 2.5 V read as 1). Bits 1..7 of the reply are not driven by the default logic-map: they read 1, the bus's idle level.
 - The reply is on the **BackData** pins about 0.1 us before **Busy** falls. **Busy** was high for 4.67..5.08 us per FPGA byte.
-- Not tested: a pin driven from outside (it needs a device or a jumper in the socket).
+- Two socket pins bridged, one in state 0 and the other in state 1: neither wins; the pins sit at about 2.5 V (pull-up level F). Each pin's reply still gives its own state (0 or 1), not the level.
+- Written by the MCU to F000h (section 9.4), the same bytes give the same replies as through the port, and a change takes effect at the write itself, low as well as high.
 
 A byte of 00h as FPGA data therefore pulls socket pin 1 (pin number field 0) low, one strobe later. The vendor's padding byte, D0h (section 5.1), selects a pin number outside 0..47.
 

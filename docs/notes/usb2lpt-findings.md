@@ -2236,6 +2236,55 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     default image has no compare with an expected level.
   - Assertion testing therefore needs either a compare in 8051 code (one
     bus read per pin) or a different FPGA image.
+- **Socket pins 1 and 2 bridged** (owner, wire in the ZIF socket; every
+  socket pin has a protection network, so a short between two socket pins
+  is not expected to harm the FPGA). OP_73, LT48 reset before each run,
+  each run twice with the same replies:
+  - Pin 1 drives, pin 2 reads: `00 06 07 01 06 07 00 06 07` replies
+    `FE FE FE FF FF FF FE FE FE`.
+  - Pin 2 drives, pin 1 reads: `04 02 03 05 02 03 04 02 03` replies
+    `FE FE FE FF FF FF FE FE FE`.
+  - **States 2 and 3 reply the level of a driven pin, alike: no compare**,
+    also when the pin is driven from outside.
+  - Both driving, against each other: `01 04 01 05 01 00 05 04` replies
+    `FF FE FF FF FF FE FF FE`.
+    - In `01 04 01` both pins are on one node, pin 1 in state 1 and pin 2
+      in state 0. Pin 2's reply says low (FE), and pin 1's later reply
+      says high (FF), with nothing changed in between.
+    - So for states 0 and 1 the reply is the state written, not the pin's
+      level: state 0 always FEh, state 1 always FFh, as section 6 of the
+      parallel spec says. Only states 2 and 3 read the pin.
+  - **Pin 3 added to the bridge as a reader (state 2, byte 0Ah).**
+    - It follows pin 1 or pin 2 when either drives alone.
+    - Both low: FE. Both high: FF.
+    - **One pin in state 1 and the other in state 0: the node reads high
+      (FF).** The same with either pin high, in either order of writing,
+      and on four reads in a row (about 14 us).
+  - **The node on the scope during the fight** (CH1 clipped to the bridge
+    wire, ground on the FX2 USB connector shell, pull-up level F):
+    - Setup: pin 3 set to state 2 first, then `toggle --no-reset` with two
+      patterns, 01 04 00 and 05 01 00. 800 calls each.
+    - Levels:
+      - Both low: about 0.1 V.
+      - Both high: about 4.8..5.0 V.
+      - One high, one low: about 2.5 V (2.36..2.60 V) in both patterns,
+        whichever pin is high.
+    - So **neither pin wins**: the node sits about halfway, as if both
+      sides drove it through similar resistances (the protection
+      networks?). Not measured: the currents.
+    - **Pin 3 read 2.5 V as high**, so the reply's threshold is below
+      about 2.4 V.
+    - The earlier estimate, "between 3.6 and 5.2 V" (section "The FPGA path
+      and socket pin 0"), came from a pin read right after state 1. A pin
+      in state 2 or 3 falls within microseconds, so that read most
+      likely saw the pin already lower than the static 3.59 V. The new
+      figure replaces it; the exact threshold is still not known.
+    - One shot was dropped: the first shot of 05 01 00 matched the
+      previous pattern's levels, so it was the previous pattern's
+      waveform.
+    - The tool leaves the pins in their last state when it exits. The
+      fight runs therefore stood for a few seconds each, until the next
+      run's LT48 reset; afterwards `seq 00 04 0A` read the node low (FE).
 - In the reference run one round was 1 us (2 machine cycles) longer: low
   5.0 us instead of 4.0 us. The cause is not known; an MCU interrupt during
   the loop is one possibility.
