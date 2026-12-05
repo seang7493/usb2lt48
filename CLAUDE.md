@@ -648,7 +648,13 @@ can hang until the adapter is unplugged.
   its I/O is per system): 10 min mixed, 174,942 packets, no faults, at
   Windows' throughput (67/51 KB/s, FX2-bound); injected faults
   recovered; full packets at depth 8 83 KB/s each way. XP build still
-  passes.
+  passes. **The LT48 stress test runs on Linux**: the shim's core and
+  session over a libusb transport (`tools/linux/u48_usb_linux.c`, no
+  reconnection yet), `test_shim_stress` built natively; 10 min, 41.3
+  million strobes, no failures, 37,423 planted failing vectors reported
+  exactly; per strobe echo38 10.6 / vectors 13.1 us (Windows 6.05 /
+  7.57): every call pays the usbip round trip. `u32` is 32 bits off
+  Windows.
 
 ## Next steps
 

@@ -230,6 +230,37 @@ compare. gcc found that `check_reply` returned before setting
 read an unset flag (it could count such a recovery as injected); fixed
 for both systems.
 
+**The LT48 stress test from Linux** (same day, extension v0.27, high
+speed, 1.8 m, ZIF socket empty): `test_shim_stress` builds on Linux too
+and runs the shim's core and session directly (no DLL, no driver
+interface) over a libusb transport (`tools/linux/u48_usb_linux.c`: 4
+posted reads, 3 packets in flight, cancelling in place of AbortPipe). It
+opens as the first KP_OPEN does: stock firmware against the EEPROM,
+mode entry with LT48_RESET (flags 003Bh). `u32` in `u48_protocol.h` is
+now 32 bits off Windows (64-bit Linux makes `unsigned long` 64 bits; the
+core's resume arithmetic assumes 32).
+
+- 60 s: 4.25 million strobes, no failures, 3,794 of 3,794 planted failing
+  vectors reported exactly.
+- 600 s (seed 1796490853): 41.3 million strobes, every byte checked, no
+  failures; 37,423 of 37,423 planted failing vectors reported exactly.
+  Throughput flat over the run (about 68,000 strobes per second).
+
+| Round | Rounds | Strobes | us/strobe, Linux | Windows (2026-12-01, v0.23, 120 s) |
+|---|---|---|---|---|
+| echo38 | 75,389 | 19,734,262 | 10.62 | 6.05 |
+| vectors | 75,129 | 19,521,116 | 13.10 | 7.57 |
+| ver2E | 24,952 | 923,261 | 49.97 | |
+| ver35 | 25,165 | 931,105 | 50.58 | |
+| echo23 | 50,146 | 150,438 | 275.03 | |
+
+Each round waits for its replies before the next call, so every round
+pays the usbip round trip (Posted reads, above): echo23 is almost all
+round trip. The loopback test kept pace with Windows because it keeps
+packets in flight across calls. Not tried: Wine and the DLL's driver
+interface, reconnection after an unplug (the Linux transport has none
+yet).
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |
