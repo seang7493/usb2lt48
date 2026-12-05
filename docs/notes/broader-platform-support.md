@@ -536,6 +536,8 @@ To find out:
   - 32 bytes gave the same replies on both paths.
   - On the scope a write to F000h changes the pin at that write. The MCU
     wrote a byte every 1.5 us (3 machine cycles).
+  - States 2 and 3 hold the pin low, but weakly: after a 01 the pin takes
+    about 1.1 us to fall to 2.5 V, where state 0 takes 8 ns.
   - Addresses other than F000h were not tried yet.
 - What "high" should mean: the Vp rail is adjustable (logic-high for 5 V
   and lower-voltage parts), so "release to Vp" may be the right high, not

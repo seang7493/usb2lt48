@@ -547,7 +547,8 @@ can hang until the adapter is unplugged.
   (`firmware/lt48_test/lt48_fpga_bus.a51`, `build\test_fpga_bus.exe
   compare | seq | toggle`). With the default logic-map, P2 bytes written to
   F000h by the MCU give the same replies as FPGA bytes from the port, and
-  they change the pin at the write itself. Scope on socket pin 1: one
+  they change the pin at the write itself (states 2 and 3 pull low only
+  weakly: 1.1 us from high to 2.5 V). Scope on socket pin 1: one
   write every 1.5 us; 11 machine cycles take 5.50 us (24 MHz, 12 clocks
   per cycle).
 

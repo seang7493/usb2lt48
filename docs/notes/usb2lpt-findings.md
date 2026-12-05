@@ -2187,5 +2187,35 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
   - Levels -0.5..5.6 V, including ringing on the hand-held probe.
 - Speed: one OP_74 call of 3000 rounds (16.5 ms of writes) takes 17.76 ms
   through the DLL. 3000 calls ran with no failure (9 million rounds).
-- Not tried yet: states 2 and 3 on the scope, other pins, other pull-up
-  levels, and the addresses F001h..F03Fh.
+- **States 2 and 3 on the scope (same day; probe clipped into the
+  socket): they hold the pin low, as section 6 of the parallel spec says,
+  but they pull it low slowly.**
+  - Setup: as above, 800 calls per pattern, 3 shots each.
+  - Patterns tried:
+    - 01 02 D0 and 01 03 D0;
+    - 02 02 02, 03 03 03, 02 D0 D0, 03 D0 D0, D0 D0 02, D0 D0 03;
+    - 02 03 D0, 02 D0 03, 03 D0 02.
+  - **Without a 01 the pin stays low**, 0.08..0.28 V (mean 0.19 V), with
+    no edges. That includes every change between states 2 and 3.
+  - **01 then 02 or 03** (rounds of 5.5 us):
+    - The rise at the 01 write is sharp (12 ns), to about 5.3 V.
+    - The pin stays high until the 02 or 03 write, 1.5 us later.
+    - Then it falls slowly, in an exponential-looking curve: 2.5 V about
+      1.1 us later, still about 0.6 V when the next 01 comes 4 us later.
+    - Crossings of 2.5 V: high 2.65 us, low 2.86 us.
+    - By contrast, a 00 after the 01 pulls the pin low in about 8 ns.
+  - So state 0 drives the pin low hard, and states 2 and 3 pull it low
+    weakly. The source of the weak pull is not known.
+  - The reply still reads the pin, so after a 01, a state 2 or 3 reply
+    depends on how long ago the 01 was. This fits the compare replies
+    above: FFh while still high, FEh once low.
+  - **Measurement fault, corrected here:** a first run seemed to show
+    02 03 D0 toggling. Its three shots were identical and the scope said
+    READY: the single sweep never triggered, and the scope returned the
+    previous pattern's waveform. Run again, 02 03 D0 stays low. A shot
+    counts only with status STOP.
+- In the reference run one round was 1 us (2 machine cycles) longer: low
+  5.0 us instead of 4.0 us. The cause is not known; an MCU interrupt during
+  the loop is one possibility.
+- Not tried yet: other pins, other pull-up levels, and the addresses
+  F001h..F03Fh.
