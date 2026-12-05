@@ -144,7 +144,7 @@ py tools\build_release.py [--allow-dirty]      the files of a release into build
                                               (clean tree; notes: docs\release-notes.md)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
-build\test_fpga_bus.exe compare | seq [--addr NN] HEX... | addrscan | toggle A B C ROUNDS [REPEAT]   the FPGA at F000h
+build\test_fpga_bus.exe compare | seq [--addr NN] HEX... | addrscan | illegal | pullup DAC EN BYTE | toggle A B C ROUNDS [REPEAT]   the FPGA at F000h
                                               from the LT48's MCU (soft opcodes 73h/74h; --no-reset after the command)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
                                               cycle count; --set a=N,b=N --rounds R soaks one
@@ -550,9 +550,11 @@ can hang until the adapter is unplugged.
   experiment; findings, same title; parallel spec section 6 updated).
   - Test soft opcodes 73h (sequence) and 74h (toggle):
     `firmware/lt48_test/lt48_fpga_bus.a51`, and `build\test_fpga_bus.exe
-    compare | seq [--addr NN] | addrscan | toggle`, which takes
-    `--no-reset` after the command. All 64 addresses F000h..F03Fh act
-    the same: the default image ignores A5..A0.
+    compare | seq [--addr NN] | addrscan | illegal | pullup | toggle`,
+    which takes `--no-reset` after the command. An OP_73 byte takes 5 us
+    (10 machine cycles), the reply read 1 us after the write. All 64
+    addresses F000h..F03Fh act the same: the default image ignores
+    A5..A0.
   - With the default logic-map, P2 bytes the MCU writes to F000h give the
     same replies as FPGA bytes from the port.
   - Over the bus a change takes effect at the write itself, low as well
@@ -565,6 +567,12 @@ can hang until the adapter is unplugged.
   - **States 2 and 3** are the same: an input weakly biased by the
     pull-up enable (OP_11: 0 pulls down, 1.1 us from high to 2.5 V; F
     pulls up to the DAC level). `test_fpga_bus pullup DAC EN BYTE`.
+    An undriven input's edge, 10..90 %: up 4.0 us at Vp F and 1.3 us at
+    Vp 8 (enable on), down 4.2 us (enable off). Wait about 5 us before
+    reading a pin nothing drives.
+  - **Pin numbers 48..63 act as 32..47** (`illegal`): bit 4 is ignored
+    when bit 5 is set. So the padding byte D0h, as FPGA data, pulls
+    socket pin 37 low (spec 5.1 and 6).
   - **No compare in the default image.** Only reply bit 0 carries
     information, and in states 2 and 3 it is the pin's level. Bits 1..7
     are not driven: the 1s are the bus's idle level (owner). States 0
@@ -576,8 +584,11 @@ can hang until the adapter is unplugged.
       3.6..5.2 V, came from a pin that was already falling.
   - So assertion testing needs either a compare in 8051 code or a
     different FPGA image.
-  - Scope lesson: a single-sweep shot counts only with status STOP. A
-    shot with status READY is the previous waveform.
+  - Scope lessons: a single-sweep shot counts only with status STOP; a
+    shot with status READY is the previous waveform. The record is 500
+    samples per division (4 ns at 2 us/div, 20 ns at 10 us/div). For a
+    timed edge, trigger CH2 on another socket pin written a known number
+    of OP_73 bytes earlier.
 
 ## Next steps
 
