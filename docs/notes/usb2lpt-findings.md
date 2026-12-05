@@ -2205,7 +2205,21 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     - Crossings of 2.5 V: high 2.65 us, low 2.86 us.
     - By contrast, a 00 after the 01 pulls the pin low in about 8 ns.
   - So state 0 drives the pin low hard, and states 2 and 3 pull it low
-    weakly. The source of the weak pull is not known.
+    weakly.
+  - **The weak pull is on the LT48, not the probe.** The test read the
+    replies with OP_73:
+    - Bytes: `seq 00 D0 01 02 02 02 02 02 02 02 01 03 03 03 03 03`. Each
+      reply reads the pin 1 us after its byte, and the bytes are 3.5 us
+      apart.
+    - Probe in the socket and probe out gave the same row, three times
+      each: 01 FFh; the first 02 or 03 after it FFh; every later one FEh.
+    - So the pin is below the reply's threshold within 4.5 us of the 02 or
+      03 even with nothing attached.
+    - A probe of 10 MOhm could not pull that fast anyway: that needs about
+      35 uA (15 pF, 2.5 V in 1.1 us).
+    - What on the LT48 pulls the pin is not known. Whether the probe's
+      capacitance slows the fall was not measured: the reply only resolves
+      3.5 us.
   - The reply still reads the pin, so after a 01, a state 2 or 3 reply
     depends on how long ago the 01 was. This fits the compare replies
     above: FFh while still high, FEh once low.
