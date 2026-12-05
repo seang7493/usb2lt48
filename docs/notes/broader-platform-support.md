@@ -398,6 +398,44 @@ and a UI, all written by us from the specs. That is where the work is.
   sequences (per application), or a native program moves the timing loop
   into an FX2 handler. Each is a small project of its own.
 
+## Choosing the adapter: the application's port mapped to a device
+
+Idea (owner, 2026-12-05), nothing decided. Would replace the per-program
+memory in HKCU and the "next free adapter" rule (2026-12-04, shim spec
+section 2): a change to specified behaviour, owner's decision when.
+
+The application lets the user choose LPT1, LPT2 or LPT3, as on a PC where
+each is a fixed port and a second program finds a busy port busy. Keep
+that model: a persistent mapping from the application's port to a
+physical adapter, no memory of which program used what.
+
+- Key: the base address the shim receives (KP_OPEN's
+  `LTPortSpec_t.PortIoBaseAddress`, later TT 0E/2A; `u48_driver_if.c`
+  already keeps it for nReset). Mapped by value, not by the name "LPT1":
+  which address the application uses for each port is its own business.
+- Value: the adapter's instance ID (opaque, compared as a whole string).
+- One adapter: no configuration, every base address maps to it (today's
+  behaviour).
+- Several: a small tool or a page in setup assigns them (like COM port
+  numbers in Device Manager). An unmapped base address gives a clear
+  message, not a guess.
+- A port change in the application mid-session (TT 0E/2A with a new base
+  address): the shim moves to the mapped adapter.
+- Same port from two programs: the second gets "in use"; different
+  ports, different adapters, both work.
+- Stored in a small file in the user's folder (`%LOCALAPPDATA%\USB2LT48\`,
+  `~/.config/usb2lt48/`) or the helper's configuration, not the registry:
+  the same on Windows and Linux. Precedent (owner): the application
+  itself records the selected device type in a small file of its own.
+  Plain text, readable and fixable by hand.
+
+With a gatekeeper helper, who holds which adapter is its in-memory table
+(adapter -> client connection), released the moment a connection closes
+(exit, crash or kill), and it can name the holder in an "in use" message.
+While the in-process path and the tools open adapters directly, the
+helper also takes the existing named semaphore per adapter, so all of
+them still exclude each other.
+
 ## Thought bubble: a programming instrument
 
 Owner, 2026-12-05. A possible direction, nothing decided.
