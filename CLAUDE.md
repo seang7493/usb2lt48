@@ -151,6 +151,16 @@ python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware
 python firmware\test\measure_delays.py [HEX]  pin delays of a build in FX2 cycles
 ```
 
+Linux (WSL2 Ubuntu, adapter attached with `usbipd attach --wsl --busid
+1-3`; Windows loses it until `usbipd detach`): build and run in Ubuntu
+with `gcc -Wall -Wextra -O2 -o /tmp/usb2lt48/usb2lpt_fingerprint
+tools/linux/usb2lpt_fingerprint.c $(pkg-config --cflags --libs
+libusb-1.0)`: hardware ID, firmware fingerprint, speed, extension
+(reads only). `tools/linux/usb2lpt_bulk_test.c` (same build line):
+stock read opcodes 10h..12h through the bulk pipes, round trips timed,
+synchronous and with posted reads at 1..8 in flight (never sends
+00h..0Fh).
+
 Every count sent to the LT48 (Nn, Nl:Nm) is the number of items minus one
 (parallel spec, section 8); only returned counts (No) are not. Try a new
 command with a length with a data-mode byte after it, so a wrong length
@@ -589,6 +599,19 @@ can hang until the adapter is unplugged.
     samples per division (4 ns at 2 us/div, 20 ns at 10 us/div). For a
     timed edge, trigger CH2 on another socket pin written a known number
     of OP_73 bytes earlier.
+
+- **Linux through WSL2** (2026-12-05): Ubuntu 26.04 with WSLg, Wine 10.0
+  (32-bit too; `test_shim.exe` passes under it), usbipd-win 5.3.0 (uses
+  VirtualBox's VBoxUSB drivers), udev rule for the adapter (group
+  plugdev). The USB requests behind each IOCTL are worked out (findings,
+  "On the wire"); `tools/linux/usb2lpt_fingerprint.c` reads the
+  fingerprint through libusb. The extension stays loaded across
+  attach/detach (no power loss). `usb2lpt_bulk_test.c`: the first bulk
+  packets through libusb, correct; a synchronous round trip over usbip is
+  ~650 us median (Windows ~100 us), two usbip round trips per packet.
+  Posted reads (async, 1..8 in flight): one read 403 us; full packets
+  FX2-bound from 4 in flight (357 us, Windows 351), small ones stay
+  usbip-bound (187 us at 8, Windows 28). Findings, "Posted reads".
 
 ## Next steps
 

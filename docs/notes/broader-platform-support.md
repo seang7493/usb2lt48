@@ -89,8 +89,9 @@ Helper:
   `USB2LT48_ACCEPT_HWID` still hold. Instance IDs stay opaque.
 - Claims the interface (exclusive: "one program per adapter").
 - EP2 OUT writes, a pool of EP6 IN reads (libusb async), A3h XRAM and
-  A2h EEPROM reads (check the request details in the driver source).
-  Cancelling a transfer replaces AbortPipe.
+  A2h EEPROM reads (setup packets: `usb2lpt-findings.md`, "On the wire:
+  the USB requests behind each IOCTL"). Cancelling a transfer replaces
+  AbortPipe.
 - Hotplug for unplug and replug (the idle watcher's logic), including the
   re-enumeration after `usb2lt48_speed`.
 - Never writes the EEPROM or the feature register.

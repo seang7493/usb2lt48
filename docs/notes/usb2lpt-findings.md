@@ -57,6 +57,125 @@ the evidence.
   many IN bytes as the packet produces". The adopted design posts IN-only
   reads of one max packet instead.
 
+## On the wire: the USB requests behind each IOCTL (2026-12-05)
+
+Read from `Usb2lpt.c` (`ProcessIOCTL`, `OutIn`, `StartDevice`,
+`SelectInterfaces`) and `USB2LPT2.A51` (`HandleSUD`, `LongEP0`,
+`EReqInit`), for a helper that talks to the adapter through libusb instead
+of `USB2LPT.SYS`.
+
+| IOCTL | On the wire | libusb |
+|---|---|---|
+| `OutIn`, OUT part | bulk OUT on the interface's first pipe: EP 02h | transfer to 02h |
+| `OutIn`, IN part | bulk IN on the second pipe: EP 86h, short transfer OK | transfer from 86h |
+| `XramRead` | control IN: bmRequestType C0h, bRequest A3h, wValue = address, wIndex 0, wLength = length | `libusb_control_transfer(h, 0xC0, 0xA3, addr, 0, buf, len, t)` |
+| `XramWrite` | control OUT: 40h, A3h, wValue = address, wIndex 0 | `(h, 0x40, 0xA3, addr, 0, buf, len, t)` |
+| `EepromRead` | control IN: C0h, A2h, wValue = EEPROM address, wIndex 0 (boot EEPROM) | `(h, 0xC0, 0xA2, addr, 0, buf, len, t)` |
+| `AbortPipe(n)` | nothing: URB_FUNCTION_ABORT_PIPE only cancels on the host; n = 0 the OUT pipe, 1 the IN pipe | `libusb_cancel_transfer` |
+| `GetLastError` | nothing: the last failed URB's USBD status, kept by the driver | the transfer's own status |
+| `UserCfg` | nothing: the driver's port-trapping settings | not needed |
+
+- **The vendor requests** come from one piece of driver code for all of
+  A0h..A3h: bRequest is the IOCTL's function code, the direction its
+  transfer method (METHOD_OUT_DIRECT = IN), wValue the low WORD and wIndex
+  the high WORD of the IOCTL's up to 4 input bytes, wLength the whole
+  output buffer, as one control transfer. Our tools pass a WORD address, so
+  wIndex is 0.
+- **The firmware takes A2h and A3h only with bmRequestType exactly 40h or
+  C0h** (vendor, device, no other recipient); anything else stalls.
+  It moves the data in 64-byte EP0 packets (`LongEP0`). Its comment says
+  lengths of FF00h and more do not work on purpose, and control transfers
+  are limited to 1000h (4 KB). The tools use 1 KB (`u48_ext.c`,
+  `XRAM_CHUNK`).
+- **A3h reaches all of XDATA**, the FX2's registers too: `usb2lt48_speed`
+  writes USBCS and CT1 with it, and the fingerprint reads code RAM.
+  wIndex is not read for A3h.
+- **A2h with wIndexL 0** picks the boot EEPROM and its address length
+  itself (`EReqInitBoot`). A non-zero wIndexL is another I2C address, with
+  wIndexH giving the address length and paging. Not used. EEPROM writes
+  (`EepromWrite`, 40h A2h) stay out of the helper, as out of the tools.
+- **On start-up** the driver only reads the device and configuration
+  descriptors and selects the configuration with the first interface,
+  alternate setting 0; on stop it deconfigures. No vendor request, nothing
+  on the bulk pipes. Under Linux the kernel has configured the device
+  already; a helper claims interface 0 and starts.
+- **OutIn's write-cache flush** sends only bytes that port trapping put in
+  the cache. This project never turns trapping on, so it sends nothing.
+- The same code also serves `AnchorDownload` (A0h, the FX2's own firmware
+  load request, answered by the chip itself) and `RamRead/RamWrite` (A1h).
+  This project uses none of them.
+
+### First libusb contact through WSL2 (2026-12-05)
+
+Ubuntu 26.04 in WSL2, the adapter passed through with usbipd-win 5.3.0. It
+enumerates at high speed. Linux binds `usblp` to interface 1 (printer) and
+`usbhid` to interface 2 (HID); interface 0 (class FFh, bulk 02h OUT and
+86h IN, 512 bytes) has no driver, and a libusb test program claimed and
+released it without sending anything. Interface 1 has three alternate
+settings, the second and third with a bulk IN endpoint 88h. The device node
+was `root:lp`, mode 0664; a udev rule (VID 16C0h, PID 06B3h, group
+`plugdev`, mode 0660) gives the user access without root.
+
+**The first reads through libusb** (`tools/linux/usb2lpt_fingerprint.c`,
+same day): A3h IN requests as in the table above. Hardware ID built from
+the descriptors as `USB\VID_16C0&PID_06B3&REV_4621&MI_00`, accepted; the
+fingerprint matches (USB2LPT2 of 2011-09-22); USBCS 82h (high speed);
+**extension v0.27 still loaded**: usbipd-win's bind and attach move the
+adapter between Windows and Linux by re-enumerating it, without a power
+loss, so its RAM is kept. The whole run took 13 ms.
+
+**The first packets through libusb** (`tools/linux/usb2lpt_bulk_test.c`,
+same day; stock read opcodes only, extension v0.27 loaded but not in its
+mode). No stale replies to drain. `10 11 12` -> `04 F7 C6` (data, status,
+control registers). Round trips, synchronous (`libusb_bulk_transfer` OUT,
+then IN for one packet), 300 runs each, high speed:
+
+| Test | min | median | p99 | max |
+|---|---|---|---|---|
+| 1 status read | 616 us | 685 us | 1632 us | 8567 us |
+| 60 status reads | 628 us | 694 us | 2526 us | 10432 us |
+
+Windows through `USB2LPT.SYS`, 2026-11-23: 100 us and 460 us median. Here
+60 reads cost only 9 us more than one: each packet waits for two usbip
+round trips one after the other (the IN is asked for only after the OUT
+has finished), about 340 us each, and the FX2 has finished the 60 reads
+(~350 us) long before the IN request arrives. `OutIn` starts both
+transfers at once. These times are the WSL2 / usbipd-win path (TCP to the
+Windows host), not a native Linux USB host.
+
+**Posted reads** (same day, same program): a pool of IN transfers of one
+packet each submitted before any OUT (libusb's async API, as the shim's
+read pool), 1..8 packets in flight, 300 runs each, every reply checked
+for its length; all passed. Latency is from submitting the OUT to its
+reply; "per packet" is the whole run divided by the packets. A second run
+of the synchronous tests the same minute gave medians of 626 and 659 us.
+
+| Test | in flight | latency median | p99 | per packet | Windows per packet (2026-11-23) |
+|---|---|---|---|---|---|
+| 1 status read | 1 | 403 us | 1004 us | 468 us | 117 us |
+| 1 status read | 2 | 509 us | 1129 us | 288 us | 56 us |
+| 1 status read | 4 | 722 us | 7327 us | 226 us | 38 us |
+| 1 status read | 8 | 1224 us | 3356 us | 187 us | 28 us |
+| 60 status reads | 1 | 725 us | 1384 us | 801 us | 479 us |
+| 60 status reads | 2 | 753 us | 1418 us | 420 us | 351 us |
+| 60 status reads | 4 | 1374 us | 2149 us | 357 us | 351 us |
+| 60 status reads | 8 | 2782 us | 10763 us | 375 us | 351 us |
+
+- A posted read saves one usbip round trip: 1 read 626 -> 403 us median.
+- With 60 reads one at a time, posting is slower (725 against 659 us):
+  the reply can only come after the FX2's ~350 us of work, which the
+  synchronous IN request's own trip used to hide.
+- **Full packets reach the FX2's limit from 4 in flight** (357 us per
+  packet, Windows 351 us from 2): for long LT48 operations usbip costs
+  next to nothing once enough is in flight.
+- **Small packets stay usbip-bound**: 187 us per packet at 8 in flight,
+  against 28 us on Windows. Short calls (an echo, a status read) will be
+  several times slower than through `USB2LPT.SYS`, unless a native Linux
+  host does better; not measured.
+- p99 and max jump by several ms now and then (7.3 ms at depth 4, 10.8 ms
+  with full packets at depth 8): the TCP path's scheduling, most likely
+  (not proven).
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |
