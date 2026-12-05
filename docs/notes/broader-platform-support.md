@@ -486,3 +486,61 @@ more (in-process) client. To design:
 - Before publishing such a library: a short talk with an IP lawyer,
   mainly about device data as a database and the application's licence
   terms.
+
+### The device engine: one FPGA image, algorithms as soft opcodes
+
+Owner, 2026-12-05. An idea, nothing decided or tried.
+
+No FPGA image per part. One image that behaves as the parallel spec's
+**P2** assumes (section 8: pin number and state, out low, out high, input
+expecting low, input expecting high), and the device algorithms in 8051
+code as soft opcodes on the LT48, called at a higher level ("read 256
+bytes from address N") instead of sending pin operations over the link.
+
+What the parallel spec already says:
+- The default logic-map is nearly a P2 engine (section 6): each pin
+  number selects only its own pin, the reply carries the pin's level. It
+  lacks a true input (states 2 and 3 hold the pin low) and an active high
+  (state 1 releases the pin to the Vp pull-up rail).
+- The XC3030A sits on the MCU's bus (section 10.2): D7..D0, A5..A0, /RD
+  and /WR decoded by the CPLD at F000h. A soft opcode reaches it with
+  MOVX at F000h..F03Fh (about 1 us per MOVX at 24 MHz), no strobes.
+- Soft opcodes 70h..77h run code at XRAM 4000h..47FFh (256 bytes each),
+  calling convention in section 9; we have written some (the timing test
+  handlers on 71h/72h, emulated in `firmware/test/test_lt48_timing.py`).
+  LABTOOL_OP_38 loads a logic-map (0ADAh bytes).
+- RAM (owner, 2026-12-05): 32 KB of XRAM from 4000h to BFFFh, code and
+  data alike. The soft opcode entry points are only its first 2 KB:
+  routines and buffers can be much larger. The built-in firmware does not
+  use XRAM itself (owner): it only puts RET into the soft opcode entries
+  at reset. 4800h onwards is used by LABTOOL_OP_3D (code buffer), OP_14
+  (voltage ramp waveform) and OP_4A (FPGA burst write buffer), parallel
+  spec memory map: keep clear of 4800h while using those.
+
+Why soft opcodes:
+- The link carries commands and data, not pin operations.
+- Pulses and waits (an EPROM's 100 us pulse, a flash's ready wait) are
+  timed on the LT48: a USB hiccup or a slow PC cannot stretch them.
+- 8051 code: ASEM-51, the emulator and its LT48 model, known ground.
+
+Rough speed even pin by pin over the link (P2 bytes, ~6.5 us per strobe
+on the pins, ~8.7 us through the DLL): reading a 27C512 about 4..6 s,
+programming one about 15..18 s. Soft opcodes would be faster.
+
+To find out:
+- First experiment, no new image: a soft opcode writes a P2 byte to
+  F000h and reads it back, socket empty. The default map can only pull a
+  pin low or release it, so no contention is possible. Shows whether the
+  MCU-bus path behaves like the port path, its addresses and its speed.
+- What "high" should mean: the Vp rail is adjustable (logic-high for 5 V
+  and lower-voltage parts), so "release to Vp" may be the right high, not
+  the FPGA driving its own 5 V. The owner's knowledge of the board decides.
+- Long operations keep Busy high: chunk them, or set BusyDurationTimeout
+  for them (20 ms default; a 256-byte EPROM block is ~64 ms).
+- Soft opcodes and the logic-map are lost at every LT48 reset: the shim
+  or helper loads them again after LT48_RESET, as it loads the FX2
+  extension.
+
+The device library then is per-family 8051 routines plus data (pin
+roles, voltages, timing), testable in the emulator against device models
+and on the hardware with the socket empty first.
