@@ -275,6 +275,77 @@ With transfers rather than packets on the wire, HiSLIP's synchronous mode
 is enough; nothing has to be matched by sequence number across the
 network.
 
+### MessagePack-RPC and Apache Thrift compared
+
+For the transfer-level link between the shim and the helper (looked up
+2026-12-05; nothing chosen).
+
+MessagePack-RPC (spec: github.com/msgpack-rpc/msgpack-rpc, spec.md):
+- Three messages, each a MessagePack array: request `[0, msgid, method,
+  params]`, response `[1, msgid, error, result]`, notification `[2,
+  method, params]` (no reply).
+- Several calls in flight on one connection, matched by msgid: `abort`
+  or `status` can go while a `transfer` waits.
+- Either side may send notifications: the helper could push "adapter
+  unplugged", "LT48 unpowered", "Driver Board fault".
+- Binary is a native type (`bin`): transfer buffers as raw bytes.
+- Self-describing: logs and capture dumps readable without a schema.
+- C for the shim: MPack (MIT, two source files, no OS calls; XP to be
+  checked). Mature MessagePack libraries for Python, C++, Rust and others.
+- In real use: Neovim's plugin API.
+- Weak points: no IDL or code generation (method layouts in our own
+  document, every client written by hand); the spec project is dormant,
+  which matters little for three messages.
+
+Apache Thrift (latest stable 0.25.0, 2026-09-30):
+- IDL with code generation for many languages: structs, typed
+  exceptions, `oneway` calls, numbered fields for versioning. Binary or
+  compact protocol over a framed transport; a call and its reply share a
+  sequence id.
+- For the XP shim: the C++ library targets Windows 7 or later (XP and
+  Vista support ended with 0.12.0), needs C++11, OpenSSL, pthreads, librt;
+  the only C library is the GLib one, far too heavy inside the
+  application. That leaves Thrift <= 0.12 or a hand-written encoder,
+  which gives up the generated code.
+- The usual clients make one call at a time per connection; no built-in
+  cancel of a call in progress; server-to-client events need a second
+  service or polling.
+- Actively maintained, with security fixes (several C++ CVEs fixed in
+  0.25.0): one more dependency to keep current.
+- Strong points: the IDL is the documentation, outside developers
+  generate their own clients, typed errors, clean evolution.
+
+| | MessagePack-RPC | Apache Thrift |
+|---|---|---|
+| XP client in the shim | MPack, a few hundred lines | Hand-written encoder, or Thrift <= 0.12 |
+| Several calls in flight, one connection | Yes, by msgid | Not in the usual clients |
+| Abort while a transfer waits | Second call, same connection | Second connection or custom |
+| Helper pushes events | Notifications | Not built in |
+| Schema and code generation | None (our own document) | IDL, generated code |
+| Versioning | By convention (a version in `hello`) | Field numbers |
+| Debugging | Self-describing | Needs the IDL |
+| Dependencies | None worth mentioning | C++11, OpenSSL; GLib for C |
+
+Leaning (not decided): MessagePack-RPC, with what the missing IDL would
+have given made up by:
+- a method table in our own spec: `hello` (versions, capabilities),
+  `claim`, `transfer`, `abort`, `status`, `release`, and the
+  notifications, each with exact parameter and result layouts;
+- a conformance test and a simulated LT48 behind the helper (the
+  extension's LOOPBACK mode, the emulator's LT48 model): something an
+  outside developer, or their AI agent, can run against;
+- optionally the same table as a small machine-readable file, to check or
+  partly generate clients later.
+
+In the instrument of the thought bubble below, the outside interface
+would be HiSLIP or its own commands; MessagePack-RPC stays the inside
+link between the shim and the helper.
+
+**Wanted (owner, 2026-12-05): proof-of-concept tests with MessagePack-RPC**
+between the application (the shim) and the helper, both as a Linux
+daemon and as a Windows service. Not started; scope to be set when it
+begins.
+
 ## Layers for what comes after
 
 The reliability layer belongs next to the LT48 (owner, 2026-12-05).
