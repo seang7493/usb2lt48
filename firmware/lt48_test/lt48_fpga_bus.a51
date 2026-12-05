@@ -12,7 +12,9 @@
 ; map (9.4: F000h XC3030 FPGA data, read and write).
 ;
 ;   LABTOOL_OP_73 (4300h)  sequence: for each byte of a list, write it to
-;                          F000h, then read F000h; the replies are kept.
+;                          F000h + offset, then read the same address; the
+;                          replies are kept. The offset (00h..3Fh) reaches
+;                          the FPGA's address lines A5..A0.
 ;   LABTOOL_OP_74 (4400h)  toggle, for a scope: writes three bytes to F000h
 ;                          in turn, Rounds times, as fast as the MCU can.
 ;
@@ -25,14 +27,16 @@
 ;   52h      OP_74: third byte              (C)
 ;   53h,54h  OP_74: Rounds, low and high    (0: nothing written)
 ;   55h      the handler that ran last: 73h or 74h (set on exit)
+;   56h      OP_73: address offset, A5..A0 (bits 7..6 ignored)
 ;   57h      OP_73: number of bytes, 1..16  (0: nothing; above 16: 16)
 ;   58h..67h OP_73: the bytes
 ;   68h..77h OP_73: the replies, one per byte
 ; All below 80h (directly addressable too), clear of the stack (30h
 ; upwards: the interpreter's return address and our 13 saved bytes).
 ;
-; SAFETY: the only external address either handler touches is F000h (the
-; FPGA). The PC chooses the bytes; with the default logic-map a byte can
+; SAFETY: the only external addresses either handler touches are F000h..
+; F03Fh (the FPGA: the offset is masked to 6 bits; F800h onwards are relay
+; drivers and must never be reached). The PC chooses the bytes; with the default logic-map a byte can
 ; only pull a socket pin low or release it to the pull-up rail (parallel
 ; spec, section 6), and the ZIF socket must be empty.
 ;
@@ -46,6 +50,7 @@ FPGA_DATA       EQU 0F000h      ; XC3030 FPGA data, read and write (9.4)
 
 TOGGLE_A        EQU 50h
 LAST_HANDLER    EQU 55h
+SEQ_ADDRESS     EQU 56h
 SEQ_COUNT       EQU 57h
 SEQ_BYTES       EQU 58h
 SEQ_REPLIES     EQU 68h
@@ -86,9 +91,9 @@ RESTORE_REGISTERS MACRO
 
 ; =============================================================================
 ; LABTOOL_OP_73 - sequence
-; In:   internal RAM 57h (count), 58h.. (bytes)
+; In:   internal RAM 56h (address offset), 57h (count), 58h.. (bytes)
 ; Out:  internal RAM 68h.. (one reply per byte), 55h = 73h
-; Per byte: write F000h, read F000h. 7 cycles (3.5 us) per byte.
+; Per byte: write F000h + offset, read it. 7 cycles (3.5 us) per byte.
 ; =============================================================================
         ORG     4300h
 sequence:
@@ -105,6 +110,9 @@ sequence_count_ok:
         mov     R0, #SEQ_BYTES
         mov     R1, #SEQ_REPLIES
         mov     DPTR, #FPGA_DATA
+        mov     A, SEQ_ADDRESS
+        anl     A, #3Fh                 ; A5..A0 only: stays inside F000h..F03Fh
+        mov     DPL, A
 sequence_loop:
         mov     A, @R0                  ; 1
         movx    @DPTR, A                ; 2  the byte to the FPGA

@@ -541,7 +541,7 @@ To find out:
     the pin takes about 1.1 us to fall to 2.5 V, where state 0 takes 8 ns.
     With socket pins bridged they read a driven pin. There is no compare,
     and only reply bit 0 carries information.
-  - Addresses other than F000h were not tried yet.
+  - All of F000h..F03Fh act the same: the default image ignores A5..A0.
 - What "high" should mean: the Vp rail is adjustable (logic-high for 5 V
   and lower-voltage parts), so "release to Vp" may be the right high, not
   the FPGA driving its own 5 V. The owner's knowledge of the board decides.

@@ -6,8 +6,8 @@
  *
  * The LT48 side is firmware/lt48_test/lt48_fpga_bus.a51 (build\
  * lt48_fpga_bus.hex), loaded into the soft opcode buffers 4300h..44FFh:
- *   LABTOOL_OP_73  writes each byte of a list to F000h and reads F000h
- *                  after it (the reply)
+ *   LABTOOL_OP_73  writes each byte of a list to F000h + offset (00h..3Fh,
+ *                  the FPGA's A5..A0) and reads that address after it
  *   LABTOOL_OP_74  writes three bytes to F000h in turn, Rounds times (for
  *                  a scope)
  *
@@ -16,8 +16,12 @@
  *       one list of bytes for socket pins 0 and 1 (pin number field), sent
  *       once through the port (FPGA bytes, nCommand high, TT 2D one byte at
  *       a time) and once through LABTOOL_OP_73; the replies compared
- *   test_fpga_bus seq HEX...
- *       the given bytes through LABTOOL_OP_73 only, replies printed
+ *   test_fpga_bus seq [--addr NN] HEX...
+ *       the given bytes through LABTOOL_OP_73 only (at F000h + NN, hex,
+ *       00..3F), replies printed
+ *   test_fpga_bus addrscan
+ *       the same pin bytes at each of F000h..F03Fh, replies compared with
+ *       F000h's; then writes at each address read back at F000h
  *   test_fpga_bus toggle A B C ROUNDS [REPEAT]
  *       LABTOOL_OP_74 (hex bytes, decimal rounds, at most 3000), REPEAT
  *       calls in a row; the LEDs orange while it runs, green after
@@ -70,6 +74,7 @@ typedef DWORD (WINAPI *SetOptions_t)(DWORD);
 #define OP_TOGGLE       0x74
 #define TOGGLE_PARAMS   0x50        /* internal RAM, lt48_fpga_bus.a51 */
 #define LAST_HANDLER    0x55
+#define SEQ_ADDRESS     0x56        /* offset 00h..3Fh from F000h */
 #define SEQ_COUNT       0x57
 #define SEQ_REPLIES     0x68
 #define SEQ_MAX         16          /* bytes per LABTOOL_OP_73 */
@@ -264,10 +269,13 @@ static int port_exchange(BYTE b)
 }
 
 /* The bytes through LABTOOL_OP_73; replies[] gets one per byte. */
+static BYTE seq_offset;            /* F000h + this, for LABTOOL_OP_73 */
+
 static int bus_sequence(const BYTE *bytes, int n, BYTE *replies)
 {
-    BYTE count = (BYTE)n, last = 0;
+    BYTE count = (BYTE)n, last = 0, offset = (BYTE)(seq_offset & 0x3F);
     if (n < 1 || n > SEQ_MAX) return 0;
+    if (!iram_write(SEQ_ADDRESS, &offset, 1)) return 0;
     if (!iram_write(SEQ_COUNT, &count, 1) || !iram_write(SEQ_COUNT + 1, bytes, (BYTE)n)) return 0;
     if (!iram_write(LAST_HANDLER, &last, 1)) return 0;
     if (fixed(0x1D, OP_SEQUENCE, 0, 0, 0, NULL) != 1) return 0;
@@ -337,12 +345,71 @@ static int cmd_seq(int argc, char **argv)
 {
     BYTE bytes[LIST_MAX], replies[LIST_MAX];
     int n = 0, i;
-    for (i = 0; i < argc && n < LIST_MAX; i++) bytes[n++] = (BYTE)strtoul(argv[i], NULL, 16);
+    for (i = 0; i < argc && n < LIST_MAX; i++)
+        if (!strcmp(argv[i], "--addr") && i + 1 < argc) {
+            unsigned long a = strtoul(argv[++i], NULL, 16);
+            if (a > 0x3F) { printf("seq: --addr 00..3F\n"); return 1; }
+            seq_offset = (BYTE)a;
+        } else bytes[n++] = (BYTE)strtoul(argv[i], NULL, 16);
     if (!n) { printf("seq: no bytes\n"); return 1; }
     if (!bus_list(bytes, n, replies)) { printf("RESULT FAIL\n"); return 1; }
     for (i = 0; i < n; i++) printf("SENT %02X REPLY %02X\n", bytes[i], replies[i]);
     printf("RESULT PASS\n");
     return 0;
+}
+
+/* addrscan: the same bytes at each offset, replies compared with offset 0.
+   Pins 0 and 1 (pin number field): each 02/06 reads its pin right after
+   the byte before it (states 2 and 3 fall slowly), so the replies show
+   whether the writes at that address reached the pins. */
+static const BYTE scan_bytes[] = {
+    0x00, 0x02, 0x01, 0x02, 0x00, 0x02, 0x04, 0x06, 0x05, 0x06,
+    0x04, 0x06, 0x01, 0x05, 0x03, 0x07, 0x00, 0x04, 0xD0
+};
+
+static int cmd_addrscan(void)
+{
+    BYTE ref[sizeof scan_bytes], got[sizeof scan_bytes];
+    BYTE hi = 0x01, lo = 0x00, rd = 0x02, r1, r2;
+    int n = (int)sizeof scan_bytes, a, i, differ = 0, cross_bad = 0;
+    if (fixed(0x1E, 0x0F, 0x0F, 0, 0, NULL) != 1) { printf("LABTOOL_OP_0F failed\n"); return 1; }
+    seq_offset = 0;
+    if (!bus_list(scan_bytes, n, ref)) { printf("RESULT FAIL at F000h\n"); return 1; }
+    printf("F000h:");
+    for (i = 0; i < n; i++) printf(" %02X>%02X", scan_bytes[i], ref[i]);
+    printf("\n");
+    for (a = 0; a < 0x40; a++) {
+        int d = 0;
+        seq_offset = (BYTE)a;
+        if (!bus_list(scan_bytes, n, got)) { printf("RESULT FAIL at F0%02Xh\n", a); return 1; }
+        for (i = 0; i < n; i++) if (got[i] != ref[i]) d++;
+        if (d) {
+            differ++;
+            printf("F0%02Xh differs:", a);
+            for (i = 0; i < n; i++) printf(" %02X>%02X", scan_bytes[i], got[i]);
+            printf("\n");
+        }
+    }
+    printf("same replies as F000h at %d of 64 addresses\n", 64 - differ);
+    /* written at F000h + a, read at F000h: 01 then 02 reads high, 00 then
+       02 reads low, if the write reached pin 0 */
+    for (a = 0; a < 0x40; a++) {
+        seq_offset = (BYTE)a;
+        if (!bus_sequence(&hi, 1, &r1)) return 1;
+        seq_offset = 0;
+        if (!bus_sequence(&rd, 1, &r1)) return 1;
+        seq_offset = (BYTE)a;
+        if (!bus_sequence(&lo, 1, &r2)) return 1;
+        seq_offset = 0;
+        if (!bus_sequence(&rd, 1, &r2)) return 1;
+        if ((r1 & 1) != 1 || (r2 & 1) != 0) {
+            cross_bad++;
+            printf("written at F0%02Xh, read at F000h: after 01 %02X, after 00 %02X\n", a, r1, r2);
+        }
+    }
+    printf("writes reached the pin from %d of 64 addresses\n", 64 - cross_bad);
+    printf("RESULT %s\n", differ || cross_bad ? "DIFFERENT" : "PASS");
+    return differ || cross_bad ? 1 : 0;
 }
 
 #define LED_ORANGE      0x01        /* LABTOOL_OP_40 */
@@ -388,7 +455,7 @@ int main(int argc, char **argv)
 {
     int reset = 1, r = 1, i, first = 2;
     if (argc < 2) {
-        printf("usage: test_fpga_bus compare [--no-reset] | seq HEX... | toggle A B C ROUNDS [REPEAT]\n");
+        printf("usage: test_fpga_bus compare [--no-reset] | seq [--addr NN] HEX... | addrscan | toggle A B C ROUNDS [REPEAT]\n");
         return 2;
     }
     for (i = 2; i < argc; i++)
@@ -399,6 +466,7 @@ int main(int argc, char **argv)
     if (!load_handlers()) { printf("RESULT FAIL loading the handlers\n"); close_lt48(); return 1; }
     if (!strcmp(argv[1], "compare")) r = cmd_compare();
     else if (!strcmp(argv[1], "seq")) r = cmd_seq(argc - first, argv + first);
+    else if (!strcmp(argv[1], "addrscan")) r = cmd_addrscan();
     else if (!strcmp(argv[1], "toggle") && argc - first >= 4) r = cmd_toggle(argc - first, argv + first);
     else printf("unknown command or missing arguments\n");
     disarm_handlers();

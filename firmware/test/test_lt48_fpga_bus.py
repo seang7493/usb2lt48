@@ -22,7 +22,7 @@ HEX = os.path.join("build", "lt48_fpga_bus.hex")
 SEQUENCE, TOGGLE = 0x4300, 0x4400
 FPGA_DATA = 0xF000
 PSW, SP_START = 0xD0, 0x30
-TOGGLE_A, LAST_HANDLER = 0x50, 0x55
+TOGGLE_A, LAST_HANDLER, SEQ_ADDRESS = 0x50, 0x55, 0x56
 SEQ_COUNT, SEQ_BYTES, SEQ_REPLIES, SEQ_MAX = 0x57, 0x58, 0x68, 16
 
 failures = 0
@@ -38,19 +38,22 @@ class LT48(sim8051.CPU):
         self.sp = SP_START + 2          # the interpreter's return address
         self.ops = []                   # ("W", byte, cycle) / ("R", byte, cycle)
         self.last = 0xEE
+        self.addresses = set()
 
     def movx_read_dptr(self):
-        if self.dptr != FPGA_DATA:
+        if not FPGA_DATA <= self.dptr <= FPGA_DATA + 0x3F:
             raise Exception("movx read from %04X" % self.dptr)
         v = reply_for(self.last)
         self.ops.append(("R", v, self.cycles))
+        self.addresses.add(self.dptr)
         return v
 
     def movx_write_dptr(self, v):
-        if self.dptr != FPGA_DATA:
+        if not FPGA_DATA <= self.dptr <= FPGA_DATA + 0x3F:
             raise Exception("movx write to %04X" % self.dptr)
         self.last = v
         self.ops.append(("W", v, self.cycles))
+        self.addresses.add(self.dptr)
 
 
 def run(entry, setup):
@@ -76,8 +79,9 @@ def check(name, ok, detail=""):
         failures += 1
 
 
-def sequence(data, count=None):
+def sequence(data, count=None, offset=0):
     def setup(cpu):
+        cpu.iram[SEQ_ADDRESS] = offset
         cpu.iram[SEQ_COUNT] = len(data) if count is None else count
         for i, b in enumerate(data):
             cpu.iram[SEQ_BYTES + i] = b
@@ -105,6 +109,13 @@ def main():
     check("sequence: replies in 68h..77h",
           list(cpu.iram[SEQ_REPLIES:SEQ_REPLIES + 16]) == [reply_for(b) for b in data])
     check("sequence: 55h = 73h, registers restored", cpu.iram[LAST_HANDLER] == 0x73 and regs)
+
+    check("sequence: offset 0 uses F000h only", cpu.addresses == {FPGA_DATA})
+    for offset, want_addr in ((0x01, 0xF001), (0x3F, 0xF03F), (0x40, 0xF000), (0xFF, 0xF03F)):
+        cpu, regs = sequence([0x01, 0x02], offset=offset)
+        check("sequence: offset %02Xh uses %04Xh" % (offset, want_addr),
+              cpu.addresses == {want_addr} and len(cpu.ops) == 4 and regs and cpu.iram[LAST_HANDLER] == 0x73,
+              "%r" % sorted(cpu.addresses))
 
     cpu, regs = sequence(list(range(20)), count=20)
     check("sequence: count 20 limited to 16", len(cpu.ops) == 32 and cpu.iram[SEQ_REPLIES + 16] == 0xCC)

@@ -2288,5 +2288,15 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
 - In the reference run one round was 1 us (2 machine cycles) longer: low
   5.0 us instead of 4.0 us. The cause is not known; an MCU interrupt during
   the loop is one possibility.
-- Not tried yet: other pins, other pull-up levels, and the addresses
-  F001h..F03Fh.
+- **All 64 FPGA addresses behave the same** (`test_fpga_bus addrscan`, run
+  twice, ZIF socket empty).
+  - OP_73 now takes an offset in internal RAM 56h, masked to A5..A0, so it
+    stays inside F000h..F03Fh.
+  - At every offset, 19 bytes for pins 0 and 1 (all four states, with
+    reads after each change) gave exactly the replies of F000h.
+  - A write at each offset, read back at F000h, reached pin 0 both ways
+    (01 then high, 00 then low).
+  - So the default image ignores A5..A0, as the owner expected and the
+    parallel spec's memory map says. F800h onwards (relay drivers) was
+    not touched.
+- Not tried yet: other pins and other pull-up levels.

@@ -144,7 +144,7 @@ py tools\build_release.py [--allow-dirty]      the files of a release into build
                                               (clean tree; notes: docs\release-notes.md)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
-build\test_fpga_bus.exe compare | seq HEX... | toggle A B C ROUNDS [REPEAT]   the FPGA at F000h
+build\test_fpga_bus.exe compare | seq [--addr NN] HEX... | addrscan | toggle A B C ROUNDS [REPEAT]   the FPGA at F000h
                                               from the LT48's MCU (soft opcodes 73h/74h; --no-reset after the command)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
                                               cycle count; --set a=N,b=N --rounds R soaks one
@@ -548,7 +548,9 @@ can hang until the adapter is unplugged.
   experiment; findings, same title; parallel spec section 6 updated).
   - Test soft opcodes 73h (sequence) and 74h (toggle):
     `firmware/lt48_test/lt48_fpga_bus.a51`, and `build\test_fpga_bus.exe
-    compare | seq | toggle`, which takes `--no-reset` after the command.
+    compare | seq [--addr NN] | addrscan | toggle`, which takes
+    `--no-reset` after the command. All 64 addresses F000h..F03Fh act
+    the same: the default image ignores A5..A0.
   - With the default logic-map, P2 bytes the MCU writes to F000h give the
     same replies as FPGA bytes from the port.
   - Over the bus a change takes effect at the write itself, low as well
