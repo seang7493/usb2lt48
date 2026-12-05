@@ -159,7 +159,9 @@ libusb-1.0)`: hardware ID, firmware fingerprint, speed, extension
 (reads only). `tools/linux/usb2lpt_bulk_test.c` (same build line):
 stock read opcodes 10h..12h through the bulk pipes, round trips timed,
 synchronous and with posted reads at 1..8 in flight (never sends
-00h..0Fh).
+00h..0Fh). `tools/linux/usb2lt48_selftest.c` (add `-I tools/common`):
+the loader's self-test (table shared in `tools/common/u48_selftest.h`)
+on an extension loaded from Windows.
 
 Every count sent to the LT48 (Nn, Nl:Nm) is the number of items minus one
 (parallel spec, section 8); only returned counts (No) are not. Try a new
@@ -612,6 +614,8 @@ can hang until the adapter is unplugged.
   Posted reads (async, 1..8 in flight): one read 403 us; full packets
   FX2-bound from 4 in flight (357 us, Windows 351), small ones stay
   usbip-bound (187 us at 8, Windows 28). Findings, "Posted reads".
+  The extension's self-test passes through libusb (33 packets, timed
+  ones too).
 
 ## Next steps
 

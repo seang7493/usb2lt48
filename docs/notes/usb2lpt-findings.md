@@ -176,6 +176,17 @@ of the synchronous tests the same minute gave medians of 626 and 659 us.
   with full packets at depth 8): the TCP path's scheduling, most likely
   (not proven).
 
+**The extension's self-test through libusb** (same day,
+`tools/linux/usb2lt48_selftest.c`; the loader's table, now shared in
+`tools/common/u48_selftest.h`): extension v0.27, loaded from Windows
+earlier and kept across the attach. All 33 packets got the expected
+replies, twice: modes, configuration, errors, SequenceNumber gaps,
+loopback data transfers, a full 512-byte reply, and the timed ones
+(CHECK_EXTENSION 37.3 ms; simulated Busy 302.0 ms for 300; BUSY_TIMEOUT
+102.2 and 102.5 ms for 100; the resume 3.8 ms). The only pin-mode step
+keeps the Driver Board unpowered. So the whole USB2LT48 protocol works
+over usbip and libusb with the plain synchronous calls.
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |

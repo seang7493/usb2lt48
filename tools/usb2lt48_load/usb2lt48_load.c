@@ -34,6 +34,7 @@
  */
 #include "usb2lpt_dev.h"
 #include "u48_ext.h"
+#include "u48_selftest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,113 +42,7 @@
 /* The image to load (read with tools/common/u48_ext.c) */
 static U48Extension ext;
 
-/* ---- Self-test --------------------------------------------------------------- */
-typedef struct {
-    const char *what;
-    BYTE out[16];
-    DWORD outlen;
-    BYTE expect[16];
-    DWORD expectlen;
-    int last_byte_any;              /* 1: the last reply byte is a port value, any is fine */
-    int full_packet;                /* 1: ignore out/expect, run full_packet_case() */
-    DWORD min_ms, max_ms;           /* if max_ms: the reply must take this long */
-} TestCase;
-
-/* Every packet produces a reply, so a missing reply means a fault. Expected
-   replies are for extension version 0.27. The pin mode is only entered with
-   the Driver Board unpowered: nothing reaches the LT48.
-   The timed tests check the simulated Busy and BUSY_TIMEOUT against the PC's
-   clock; their upper limits allow for the USB round trip.
-   The extension's variables survive reloading it, so the first packet
-   brings it to a known state whatever it was doing: ChangeOperatingMode
-   "leave" with RECOVERY_RESYNC is accepted with any a bit and
-   SequenceNumber. In USB2LT48_MODE the numbers count up from the request
-   that enters it, and start again at 0 after every error. The tests end
-   outside the mode. */
-static const TestCase tests[] = {
-    { "ChangeOperatingMode leave + RECOVERY_RESYNC", { 0x31, 0x00, 0x08, 0x00 }, 4, { 0x00, 0x00 }, 2, 0 },
-    { "CHECK_EXTENSION: the code's CRC matches",  { 0x31, 0x50, 0x10, 0x00 }, 4, { 0x00, 0x50 }, 2, 0, 0, 0, 100 },
-    { "HighOrderWordForNext",                    { 0x30, 0x01, 0x00, 0x00 }, 4, { 0x00, 0x01 }, 2, 0 },
-    { "special function skipped, then config",   { 0x21, 0x55, 0x30, 0x02, 0x00, 0x00 }, 6, { 0x00, 0x02 }, 2, 0 },
-    { "undefined config opcode -> BAD_OPCODE",   { 0x37, 0x03, 0x00, 0x00 }, 4, { 0x02, 0x03 }, 2, 0 },
-    { "config outside the mode -> BAD_MODE, rest discarded",
-                                                 { 0x32, 0x04, 0x00, 0x00, 0x30, 0x05, 0x00, 0x00 }, 8, { 0x06, 0x04 }, 2, 0 },
-    { "data transfer outside the mode -> BAD_MODE", { 0x40, 0x06, 0x01, 0x00 }, 4, { 0x06, 0x06, 0x01, 0x00 }, 4, 0 },
-    { "ChangeOperatingMode leave (not in mode)", { 0x31, 0x07, 0x00, 0x00 }, 4, { 0x00, 0x07 }, 2, 0 },
-    { "stock read mixed in",                     { 0x30, 0x08, 0x00, 0x00, 0x11 }, 5, { 0x00, 0x08, 0x00 }, 3, 1 },
-    { "enter on the pins, Driver Board unpowered", { 0x31, 0x09, 0x01, 0x00 }, 4, { 0x00, 0x09 }, 2, 0 },
-    { "data transfer -> NO_DRIVER_BOARD, a := 1", { 0x40, 0x0A, 0x01, 0x00 }, 4, { 0x07, 0x0A, 0x01, 0x00 }, 4, 0 },
-    { "leave the pins (a = 1)",                  { 0x39, 0x00, 0x00, 0x00 }, 4, { 0x00, 0x00 }, 2, 0 },
-    /* In USB2LT48_MODE (loopback) from here on; expected a = 0 */
-    { "enter USB2LT48_MODE with LOOPBACK",       { 0x31, 0x0A, 0x05, 0x00 }, 4, { 0x00, 0x0A }, 2, 0 },
-    { "set the four configuration values",       { 0x32, 0x0B, 0x20, 0x4E, 0x33, 0x0C, 0xFE, 0xFF,
-                                                   0x34, 0x0D, 0x02, 0x00, 0x35, 0x0E, 0x01, 0x00 }, 16,
-                                                 { 0x00, 0x0B, 0x00, 0x0C, 0x00, 0x0D, 0x00, 0x0E }, 8, 0 },
-    { "AssertionCheckPeriod 0 -> BAD_PARAMETER, a := 1",
-                                                 { 0x34, 0x0F, 0x00, 0x00, 0x30, 0x10, 0x00, 0x00 }, 8, { 0x03, 0x0F }, 2, 0 },
-    { "stale a = 0 discarded, a = 1 runs",       { 0x32, 0x11, 0x00, 0x00, 0x3A, 0x00, 0x00, 0x00 }, 8, { 0x00, 0x00 }, 2, 0 },
-    /* Data transfers in loopback. Opcodes (cc = 01): 48h FinalSkip, no nibbles,
-       a = 1; 7Fh ArrayRead and 7Ch OverlappedSkip, a = 1; 72h FinalTest, a = 0. */
-    { "FinalSkip, no strobes, no OutBytes",      { 0x48, 0x01, 0x01, 0x00 }, 4, { 0x00, 0x01, 0x01, 0x00 }, 4, 0 },
-    { "ArrayRead, 3 strobes: reads back 01 02 03",
-                                                 { 0x7F, 0x02, 0x04, 0x03, 0x01, 0x02, 0x03 }, 7,
-                                                 { 0x00, 0x02, 0x04, 0x03, 0x01, 0x02, 0x03 }, 7, 0 },
-    { "OverlappedSkip, no strobes: last sent byte",
-                                                 { 0x7C, 0x03, 0x01, 0x00 }, 4, { 0x00, 0x03, 0x02, 0x00, 0x03 }, 5, 0 },
-    { "two ArrayReads filling a reply packet", { 0 }, 0, { 0 }, 0, 0, 1 },
-    { "ArrayRead, 255 strobes -> BAD_PACKING, a := 0",
-                                                 { 0x7F, 0x06, 0x02, 0xFF, 0x00 }, 5, { 0x04, 0x06, 0x01, 0x00 }, 4, 0 },
-    { "FinalTest passes (bit 0 = 1)",            { 0x72, 0x00, 0x02, 0x01, 0x01 }, 5, { 0x00, 0x00, 0x01, 0x01 }, 4, 0 },
-    /* 76h ArrayTest, a = 0; period 2, counter 1 (set above): strobes 1 and
-       3 tested, the reply byte is the last one tested (version 0.26) */
-    { "ArrayTest, 4 strobes: the last test's byte", { 0x76, 0x01, 0x05, 0x04, 0x21, 0x30, 0x43, 0x50 }, 8,
-                                                 { 0x00, 0x01, 0x02, 0x04, 0x43 }, 5, 0 },
-    { "FinalTest fails: errant byte, a := 1",    { 0x72, 0x02, 0x02, 0x01, 0xFE }, 5,
-                                                 { 0x01, 0x02, 0x02, 0x01, 0xFE }, 5, 0 },
-    /* Simulated Busy (LoopbackBusyDuration 3Eh, a = 1). 49h FinalWait a = 1,
-       41h FinalWait a = 0. BusyDurationTimeout 20000 (x 4 us = 80 ms) first:
-       the test above left it at 0. */
-    { "Busy 60 ms, FinalWait 5 strobes: 300 ms", { 0x3A, 0x00, 0x20, 0x4E, 0x3E, 0x01, 0x60, 0xEA,
-                                                   0x49, 0x02, 0x02, 0x05, 0x00 }, 13,
-                                                 { 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x01, 0x05 }, 8, 0, 0, 300, 340 },
-    { "Busy never clears: BUSY_TIMEOUT at 100 ms, a := 0",
-                                                 { 0x3A, 0x03, 0xA8, 0x61, 0x3E, 0x04, 0xFF, 0xFF,
-                                                   0x7F, 0x05, 0x04, 0x03, 0x01, 0x02, 0x03 }, 15,
-                                                 { 0x00, 0x03, 0x00, 0x04, 0x05, 0x05, 0x01, 0x01 }, 8, 0, 0, 100, 140 },
-    { "still busy: times out before any strobe, a := 1",
-                                                 { 0x41, 0x00, 0x01, 0x00 }, 4, { 0x05, 0x00, 0x01, 0x00 }, 4, 0, 0, 100, 140 },
-    { "Busy cleared, resume with the 2 strobes left",
-                                                 { 0x3E, 0x00, 0x00, 0x00, 0x7F, 0x01, 0x03, 0x02, 0x02, 0x03 }, 10,
-                                                 { 0x00, 0x00, 0x00, 0x01, 0x03, 0x02, 0x02, 0x03 }, 8, 0, 0, 0, 40 },
-    /* A lost packet (version 0.27): numbers left out, nothing executed */
-    { "config, number 02 missing -> SEQUENCE_ERROR, a := 0",
-                                                 { 0x3A, 0x03, 0x00, 0x00, 0x3A, 0x04, 0x00, 0x00 }, 8, { 0x0B, 0x03 }, 2, 0 },
-    { "data, number 00 missing -> SEQUENCE_ERROR, a := 1",
-                                                 { 0x77, 0x01, 0x02, 0x01, 0x55 }, 5, { 0x0B, 0x01, 0x01, 0x00 }, 4, 0 },
-    { "RECOVERY_RESYNC with a = 1 re-enters",    { 0x39, 0x14, 0x0D, 0x00 }, 4, { 0x00, 0x14 }, 2, 0 },
-    { "leave USB2LT48_MODE (a = 1)",             { 0x39, 0x15, 0x00, 0x00 }, 4, { 0x00, 0x15 }, 2, 0 },
-    { "config after leaving -> BAD_MODE",        { 0x32, 0x16, 0x00, 0x00 }, 4, { 0x06, 0x16 }, 2, 0 },
-};
-
-/* Two ArrayRead operations (a = 1) whose replies fill exactly one packet:
-   at high speed 4 + 254 InBytes, then 4 + 250; at full speed 4 + 28 twice.
-   Builds the request and the expected reply. */
-static void full_packet_case(int packet, BYTE *out, DWORD *outlen, BYTE *expect, DWORD *expectlen)
-{
-    static const BYTE request[] = { 0x7F, 0x04, 0x02, 0, 0xA5, 0x7F, 0x05, 0x02, 0, 0x5A };
-    int first = packet == 512 ? 254 : (packet - 8) / 2, second = packet - 8 - first, i;
-    DWORD n = 0;
-
-    memcpy(out, request, sizeof request);
-    out[3] = (BYTE)first;
-    out[8] = (BYTE)second;
-    *outlen = sizeof request;
-    expect[n++] = 0x00; expect[n++] = 0x04; expect[n++] = (BYTE)(first + 1); expect[n++] = (BYTE)first;
-    for (i = 0; i < first; i++) expect[n++] = 0xA5;
-    expect[n++] = 0x00; expect[n++] = 0x05; expect[n++] = (BYTE)(second + 1); expect[n++] = (BYTE)second;
-    for (i = 0; i < second; i++) expect[n++] = 0x5A;
-    *expectlen = n;
-}
+/* ---- Self-test: the table of packets and replies is in u48_selftest.h --- */
 
 static int self_test(HANDLE h)
 {
@@ -156,18 +51,18 @@ static int self_test(HANDLE h)
 
     if (thrown) printf("Threw away %d stale repl%s\n", thrown, thrown == 1 ? "y" : "ies");
     printf("Self-test (USB %s speed):\n", packet == 512 ? "high" : "full");
-    for (t = 0; t < sizeof tests / sizeof tests[0]; t++) {
-        const TestCase *c = &tests[t];
+    for (t = 0; t < U48_SELFTEST_COUNT; t++) {
+        const U48SelfTestCase *c = &u48_selftest_cases[t];
         BYTE reply[USB2LPT_MAX_PACKET];
-        BYTE out_buf[USB2LPT_MAX_PACKET], expect_buf[USB2LPT_MAX_PACKET];
+        BYTE out_buf[U48_SELFTEST_MAX_PACKET], expect_buf[U48_SELFTEST_MAX_PACKET];
         const BYTE *out = c->out, *expect = c->expect;
-        DWORD outlen = c->outlen, expectlen = c->expectlen;
+        unsigned outlen = c->outlen, expectlen = c->expectlen;
         DWORD got = 0, i, ms;
         LARGE_INTEGER freq, t0, t1;
         int ok, r;
 
         if (c->full_packet) {
-            full_packet_case(packet == 64 ? 64 : 512, out_buf, &outlen, expect_buf, &expectlen);
+            u48_selftest_full_packet(packet == 64 ? 64 : 512, out_buf, &outlen, expect_buf, &expectlen);
             out = out_buf;
             expect = expect_buf;
         }
