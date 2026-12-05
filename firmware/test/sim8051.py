@@ -415,6 +415,8 @@ class CPU:
             self.A, I[op - 0xC8] = I[op - 0xC8], self.A
             return pc + 1
         if op in (0x76, 0x77): I[I[op - 0x76]] = b1; return pc + 2      # mov @Ri,#data
+        if op in (0xE6, 0xE7): self.A = I[I[op - 0xE6]]; return pc + 1  # mov A,@Ri
+        if op in (0xF6, 0xF7): I[I[op - 0xF6]] = self.A; return pc + 1  # mov @Ri,A
         if op == 0xC0: self.push(I[b1]); return pc + 2                  # push direct
         if op == 0xD0: I[b1] = self.pop(); return pc + 2                # pop direct
         if 0x28 <= op <= 0x2F:                                          # add A,Rn

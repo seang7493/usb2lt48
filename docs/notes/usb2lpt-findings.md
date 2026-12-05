@@ -2138,3 +2138,54 @@ of `test_shim_stress` (50 min each, the last shorter) and, between them,
 - The `test_timing check` between rounds did not run: the script started
   it from `build\`, where it does not find `build\lt48_timing.hex` (a
   fault of the script, not a result).
+
+## The FPGA over the LT48's own bus (2026-12-05)
+
+The first device-engine experiment (`docs/notes/broader-platform-support.md`,
+"The device engine"): can a soft opcode on the LT48 reach the XC3030A at
+F000h and act like FPGA bytes from the PC? The FPGA had the default
+logic-map, and the ZIF socket was empty. Test handlers are in
+`firmware/lt48_test/lt48_fpga_bus.a51`:
+- LABTOOL_OP_73 (sequence): for each byte, write F000h, then read F000h.
+- LABTOOL_OP_74 (toggle): writes three bytes in turn, Rounds times.
+
+Parameters go in and replies come out through internal RAM 50h..77h
+(OP_53 / OP_52). The tool is `shim/test/test_fpga_bus.c` and the emulator
+test is `firmware/test/test_lt48_fpga_bus.py`. Run them from the repository
+root after `tools\build_firmware.cmd` and `tools\build_shim.cmd`:
+
+```
+build\test_fpga_bus.exe compare
+build\test_fpga_bus.exe seq 00 D0 04 D0
+build\test_fpga_bus.exe toggle 01 00 D0 3000 20
+```
+
+- **Compare: same replies on both paths.**
+  - Setup: pull-up level F (OP_0F), then the same 32 bytes sent two ways:
+    as FPGA bytes through the port (TT 2D, every reply read) and through
+    OP_73 at F000h.
+  - The bytes: pin numbers 0 and 1 (socket pins 1 and 2) in states 0..3,
+    with D0h padding between them.
+  - Result: all 32 replies are identical in every bit.
+  - D0h and the low states reply FEh; state 1 replies FFh.
+  - States 2 and 3 reply FFh while the pin is still high and FEh once it
+    is low.
+- **Scope: socket pin 1 (pin number 0) during `toggle 01 00 D0 3000 3000`.**
+  - Setup: CH1 10x, probe held by hand, ground on the FX2 USB connector
+    shell, 2 us/div, 4 ns samples, 4 shots, 46 edges.
+  - High 1.50 us: from the 01h write to the 00h write.
+  - Low 4.00 us: from the 00h write, through the D0h write, to the next
+    01h write.
+  - Period 5.50 us, exact to the sample. That is 11 machine cycles of
+    0.5 us, so the MCU runs 12 clocks per cycle at 24 MHz, as the handler's
+    cycle counts assumed.
+  - **On this path a state 0 write pulls the pin low at that write**, and
+    a state 1 write releases it at that write. No strobe is involved. D0h
+    leaves the pin as it is.
+  - Edges are short: falls about 8 ns (two samples, so limited by the
+    sample rate), rises 12..260 ns (mean 49 ns).
+  - Levels -0.5..5.6 V, including ringing on the hand-held probe.
+- Speed: one OP_74 call of 3000 rounds (16.5 ms of writes) takes 17.76 ms
+  through the DLL. 3000 calls ran with no failure (9 million rounds).
+- Not tried yet: states 2 and 3 on the scope, other pins, other pull-up
+  levels, and the addresses F001h..F03Fh.

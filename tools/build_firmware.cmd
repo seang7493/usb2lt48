@@ -16,6 +16,9 @@ if errorlevel 1 exit /b %ERRORLEVEL%
 rem The LT48's own test handlers for the timing sweep: build\lt48_timing.hex
 "%ASEMW%" firmware\lt48_test\lt48_timing.a51 build\lt48_timing.hex build\lt48_timing.lst
 if errorlevel 1 exit /b %ERRORLEVEL%
+rem The LT48-side FPGA bus test handlers (shim\test\test_fpga_bus.c): build\lt48_fpga_bus.hex
+"%ASEMW%" firmware\lt48_test\lt48_fpga_bus.a51 build\lt48_fpga_bus.hex build\lt48_fpga_bus.lst
+if errorlevel 1 exit /b %ERRORLEVEL%
 rem The USB speed switch for tests (tools\usb2lt48_speed): build\usb_speed.hex
 "%ASEMW%" firmware\usb_speed\usb_speed.a51 build\usb_speed.hex build\usb_speed.lst /INCLUDES:firmware
 exit /b %ERRORLEVEL%

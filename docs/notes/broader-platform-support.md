@@ -532,6 +532,11 @@ To find out:
   F000h and reads it back, socket empty. The default map can only pull a
   pin low or release it, so no contention is possible. Shows whether the
   MCU-bus path behaves like the port path, its addresses and its speed.
+  **Done 2026-12-05** (findings, "The FPGA over the LT48's own bus"):
+  - 32 bytes gave the same replies on both paths.
+  - On the scope a write to F000h changes the pin at that write. The MCU
+    wrote a byte every 1.5 us (3 machine cycles).
+  - Addresses other than F000h were not tried yet.
 - What "high" should mean: the Vp rail is adjustable (logic-high for 5 V
   and lower-voltage parts), so "release to Vp" may be the right high, not
   the FPGA driving its own 5 V. The owner's knowledge of the board decides.
