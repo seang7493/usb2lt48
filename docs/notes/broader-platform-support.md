@@ -326,3 +326,54 @@ and a UI, all written by us from the specs. That is where the work is.
   that is slow. Either their port I/O is hooked and batched into FX2
   sequences (per application), or a native program moves the timing loop
   into an FX2 handler. Each is a small project of its own.
+
+## Thought bubble: a programming instrument
+
+Owner, 2026-12-05. A possible direction, nothing decided.
+
+The application falls into partitions: (1) the user interface, (2)
+managing the images to program, (3) the component (device) library, (4)
+the high-level part of the programmer. The low-level part, (5), runs
+inside the LT48. Seen as an instrument, 3 + 4 + 5 belong together: the
+helper could present them as a self-contained programming instrument with
+an IVI-style interface, leaving 1 and 2 to user-facing programs.
+
+- Not by taking the vendor's code out of the application: 3 and 4 would
+  be our own, written clean-room from behaviour-level specifications.
+  The vendor's work on its device support is respected, not reused.
+- The instrument can start with an empty library; a community builds it
+  up over time, with strict rules on where information comes from.
+- The vendor application keeps working beside it through the transfer
+  level (the shim), so nobody loses anything while the library grows.
+- There is no IVI instrument class for device programmers (nor a SCPI
+  subsystem): it would be a class-less instrument with its own commands,
+  ideally in SCPI style. HiSLIP fits as its transport, since the payload
+  is ours anyway.
+
+### First step either way: a lightweight RPC at the transfer level
+
+Between the shim and the helper, for the vendor application locally,
+under Wine and over the network. Not throwaway: in an instrument, 3 and 4
+inside the helper drive the LT48 through the same transfer layer, as one
+more (in-process) client. To design:
+
+- what a transfer request and its result contain, encoded portably
+- abort and status calls while a transfer waits
+- session and claim rules (the session is the connection)
+- a C client for XP inside the shim
+
+### Provenance of a community library (to decide)
+
+- Every device entry names its sources: a datasheet or programming
+  specification (document and revision), or our own measurement (what,
+  when, by whom).
+- A sign-off per contribution (in the style of the Developer Certificate
+  of Origin): the contributor has the right to contribute it.
+- Open, owner's decision: may captures of the vendor application be used
+  as a source, or only as a check? Observing one's own copy's behaviour
+  is legal in principle; "datasheets first, captures only to check"
+  keeps the library clearly independent.
+- Few well-documented devices beat many doubtful ones.
+- Before publishing such a library: a short talk with an IP lawyer,
+  mainly about device data as a database and the application's licence
+  terms.

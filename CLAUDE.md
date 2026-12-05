@@ -564,5 +564,7 @@ can hang until the adapter is unplugged.
 4. Other platforms (ideas only, 2026-12-05): ReactOS, a cut-down driver,
    WinUSB, Wine through a native Linux USB helper (owner's preferred
    direction), the helper over the network (any OS as client), layers
-   for native programs and more programmers:
+   for native programs and more programmers, a transfer-level RPC first,
+   and a thought bubble: a programming instrument (library + programmer +
+   LT48, clean-room, community library):
    `docs/notes/broader-platform-support.md`.
