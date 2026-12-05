@@ -118,7 +118,14 @@ Install: `usb2lt48_setup` and `lt48_extract` are plain Win32; the
 InstallShield 3 installer (16-bit) never has to run. Wine makes desktop
 entries from Start menu shortcuts.
 
-Unknown: whether the application runs well under Wine (owner tries).
+The application under Wine: not tried, but the owner expects no trouble
+(2026-12-05). Apart from the driver it is plain processing with an MFC
+user interface, which Wine handles well, and the shim keeps the driver
+out of the picture. Small things to watch: help files (WinHelp `.hlp`
+through Wine's `winhlp32`, CHM through `hhctrl`), fonts and dialog sizes
+(winetricks `corefonts`), high-DPI scaling, printing through CUPS,
+absolute paths under `Z:\`. The real unknown is our own code under Wine
+(launcher, import table patch, hooks): the first experiment below.
 
 First experiment, before any code: `test_shim.exe` and
 `test_adapters.exe` under Wine (no hardware), then the application
