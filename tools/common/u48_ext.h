@@ -2,7 +2,8 @@
  * u48_ext.h - the USB2LT48 firmware extension: reading its image from
  * Intel HEX text and loading it into a USB2LPT 1.7 (FX2) adapter.
  *
- * Shared by usb2lt48_load and the shim DLL. Memory layout as in
+ * Shared by usb2lt48_load and the shim DLL, and on Linux by
+ * tools/linux/usb2lt48_load.c. Memory layout as in
  * firmware/usb2lpt_stock.inc; the load order and the "loaded" test follow
  * section 2 of the shim spec ("Extension version"). Errors are returned as
  * text in a caller's buffer; nothing is printed.
@@ -10,7 +11,11 @@
 #ifndef U48_EXT_H
 #define U48_EXT_H
 
+#ifdef _WIN32
 #include "usb2lpt_dev.h"
+#else
+#include "usb2lpt_dev_linux.h"          /* tools/linux: the same calls through libusb */
+#endif
 
 #define U48_EXT_RAM_SIZE    0x4000      /* the FX2's 16 KB of program/data RAM */
 #define U48_EXT_VERSION_ADDR 0x0008     /* WORD version (little-endian), check byte */

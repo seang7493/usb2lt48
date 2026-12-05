@@ -159,9 +159,18 @@ libusb-1.0)`: hardware ID, firmware fingerprint, speed, extension
 (reads only). `tools/linux/usb2lpt_bulk_test.c` (same build line):
 stock read opcodes 10h..12h through the bulk pipes, round trips timed,
 synchronous and with posted reads at 1..8 in flight (never sends
-00h..0Fh). `tools/linux/usb2lt48_selftest.c` (add `-I tools/common`):
-the loader's self-test (table shared in `tools/common/u48_selftest.h`)
-on an extension loaded from Windows.
+00h..0Fh). The Linux loader, from the repository root:
+
+```
+gcc -Wall -Wextra -O2 -I tools/linux -I tools/common -o /tmp/usb2lt48/usb2lt48_load tools/linux/usb2lt48_load.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c $(pkg-config --cflags --libs libusb-1.0)
+/tmp/usb2lt48/usb2lt48_load [HEX]             as build\usb2lt48_load.exe: load + verify + self-test
+                                              (--unload, --test-only, --no-test, --force-firmware)
+```
+
+`u48_ext.c` builds unchanged on both: `u48_ext.h` takes
+`tools/linux/usb2lpt_dev_linux.h` (the same calls through libusb)
+when not `_WIN32`. The self-test table is shared in
+`tools/common/u48_selftest.h`.
 
 Every count sent to the LT48 (Nn, Nl:Nm) is the number of items minus one
 (parallel spec, section 8); only returned counts (No) are not. Try a new
@@ -615,7 +624,11 @@ can hang until the adapter is unplugged.
   FX2-bound from 4 in flight (357 us, Windows 351), small ones stay
   usbip-bound (187 us at 8, Windows 28). Findings, "Posted reads".
   The extension's self-test passes through libusb (33 packets, timed
-  ones too).
+  ones too). **The extension loads from Linux** (`tools/linux/
+  usb2lt48_load.c`, the same `u48_ext.c`): EEPROM check, leave, load,
+  read back, self-test, damage test, unload and reload all pass, also
+  into a freshly powered adapter (replugged, attached to Linux before
+  Windows ran anything: RAM random, load 22 ms).
 
 ## Next steps
 

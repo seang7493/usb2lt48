@@ -1,7 +1,7 @@
 /*
  * u48_selftest.h - the extension's protocol self-test: packets and the
  * replies they must get. Data only, plain C, so the Windows loader
- * (tools/usb2lt48_load) and the Linux test (tools/linux/usb2lt48_selftest.c)
+ * (tools/usb2lt48_load) and the Linux loader (tools/linux/usb2lt48_load.c)
  * use the same table.
  *
  * Every packet produces a reply, so a missing reply means a fault. Expected

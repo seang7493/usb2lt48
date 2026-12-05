@@ -176,16 +176,37 @@ of the synchronous tests the same minute gave medians of 626 and 659 us.
   with full packets at depth 8): the TCP path's scheduling, most likely
   (not proven).
 
-**The extension's self-test through libusb** (same day,
-`tools/linux/usb2lt48_selftest.c`; the loader's table, now shared in
-`tools/common/u48_selftest.h`): extension v0.27, loaded from Windows
-earlier and kept across the attach. All 33 packets got the expected
+**The extension's self-test through libusb** (same day, first with a
+separate test program, now `tools/linux/usb2lt48_load --test-only`; the
+loader's table, now shared in `tools/common/u48_selftest.h`): extension
+v0.27, loaded from Windows earlier and kept across the attach. All 33 packets got the expected
 replies, twice: modes, configuration, errors, SequenceNumber gaps,
 loopback data transfers, a full 512-byte reply, and the timed ones
 (CHECK_EXTENSION 37.3 ms; simulated Busy 302.0 ms for 300; BUSY_TIMEOUT
 102.2 and 102.5 ms for 100; the resume 3.8 ms). The only pin-mode step
 keeps the Driver Board unpowered. So the whole USB2LT48 protocol works
 over usbip and libusb with the plain synchronous calls.
+
+**Loading the extension from Linux** (same day, `tools/linux/
+usb2lt48_load.c`): the same loading code as on Windows
+(`tools/common/u48_ext.c`, unchanged) on a libusb layer with the same
+calls (`tools/linux/usb2lpt_dev_linux.c`). Over the v0.27 already there:
+stock firmware against the boot EEPROM 143 ms (3,565 bytes, compare
+18 ms; the changed-byte check found its one difference), leave the mode,
+load and read back 172 ms, self-test and damage test passed. Then
+`--unload` (stock hooks back; `--test-only` then found no extension),
+a load from the stock hooks (29 ms) and the self-test again: passed.
+
+**Into a freshly powered adapter** (same day): unplugged and plugged in
+again, nothing run on Windows, attached to Linux (a new device number;
+the udev rule applied again). Stock hooks, and the RAM outside the boot
+image was random: 16 of the extension's 3,252 code bytes equal to the
+HEX image (about 13 expected by chance), the version block `50 F6 27`.
+The Linux loader: stock firmware against the EEPROM passed, load and
+read back 22 ms, self-test (33 packets) and damage test passed. The
+extension's variables start random after power-on; the self-test's first
+packet (leave with RECOVERY_RESYNC) brings it to a known state, as on
+Windows.
 
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
