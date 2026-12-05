@@ -152,8 +152,9 @@ static int fail(int type, const char *format, ...)
 /* After a failure the LT48 may be in the middle of a command: feed it
    padding until any Echo Many is surely over, then check it echoes again.
    TT 2C sends with nCommand high, so once the command is over the rest
-   goes to the FPGA: D0h names socket pin 52, which does not exist (00h
-   would drive socket pin 0 low). */
+   goes to the FPGA: D0h is pin number 52, which acts as pin number 36 and
+   pulls socket pin 37 low (parallel spec, section 6); harmless with the
+   ZIF socket empty, as this test needs. */
 static void resynchronise(void)
 {
     static BYTE padding[2 * MAX_PAIRS + 8];

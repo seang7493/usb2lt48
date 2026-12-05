@@ -2299,4 +2299,25 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
   - So the default image ignores A5..A0, as the owner expected and the
     parallel spec's memory map says. F800h onwards (relay drivers) was
     not touched.
+- **Pin numbers are not fully decoded** (`test_fpga_bus illegal`, ZIF
+  socket empty, pull-up level F, run twice with the same result).
+  - Method: all 48 pins set high (state 1) or low (state 0); one byte with
+    pin number 48..63 (C0h..FFh); then every pin read with state 2.
+  - Controls: a legal byte was seen on its own pin only (00h among high,
+    01h among low, BCh among high).
+  - **Pin number N in 48..63 acts as pin number N - 16** (socket pin N - 15),
+    in every state, and on that one pin only. C0h..C3h act on socket pin
+    33, and so on up to FCh..FFh on socket pin 48. Bit 4 of the pin number
+    is ignored when bit 5 is set.
+  - All 64 bytes in a row pulled socket pins 33..48 low, and touched
+    nothing else.
+  - **The vendor's padding byte D0h (pin number 52, state 0) pulls socket
+    pin 37 low** when it reaches the FPGA with the default logic-map. The
+    parallel spec (sections 5.1 and 6) says that, as a pin number, it is
+    out of range and affects no pin; with the default logic-map that is
+    not so.
+    Earlier tests used D0h with the socket empty, so they are not
+    affected.
+  - Not seen by this method: a low pin turning into an input (it reads low
+    either way). Not tried: the vendor's own logic-maps.
 - Not tried yet: other pins and other pull-up levels.

@@ -252,8 +252,10 @@ can hang until the adapter is unplugged.
   failing vectors reported exactly. LT48 interpreter facts (Busy
   clears on fetch; a strobe is a read or a write; T_sreset 240 ms) are in
   the parallel interface spec (5.1, 7) and `docs/notes/usb2lpt-
-  findings.md`. Test padding is D0h, as the vendor's (spec 5.1): never
-  00h, which as FPGA data drives socket pin 0 low. A byte with nCommand
+  findings.md`. Test padding is D0h, as the vendor's (spec 5.1). As FPGA
+  data no byte is harmless: 00h pulls socket pin 1 low, and D0h socket
+  pin 37 (pin numbers 48..63 act as 32..47), so keep the ZIF socket
+  empty. A byte with nCommand
   high goes to the FPGA: read the parallel spec's command reference and
   FPGA sections before probing the LT48. The loader drains stale FX2
   replies (`usb2lpt_drain`).

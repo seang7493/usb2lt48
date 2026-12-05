@@ -19,6 +19,9 @@
  *   test_fpga_bus seq [--addr NN] HEX...
  *       the given bytes through LABTOOL_OP_73 only (at F000h + NN, hex,
  *       00..3F), replies printed
+ *   test_fpga_bus illegal
+ *       bytes for pin numbers 48..63 (C0h..FFh): do they change any of the
+ *       48 real pins? (all pins pulled up in turn)
  *   test_fpga_bus addrscan
  *       the same pin bytes at each of F000h..F03Fh, replies compared with
  *       F000h's; then writes at each address read back at F000h
@@ -29,10 +32,11 @@
  * opcodes RET), loads the handlers and reads them back, unless --no-reset
  * (then the handlers are loaded again anyway).
  *
- * SAFETY: bytes for pin numbers 0 and 1 only, or D0h (a pin number outside
- * 0..47, the vendor's padding); with the default logic-map a byte can only
- * pull a socket pin low or release it to the pull-up rail. The ZIF socket
- * must be EMPTY. seq and toggle send what they are given: keep to those.
+ * SAFETY: bytes for pin numbers 0..2, or D0h (the vendor's padding: pin
+ * number 52, which acts as 36 and pulls socket pin 37 low); `illegal` sets all 48 pins high and low in turn and
+ * writes pin numbers 48..63. With the default logic-map a byte can only pull
+ * a socket pin low, pull it up to the Vp rail or make it an input. The ZIF
+ * socket must be EMPTY. seq and toggle send what they are given.
  *
  * Needs: the extension loaded, the Driver Board, a powered LT48 with the ZIF
  * socket EMPTY, usb2lt48.dll next to this program, build\lt48_fpga_bus.hex.
@@ -412,6 +416,91 @@ static int cmd_addrscan(void)
     return differ || cross_bad ? 1 : 0;
 }
 
+/* illegal: are pin numbers fully decoded? Bytes for pin numbers 48..63
+   (C0h..FFh, all four states) must not change any of the 48 real pins.
+   All 48 pins set high (state 1) or low (state 0), one illegal byte, then
+   every pin read (state 2: right after state 1 a pin still reads high,
+   states 2 and 3 fall within microseconds). Seen: a high pin going low or
+   becoming an input, a low pin going high. Not seen: a low pin becoming an
+   input (it stays low). Two legal bytes as controls, and all 64 illegal
+   bytes in a row. Socket pins are pulled up in turn: ZIF socket EMPTY. */
+static int set_all(BYTE state)
+{
+    BYTE b[48], r[48];
+    int p;
+    for (p = 0; p < 48; p++) b[p] = (BYTE)((p << 2) | state);
+    return bus_list(b, 48, r);
+}
+
+/* Reads every pin; returns the number of pins whose bit 0 is not as
+   expected (expect[p]), printing them; -1 if the LT48 failed. */
+static int check_all(const BYTE *expect, const char *what)
+{
+    BYTE b[48], r[48];
+    int p, bad = 0;
+    for (p = 0; p < 48; p++) b[p] = (BYTE)((p << 2) | 2);
+    if (!bus_list(b, 48, r)) return -1;
+    for (p = 0; p < 48; p++)
+        if ((r[p] & 1) != expect[p]) {
+            if (!bad) printf("%s:", what);
+            printf(" pin %d reads %d", p + 1, r[p] & 1);
+            bad++;
+        }
+    if (bad) printf("\n");
+    return bad;
+}
+
+static int try_bytes(BYTE level, const BYTE *bytes, int n, const BYTE *expect, const char *what)
+{
+    BYTE r[LIST_MAX];
+    if (!set_all(level) || !bus_list(bytes, n, r)) return -1;
+    return check_all(expect, what);
+}
+
+static int cmd_illegal(void)
+{
+    BYTE high[48], low[48], expect[48], all[64], b;
+    char what[64];
+    int p, k, r, changed = 0, tried = 0, control_ok = 1;
+    for (p = 0; p < 48; p++) { high[p] = 1; low[p] = 0; }
+    if (fixed(0x1E, 0x0F, 0x0F, 0, 0, NULL) != 1) { printf("LABTOOL_OP_0F failed\n"); return 1; }
+
+    /* controls: a legal byte must be seen, on its pin only */
+    memcpy(expect, high, 48); expect[0] = 0;
+    b = 0x00;
+    r = try_bytes(1, &b, 1, expect, "control 00 among high");
+    if (r != 0) control_ok = 0;
+    memcpy(expect, low, 48); expect[0] = 1;
+    b = 0x01;
+    r = try_bytes(0, &b, 1, expect, "control 01 among low");
+    if (r != 0) control_ok = 0;
+    memcpy(expect, high, 48); expect[47] = 0;
+    b = 0xBC;                                   /* pin 48, state 0 */
+    r = try_bytes(1, &b, 1, expect, "control BC among high");
+    if (r != 0) control_ok = 0;
+    printf("controls %s\n", control_ok ? "seen as expected" : "NOT as expected");
+    if (!control_ok) { set_all(0); printf("RESULT FAIL the method does not work\n"); return 1; }
+
+    for (k = 0; k < 64; k++) {
+        b = (BYTE)(0xC0 + k);
+        all[k] = b;
+        sprintf(what, "%02X among high", b);
+        if ((r = try_bytes(1, &b, 1, high, what)) < 0) { printf("RESULT FAIL LT48\n"); return 1; }
+        changed += r > 0; tried++;
+        sprintf(what, "%02X among low", b);
+        if ((r = try_bytes(0, &b, 1, low, what)) < 0) { printf("RESULT FAIL LT48\n"); return 1; }
+        changed += r > 0; tried++;
+    }
+    if ((r = try_bytes(1, all, 64, high, "all 64 among high")) < 0) { printf("RESULT FAIL LT48\n"); return 1; }
+    changed += r > 0; tried++;
+    if ((r = try_bytes(0, all, 64, low, "all 64 among low")) < 0) { printf("RESULT FAIL LT48\n"); return 1; }
+    changed += r > 0; tried++;
+    set_all(0);
+    printf("illegal bytes C0..FF: %d of %d tries changed a real pin\n", changed, tried);
+    printf("RESULT %s\n", changed ? "DIFFERENT" : "PASS");
+    return changed ? 1 : 0;
+}
+
 #define LED_ORANGE      0x01        /* LABTOOL_OP_40 */
 #define LED_GREEN       0x04
 
@@ -455,7 +544,7 @@ int main(int argc, char **argv)
 {
     int reset = 1, r = 1, i, first = 2;
     if (argc < 2) {
-        printf("usage: test_fpga_bus compare [--no-reset] | seq [--addr NN] HEX... | addrscan | toggle A B C ROUNDS [REPEAT]\n");
+        printf("usage: test_fpga_bus compare [--no-reset] | seq [--addr NN] HEX... | addrscan | illegal | toggle A B C ROUNDS [REPEAT]\n");
         return 2;
     }
     for (i = 2; i < argc; i++)
@@ -467,6 +556,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "compare")) r = cmd_compare();
     else if (!strcmp(argv[1], "seq")) r = cmd_seq(argc - first, argv + first);
     else if (!strcmp(argv[1], "addrscan")) r = cmd_addrscan();
+    else if (!strcmp(argv[1], "illegal")) r = cmd_illegal();
     else if (!strcmp(argv[1], "toggle") && argc - first >= 4) r = cmd_toggle(argc - first, argv + first);
     else printf("unknown command or missing arguments\n");
     disarm_handlers();

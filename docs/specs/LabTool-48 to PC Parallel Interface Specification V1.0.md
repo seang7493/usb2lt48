@@ -130,7 +130,7 @@ The LT48 has a best-case turn-around time from returning data to the PC and acce
 
 Both the PC to LT48 forward data bytes and the LT48 to PC back data bytes are clocked with the same data stobe, i.e. the **nStrobe** signal. This imples that a byte is ALWAYS sent in both directions for each rising edge of the strobe. These bytes are not necessarily meaningful. Meaningless bytes that are sent when no actual data is available or required are called "padding" bytes.
 
-If the PC does not need to send data while receiving bytes from the LT48, it will need to send padding bytes. This situation will frequently occur when the LT48 is returning data from the command interpreter. The padding bytes can have any value - the vendor application uses 0xD0. This is an advantagious choice for recovery after lost synchronization. If the padding is mistakenly interpreted as an opcode, it will be interpreted as **LABTOOL_OP_50** - soft reset, which only acts when followed by its AA,55 parameters, so a single stray padding byte does not reset the LT48. The byte after it is consumed as the first confirmation byte (section 7). If the padding is interpreted as a socket pin number, it will be out of range and not affect actual pins. Note, the **Data N** pins should be set high when the interface is idle to avoid unnecessary electrical current across the connector.
+If the PC does not need to send data while receiving bytes from the LT48, it will need to send padding bytes. This situation will frequently occur when the LT48 is returning data from the command interpreter. The vendor application uses 0xD0. If a padding byte is taken as an opcode, it is **LABTOOL_OP_50** - soft reset, which only acts when followed by its AA,55 parameters, so a single stray padding byte does not reset the LT48; the byte after it is consumed as the first confirmation byte (section 7). If a padding byte reaches the FPGA with the default logic-map, it is pin number 52, state 0: pin numbers 48..63 act as pin numbers 32..47 (section 6), so 0xD0 pulls socket pin 37 low. Note, the **Data N** pins should be set high when the interface is idle to avoid unnecessary electrical current across the connector.
 
 If the PC does not require the return data (or padding), it does not need to be read or acknowledged in any way. In many cases, faster throughput can be obtained by not reading returned data, or only reading one of the high or low nibbles.
 
@@ -201,6 +201,7 @@ When **nCommand** is logic '1', data written to and read from the LT48 internall
 With the default logic-map, each byte written to the FPGA is **P2** (section 8): the upper 6 bits are the socket pin number less one (0..47), the lower 2 bits a state. Measured on one LT48, firmware version 2.20, ZIF socket empty unless stated (`docs/notes/usb2lpt-findings.md`, "The FPGA path and socket pin 0" and "The FPGA over the LT48's own bus"):
 
 - Each pin number selects only its own pin (all 48 tried).
+- Pin numbers 48..63 (bytes C0h..FFh) are not rejected: each acts as pin number N - 16, in every state, on that pin only (bit 4 of the pin number is ignored when bit 5 is set). All 64 such bytes were tried, among 48 pins held high and among 48 pins held low.
 - **State 1** releases the pin. The pull-up rail (level **LABTOOL_OP_0F**, **Vp**; switched on and off by **LABTOOL_OP_11**) then pulls it high: about 5.16 V at Vp F, about 0.32 V less per step down to Vp 5. The FPGA does not drive the pin high. At Vp 4 and below the pin stayed at about 0.14 V (not explained).
 - **State 0** drives the pin low (about 0.14 V), even against the pull-up rail at full scale.
 - **States 2 and 3** make the pin an input with a weak pull-down: a pin that nothing drives goes low (about 0.2 V), but slowly (after state 1, about 1.1 us from 5.3 V to 2.5 V); a pin driven from outside is not pulled down. The two states behave the same.
@@ -210,7 +211,7 @@ With the default logic-map, each byte written to the FPGA is **P2** (section 8):
 - Two socket pins bridged, one in state 0 and the other in state 1: neither wins; the pins sit at about 2.5 V (pull-up level F). Each pin's reply still gives its own state (0 or 1), not the level.
 - Written by the MCU to F000h (section 9.4), the same bytes give the same replies as through the port, and a change takes effect at the write itself, low as well as high.
 
-A byte of 00h as FPGA data therefore pulls socket pin 1 (pin number field 0) low, one strobe later. The vendor's padding byte, D0h (section 5.1), selects a pin number outside 0..47.
+A byte of 00h as FPGA data therefore pulls socket pin 1 (pin number field 0) low, one strobe later. The vendor's padding byte, D0h (section 5.1), is pin number 52, state 0: it pulls socket pin 37 low.
 
 TENTATIVE: the default logic-map is probably used only for sensing the socket pins (e.g. detecting that a device has been inserted), not for work on a device. The vendor's application loads its own logic-map (**LABTOOL_OP_38**) as soon as a device type is selected, before a device is inserted, and reads devices through that.
 
