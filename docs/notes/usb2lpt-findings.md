@@ -2356,8 +2356,14 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     (section "The FPGA path and socket pin 0") was not reproduced: DAC
     0..4 give 1.06..2.37 V. Levels 5..D agree with the earlier table to
     within 0.1 V.
-  - Not measured: the input bias's time constant with the enable on, and
-    how much current the DAC level can source in state 1.
+  - Not measured: how much current the DAC level can source in state 1.
+    (The edges with the enable on are in "Rise and fall of an input
+    pin's bias" below.)
+  - **Owner's hypothesis, not checked:** the LV board differs from this
+    one mainly in the pull-up DAC. The circuit is arranged so that a logic
+    high from the FPGA is limited to the DAC level, which these
+    measurements show for this board (state 1 = DAC level, down to about
+    1.06 V at Vp 0).
 - **Rise and fall of an input pin's bias** (CH1 socket pin 1, CH2 socket
   pin 8 as the trigger; both 10x, ground on the FX2 USB connector shell;
   10 us/div, 20 ns per sample; 4 STOP shots per case, all alike).
