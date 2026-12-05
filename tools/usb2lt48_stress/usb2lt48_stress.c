@@ -808,7 +808,7 @@ static int extension_ok(unsigned min_version)
     return 1;
 }
 
-/* Leaves USB2LT48_MODE (RECOVERY_RESYNC: accepted whatever the a bit). */
+/* Leaves USB2LT48_MODE (RECOVERY_RESYNC: accepted whatever the opcode "a" bit). */
 static void leave_mode(void)
 {
     static const BYTE request[] = { OP_CONFIG | OPT_CHANGE_MODE, 0xFD, LOBYTE(MODE_LEAVE | MODE_RECOVERY_RESYNC), 0x00 };

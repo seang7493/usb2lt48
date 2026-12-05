@@ -31,7 +31,7 @@ typedef unsigned long  u32;
 #define OPT_CHECK_PERIOD    4       /* AssertionCheckPeriod */
 #define OPT_CHECK_COUNTER   5       /* AssertionCheckCounter */
 #define OPT_LOOPBACK_BUSY   6       /* LoopbackBusyDuration */
-#define ABORT_BIT           0x08    /* the a bit of every USB2LT48 opcode */
+#define ABORT_BIT           0x08    /* the opcode "a" bit of every USB2LT48 opcode */
 
 /* ChangeOperatingMode flags (section 4.4.1) */
 #define MODE_USB2LT48       0x0001

@@ -35,7 +35,7 @@ The current version is 0.27 (`EXT_VERSION`). The extension:
 - runs data transfers: all Receive Schedules and Nibble options, assertion
   tests, Busy timeouts (timed with Timer 0);
 - resets the LT48 through nReset and confirms it (LT48_RESET);
-- checks its own code (CHECK_EXTENSION), the a bit, the SequenceNumbers and
+- checks its own code (CHECK_EXTENSION), the opcode "a" bit, the SequenceNumbers and
   the packing of every packet.
 
 The header of `usb2lt48.a51` gives the details and what each version changed.

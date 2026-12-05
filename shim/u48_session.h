@@ -1,7 +1,7 @@
 /*
  * u48_session.h - runs transfers over a transport: packs the core's
  * operations into USB packets, keeps several packets in flight, matches the
- * replies by sequence number, follows the a-bit rule (shim spec 4.3) and
+ * replies by sequence number, follows the "a" bit rule (shim spec 4.3) and
  * remembers the configuration values already sent.
  *
  * Plain C; the transport hides how packets reach the FX2.
@@ -41,7 +41,7 @@ typedef struct {
     int need_init;          /* enter the mode before the next transfer */
     int reset_pending;      /* the next entry also resets the LT48 (LT48_RESET) */
     u8 seq;                 /* next SequenceNumber */
-    u8 a;                   /* the a bit in use: 0 or ABORT_BIT */
+    u8 a;                   /* the opcode "a" bit in use: 0 or ABORT_BIT */
     u8 bus_byte;            /* the byte on the LT48's data lines */
     u32 timeout;            /* BusyDurationTimeout wanted (the application's count) */
     int timeout_known;      /* 1: the FX2 has timeout_sent */

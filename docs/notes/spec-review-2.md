@@ -82,12 +82,12 @@ header. Stock reads stay available in packets of their own (the reply length
 is then known exactly).
 
 ### 2.2 [DESIGN] Abort and discard rules need tightening
-**Decided 2026-11-25:** configuration opcodes now carry the a bit
-(0011afff). §4.3 rewritten: the a bit applies to every USB2LT48 operation;
+**Decided 2026-11-25:** configuration opcodes now carry the opcode "a" bit
+(0011afff). §4.3 rewritten: the opcode "a" bit applies to every USB2LT48 operation;
 the FX2 keeps an expected a, toggles it on any non-SUCCESS ReturnCode and
 discards the rest of the USB packet; discarded operations send no reply.
 
-- **Which a-bit is "current".** §4.3 says the FX2 discards packets "with the
+- **Which "a" bit is "current".** §4.3 says the FX2 discards packets "with the
   same a bit as the aborted operation". State it as FX2 state: the FX2 keeps
   an *expected* a; an operation whose a differs is discarded; on any error
   the FX2 toggles its expected a. (Same behaviour, but unambiguous.)

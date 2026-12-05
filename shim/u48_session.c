@@ -134,7 +134,7 @@ static void lost_sync(U48Session *s, const char *why)
 }
 
 /* Matches a reply packet to the packet sent and hands each result to the
-   job. Returns 1 if every operation succeeded, 0 if one failed (the a bit
+   job. Returns 1 if every operation succeeded, 0 if one failed (the opcode "a" bit
    has been toggled), -1 if the reply does not fit the packet. */
 static int take_reply(U48Session *s, Packet *p, const u8 *r, int len, U48Job *job, int *job_stopped)
 {

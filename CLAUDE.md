@@ -180,7 +180,7 @@ can hang until the adapter is unplugged.
   number (`docs/notes/usb2lpt-findings.md`).
 - **Firmware extension v0.3 loaded and self-tested on the real adapter**:
   USB2LT48_MODE in LOOPBACK only (no pins), config values with defaults,
-  a-bit rule incl. RECOVERY_RESYNC, and data transfers end to end in
+  "a" bit rule incl. RECOVERY_RESYNC, and data transfers end to end in
   loopback (schedules, nibbles, assertion tests, BAD_PACKING, a full
   512-byte reply). Decided for this: AssertionCheckCounter counts only
   ArrayTest strobes; PacketLength 1 (no OutBytes) is allowed only with
@@ -217,7 +217,7 @@ can hang until the adapter is unplugged.
   Board and an LT48 (`firmware/test/sim_hw.py`) and checks for hazards and
   timing violations.
 - **Shim DLL written** (`shim/README.md`): core (TT to operations and
-  back), session (packing, 3 packets in flight, a bit, settings cache), USB
+  back), session (packing, 3 packets in flight, the opcode "a" bit, settings cache), USB
   transport, driver interface (`u48_driver_if.c`) with the `U48_` exports, import-table hooks
   and launcher. `test_shim` compares it with a reference model of the old
   driver written from the driver spec's phase table and pseudo-code (all

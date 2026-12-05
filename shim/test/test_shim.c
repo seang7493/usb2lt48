@@ -667,7 +667,7 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
 
 /* A random test: random TT, fields, buffer and hang point. The session,
    the software FX2 and both LT48s carry over from the previous test of the
-   same sequence (the a bit, the settings sent, the data lines, the LT48's
+   same sequence (the opcode "a" bit, the settings sent, the data lines, the LT48's
    reply register). */
 static void random_test(u32 seed)
 {

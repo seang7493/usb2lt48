@@ -350,7 +350,7 @@ int main(int argc, char **argv)
 
     /* A loaded extension may be powering the Driver Board: make it leave
        USB2LT48_MODE first (from version 0.3 on, ChangeOperatingMode
-       "leave" with RECOVERY_RESYNC is accepted whatever the a bit). */
+       "leave" with RECOVERY_RESYNC is accepted whatever the opcode "a" bit). */
     if ((do_unload || do_load) && u48_ext_loaded(h, &version) && version >= 0x0003 && !leave_mode(h)) {
         fprintf(stderr, "The loaded extension did not leave USB2LT48_MODE. Unplug the adapter\n"
                         "(this also switches the Driver Board off) and try again.\n");

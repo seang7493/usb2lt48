@@ -721,7 +721,7 @@ configuration:
         jc      config_truncated
         mov     R3, A                   ; R3 = parameter MSB
 
-        ; In USB2LT48_MODE the a bit and the SequenceNumber must be the
+        ; In USB2LT48_MODE the opcode "a" bit and the SequenceNumber must be the
         ; expected ones (protocol spec, section 4.3), except for
         ; ChangeOperatingMode with RECOVERY_RESYNC, which sets both and is
         ; executed normally.
@@ -811,7 +811,7 @@ config_bad_packing:
 ; -----------------------------------------------------------------------------
 ; change_operating_mode - ChangeOperatingMode (protocol spec, section 4.4.1).
 ; In:  R7 = opcode, R3:R2 = flags 15..0, high_word = flags 31..16
-;      In USB2LT48_MODE the a bit has already been checked (and taken over
+;      In USB2LT48_MODE the opcode "a" bit has already been checked (and taken over
 ;      for RECOVERY_RESYNC).
 ; Out: A = ReturnCode. After BAD_PARAMETER nothing has changed. After
 ;      NO_DRIVER_BOARD or LT48_UNPOWERED the FX2 is in USB2LT48_MODE on the

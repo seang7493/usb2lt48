@@ -435,7 +435,7 @@ longer; period 8 unchanged within the poll's jitter. `array_test_byte` is at 7Eh
 
 ### SequenceNumbers and one ArrayTest count (v0.27)
 
-- `expected_seq` is compared after the a bit, in `configuration` and
+- `expected_seq` is compared after the opcode "a" bit, in `configuration` and
   `data_transfer`, and set to 0 by `finish_operation` on every error. A
   request accepted outside the mode sets it as well, so the numbers carry
   on from the request that enters the mode. ChangeOperatingMode with

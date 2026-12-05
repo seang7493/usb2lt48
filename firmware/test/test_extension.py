@@ -97,7 +97,7 @@ def hexlist(bytes_):
 
 
 def first_sequence_number(pkt):
-    """SequenceNumber of the first operation in the packet that the a bit
+    """SequenceNumber of the first operation in the packet that the opcode "a" bit
     lets through (None if there is none)."""
     i = 0
     while i + 1 < len(pkt):
@@ -301,7 +301,7 @@ t("undefined option 3Fh -> BAD_OPCODE, rest discarded",
 check("expected a toggled", var("expected_a"), 0)
 
 # -----------------------------------------------------------------------------
-group("The a bit in USB2LT48_MODE")
+group("The opcode \"a\" bit in USB2LT48_MODE")
 t("enter loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
 t("a = 1 config discarded without a reply, a = 0 one runs",
   config(BUSY | A_BIT, 2, 0x2222) + config(BUSY, 3, 0x3333), [SUCCESS, 3])
@@ -809,7 +809,7 @@ t("FinalTest without strobes tests the byte the LT48 presents",
 
 # Version 0.21: the ArrayTest loop on the pins tests each nibble as read
 # (test_mask_lo/hi) and counts strobes_left down.
-# The a bit changes with every abort (failed test, timeout).
+# The opcode "a" bit changes with every abort (failed test, timeout).
 t("ArrayTest, period 1, only bit 7 tested: passes",
   config(PERIOD, 0x60, 1) + config(IGNORE, 0x61, 0x7F)
   + data(opcode(ARRAY_TEST), 0x62, 3, [0x80, 0x81, 0xFF]),

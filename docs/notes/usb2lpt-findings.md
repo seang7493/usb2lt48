@@ -236,7 +236,7 @@ same, with 64-byte packets.
   counts). Mixed packets: ~110 KB/s out.
 - Fault injection (every 100th packet with PacketLength 0): each one
   answered BAD_PACKING; the packets in flight behind it (a = 0, expected a
-  now 1) were discarded without replies, as the a-bit rule says; recovery
+  now 1) were discarded without replies, as the "a" bit rule says; recovery
   (AbortPipe(IN), drain, RECOVERY_RESYNC) worked every time, ~0.2 s each.
 - Reply latency at depth 4 (submit to completion, so including the queue):
   mostly 2-50 ms with mixed packets, max ~41 ms.
@@ -262,7 +262,7 @@ same, with 64-byte packets.
     20 s: 574 packets, all correct, latency up to 0.37 s at depth 4;
   - `--inject-timeouts 50`, 20 s: 58 injected BUSY_TIMEOUTs (Busy never
     clears, 1 ms timeout), each detected after >= 1 ms and recovered;
-    174 packets in flight behind them discarded, as the a-bit rule says;
+    174 packets in flight behind them discarded, as the "a" bit rule says;
   - `--busy 100 --inject-timeouts 20 --inject-faults 37`, 30 s: 36
     injected faults of both kinds recovered, all other replies correct.
 

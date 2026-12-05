@@ -119,7 +119,7 @@ original function.
 - Resume: a TT that timed out is restarted with the returned BufferPtr,
   RequestSize and ResumeData, and the combined result equals an
   uninterrupted run.
-- Abort handling: the a-bit toggles, operations already in flight are
+- Abort handling: the opcode "a" bit toggles, operations already in flight are
   accounted for, and the next transfer starts clean.
 
 ## 4. Layer 2: reference model

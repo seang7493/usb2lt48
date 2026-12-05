@@ -387,7 +387,7 @@ int u48_ext_load(HANDLE h, const U48Extension *e, char *why, int why_size)
     unsigned version = 0;
     /* A loaded extension may be powering the Driver Board: make it leave
        USB2LT48_MODE first (from 0.3 on, "leave" with RECOVERY_RESYNC is
-       accepted whatever the a bit). */
+       accepted whatever the opcode "a" bit). */
     if (u48_ext_loaded(h, &version) && version >= 0x0003 && !u48_ext_leave_mode(h, NULL)) {
         say(why, why_size, "The loaded extension (version %u.%u) did not leave USB2LT48_MODE. "
             "Unplug the adapter (this also switches the Driver Board off) and try again.",

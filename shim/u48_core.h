@@ -54,7 +54,7 @@ typedef struct {
        session itself; the core asks only for the assertion settings) */
     int option;
     u16 value;
-    /* data transfer: opcode without the a bit, strobes and OutBytes */
+    /* data transfer: opcode without its "a" bit, strobes and OutBytes */
     u8 opcode;
     int strobes;
     const u8 *out;          /* OutBytes, or NULL for the single byte out_const */

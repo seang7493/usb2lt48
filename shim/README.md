@@ -9,7 +9,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 |---|---|
 | `u48_protocol.h` | Protocol constants |
 | `u48_core.c/.h` | One transfer type (TT) as USB2LT48 operations, and the results back into `LtTransfer_t`. Plain C |
-| `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the a bit, settings already sent. Plain C, behind a transport |
+| `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the opcode "a" bit, settings already sent. Plain C, behind a transport |
 | `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted reads of one USB packet, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: chooses the adapter, loads the extension, finds the adapter again after a disconnect |
 | `u48_notice.c/.h` | The message boxes: Retry / Ignore while the adapter is disconnected, notes and questions |
 | `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle` |
