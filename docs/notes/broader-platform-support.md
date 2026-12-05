@@ -171,6 +171,35 @@ interface of option 3 this costs little more than a remote address.
 - A VM with USB passthrough (VirtualBox, VMware; Hyper-V has none) for
   the Linux helper: works too, one more USB layer to doubt.
 
+### Remote access for other developers
+
+The need (owner, 2026-12-05): a developer adding LT48 support to their
+own application has no LT48 to test against. With the helper they could
+use the owner's, across the internet.
+
+- Reaching it: no port opened on the router. A VPN between the two
+  (WireGuard, or a service such as Tailscale), or SSH port forwarding to
+  a helper listening on localhost only. The owner decides when it is
+  reachable.
+- Speed: an internet round trip is ~20..100 ms instead of ~0.3 ms, so a
+  program making one call per transfer slows down a lot (the 488-transfer
+  EEPROM read: tens of seconds). Fine for checking that the code talks to
+  the LT48 correctly, not for daily use. Safety is unchanged: the FX2
+  still does all the pin timing.
+- The hardware stays the owner's: for early testing the ZIF socket is
+  empty or holds a chip that does not matter, and the hardware cautions
+  are enforced in the helper, not left to the client. Much can be checked
+  with an empty socket (`test_shim_hw`, the stress tests). A camera on the
+  LEDs helps.
+- What the client talks to: this makes the interface public for the
+  first time, so it must be stable, versioned and documented.
+  - The session library (layer 2): the client sends LT48 operations and
+    gets replies; framing, sequence numbers and recovery handled for it.
+    The friendlier interface for an outside developer.
+  - Raw packets (layer 1): the client implements the USB2LT48 protocol
+    itself.
+  Licensing of the library: owner's decision, T.B.D.
+
 ## Layers for what comes after
 
 1. **Adapter service** (`u48usbd`): USB2LPT transport only. Raw packets,
