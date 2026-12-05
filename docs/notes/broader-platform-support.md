@@ -133,6 +133,15 @@ First experiment, before any code: `test_shim.exe` and
 through `usb2lt48_run`, which should start and show the "no adapter" box.
 That checks the launcher, the import table patch and the GUI.
 
+**Done (2026-12-05, DataMan-48, Wine 10.0 in WSL2):** `test_shim` and
+`test_adapters` pass; with `mfc42` from winetricks the application
+starts through its installed launcher, the hooks go in, it runs its whole
+start-up against the shim (`\\.\WINDRVR`, licence, version, card lock,
+port writes, KP_OPEN), the shim finds no adapter and asks Retry /
+Ignore, and after Ignore the application offers Demo Mode. The GUI looks
+right (owner). What remains is the path to the adapter: the helper.
+Details in `usb2lpt-findings.md`, "The application under Wine".
+
 ## Over the network
 
 Idea (owner, 2026-12-05): the helper on a small Linux box (a NUC, a

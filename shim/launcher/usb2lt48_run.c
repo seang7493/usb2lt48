@@ -168,8 +168,24 @@ int main(int argc, char **argv)
                               (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleA("kernel32.dll"), "LoadLibraryA"),
                               remote_path);
     VirtualFreeEx(pi.hProcess, remote_path, 0, MEM_RELEASE);
-    if (remote_base == 0 || remote_base == (DWORD)-1) {
-        fail("usb2lt48.dll could not be loaded into the program");
+    /* A module base is 64 KB aligned and below 2 GB. Anything else is the
+       exit status of a thread that died: under Wine the first thread in a
+       new process sets the process up, and if one of the program's own
+       DLLs is missing it ends with e.g. C0000135h (DLL not found). */
+    if (remote_base == 0 || remote_base == (DWORD)-1 || (remote_base & 0xFFFF) != 0
+        || remote_base >= 0x80000000UL) {
+        char text[300];
+        if (remote_base == 0 || remote_base == (DWORD)-1)
+            fail("usb2lt48.dll could not be loaded into the program");
+        else {
+            _snprintf(text, sizeof text, "The program could not be set up (status %08lXh%s); "
+                      "under Wine, run it with WINEDEBUG=err+module to see which DLL it lacks",
+                      (unsigned long)remote_base,
+                      remote_base == 0xC0000135UL ? ": a DLL it needs was not found" : "");
+            text[sizeof text - 1] = 0;
+            SetLastError(0);
+            fail(text);
+        }
         TerminateProcess(pi.hProcess, 1);
         return 1;
     }
@@ -178,7 +194,13 @@ int main(int argc, char **argv)
     hooks = remote_call(pi.hProcess,
                         (LPTHREAD_START_ROUTINE)(remote_base + ((DWORD)local_install - (DWORD)local_dll)),
                         NULL);
-    if (hooks == 0 || hooks == (DWORD)-1) {
+    if (hooks == (DWORD)-1) {
+        fail("The hooks could not be installed (the call into the program did not finish)");
+        TerminateProcess(pi.hProcess, 1);
+        return 1;
+    }
+    if (hooks == 0) {
+        SetLastError(0);
         fail("The hooks could not be installed (no CreateFileA/DeviceIoControl imports found)");
         TerminateProcess(pi.hProcess, 1);
         return 1;

@@ -654,7 +654,13 @@ can hang until the adapter is unplugged.
   million strobes, no failures, 37,423 planted failing vectors reported
   exactly; per strobe echo38 10.6 / vectors 13.1 us (Windows 6.05 /
   7.57): every call pays the usbip round trip. `u32` is 32 bits off
-  Windows.
+  Windows. **DataMan-48 runs under Wine** through its launcher (needs
+  `winetricks -q mfc42`): hooks in, whole start-up against the shim, which
+  finds no adapter (Retry / Ignore), then Demo Mode; the adapter needs
+  the Linux helper. The launcher now reports a program whose DLLs fail to
+  load (status, e.g. C0000135h). From PowerShell, `wsl -- ...` eats
+  backslashes (use `Z:/...`), and `/tmp` is a tmpfs emptied when WSL
+  stops the distribution (findings, "The application under Wine").
 
 ## Next steps
 

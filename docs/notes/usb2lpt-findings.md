@@ -261,6 +261,50 @@ packets in flight across calls. Not tried: Wine and the DLL's driver
 interface, reconnection after an unplug (the Linux transport has none
 yet).
 
+**The application under Wine** (same day, DataMan-48 as installed by
+`usb2lt48_setup` on 2026-12-03, its shim 0.1.123; Wine 10.0 in Ubuntu
+26.04, which runs 32-bit programs in its "experimental wow64 mode"; the
+adapter attached to Linux):
+
+- `test_shim.exe` and `test_adapters.exe` pass under Wine (no hardware).
+  The launcher hooks our own `usb2lpt_probe.exe` (3 import entries), both
+  the console build and the installed windowed copy, and the shim's log
+  is written.
+- Started directly, the application did nothing visible. With
+  `WINEDEBUG=err+module`: `MFC42.DLL` not found, importing failed with
+  status C0000135h. Wine does not ship MFC; `winetricks -q mfc42` puts it
+  into the Wine prefix (the application's folder is unchanged).
+- Through the launcher, before MFC: "The hooks could not be installed
+  (no CreateFileA/DeviceIoControl imports found) (Win32 error 5)". Under
+  Wine the first thread in a new process sets the process up; the remote
+  LoadLibraryA thread died with C0000135h, and the launcher took that exit
+  code for the DLL's base address. The launcher now accepts only a 64 KB
+  aligned base below 2 GB and otherwise reports the status (suggesting
+  `WINEDEBUG=err+module`); a hook call that does not finish is reported
+  apart from "no imports found".
+- With MFC, through the installed launcher: the hooks go in and the
+  application runs its whole start-up against the shim (`\\.\WINDRVR`
+  twice, DO_LICENSE, WINDRIVER_VERSION, CARD_LOCK of 378h, 3 bytes, port
+  writes to 37Ah and 77Ah, KP_OPEN LTKP1 with timeout 20000). The shim
+  finds no adapter (under Wine there is no USB2LPT.SYS; the Linux helper
+  is the planned path) and asks Retry / Ignore; after Ignore the
+  application reports its programmer not found and offers Demo Mode. The
+  GUI looks right (owner).
+- Wine's own `wineusb` enumerates the adapter while it is attached to
+  Linux (fixme lines about interface 1's alternate settings and an
+  unhandled ID query); harmless here.
+
+Two traps when starting Wine programs from PowerShell through `wsl`:
+- `wsl -- cmd ...` runs the command through bash after PowerShell has
+  removed the quotes, so backslashes in an argument are eaten:
+  `USB2LT48_LOG='Z:\tmp\u48.log'` became `Z:tmpu48.log`, a path relative
+  to the current folder on Z:, and the log landed in the application's
+  folder as `tmpu48.log`. Use forward slashes (`Z:/mnt/c/...`), which
+  Wine accepts.
+- `/tmp` in this Ubuntu is a tmpfs, and WSL shuts the distribution down a
+  few seconds after the last command ends: files there are gone by the
+  next command. Write logs under `/mnt/c/...` (`build\` is git-ignored).
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |
