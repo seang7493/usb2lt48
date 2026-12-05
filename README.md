@@ -57,35 +57,50 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
 
 ## Getting the hardware
 
-- **USB2LPT Release 1.7 adapter**, by Henrik Haftmann:
-  [USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm).
-  The author's page says the high-speed USB2LPT are sold out, and that
-  any CY7C68013A development board loaded with his `usb2lpt2.iic`
-  firmware behaves the same. It links to clones sold on Taobao and
-  AliExpress, and similar adapters appear on eBay. The adapter this
-  project was developed on came from AliExpress. **Buyer beware:** many
-  boards sold as "USB2LPT" are plain USB printer adapters. These show up
-  in Windows as a USB printer port, cannot drive the pins one by one, and
-  cannot be used here. It is hard to tell what you have until it
-  arrives. A real one carries a CY7C68013A, installs with the USB2LPT
-  driver, and is listed by `usb2lpt_probe --list`. The project has been
-  tested only on a Release 1.7 with the stock firmware of 2011-09-22. The shim
-  checks for that firmware, and loads on any other only with
-  `--force-firmware`. A clone's wiring to the D-Sub connector may also
-  differ from the Release 1.7 schematic. Reports are welcome. Boards
-  usually arrive already programmed (this project's did), but not
-  always. [docs/usb2lpt-bringup.md](docs/usb2lpt-bringup.md) shows how
-  to tell, and how to turn a board with a blank EEPROM (such as a
-  CY7C68013A development board) into a USB2LPT 1.7.
-- **Driver Board:** build it from the KiCad files, Gerbers and BOM in
-  `driver_board/`, or order it from the
-  [PCBWay shared project](https://www.pcbway.com/project/shareproject/W13110ASS82_USB2LT48_1V0_250411_0302183b.html)
-  (Gerbers and BOM; the pick-and-place files are in `driver_board/`).
+You need two boards: a USB2LPT 1.7 adapter and the Driver Board.
 
-The USB2LPT 1.7 (left, the CY7C68013A is the large chip) plugged into the
-Driver Board ("LabTool-48 to USB2LPT 1V0"), with the cable to the LT48 on
-the right. This adapter has the FX2 (CY7C68013A) in the SSOP package;
-boards with the FX2 in the QFN package are equally acceptable.
+### USB2LPT 1.7 adapter
+
+The adapter was designed by Henrik Haftmann
+([USB2LPT home page](https://heha.fwh.is/usb/USB2LPT/index.en.htm)). His
+own stock is sold out, but his page links to clones on Taobao and
+AliExpress, and similar adapters appear on eBay. The one this project was
+developed on came from AliExpress.
+
+**What to look for.** The original comes in a modified DB25 clamshell
+enclosure. Note the two holes drilled for the LEDs and the oversized
+opening around the USB mini connector:
+
+![USB2LPT 1.7 in its enclosure](docs/images/usb2lpt-enclosure.jpg)
+
+If the listing shows the bare board, look for the CY7C68013A, the large
+chip in the [photo below](#driver-board). The SSOP package (shown) and the
+QFN package are equally good.
+
+**What to avoid.** Some adapters sold as "USB2LPT" are plain USB printer
+adapters, which cannot be used here. If the listing doesn't show the
+features above, ask the seller whether the adapter has a CY7C68013A.
+
+**When it arrives.** Most adapters are already programmed: install the
+USB2LPT driver and check that `usb2lpt_probe --list` finds the adapter. If
+it doesn't, [docs/usb2lpt-bringup.md](docs/usb2lpt-bringup.md) shows how to
+tell what you have, and how to program a blank board. That also works for a
+CY7C68013A development board.
+
+The project has been tested only on a Release 1.7 with the stock firmware
+of 2011-09-22. The shim checks for that firmware, and loads on any other
+only with `--force-firmware`. A clone's wiring to the D-Sub connector may
+differ from the Release 1.7 schematic. Reports are welcome.
+
+### Driver Board
+
+Build it from the KiCad files, Gerbers and BOM in `driver_board/`, or order
+it from the
+[PCBWay shared project](https://www.pcbway.com/project/shareproject/W13110ASS82_USB2LT48_1V0_250411_0302183b.html)
+(Gerbers and BOM; the pick-and-place files are in `driver_board/`).
+
+The USB2LPT 1.7 (left, out of its enclosure) plugged into the Driver Board
+("LabTool-48 to USB2LPT 1V0"), with the cable to the LT48 on the right:
 
 ![USB2LPT 1.7 and Driver Board, component side](docs/images/usb2lpt-driver-board-component-side.jpg)
 
