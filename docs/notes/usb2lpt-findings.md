@@ -2228,6 +2228,14 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     READY: the single sweep never triggered, and the scope returned the
     previous pattern's waveform. Run again, 02 03 D0 stays low. A shot
     counts only with status STOP.
+- **Only bit 0 of the reply carries information.**
+  - Bits 1..7 were 1 in every reply, on both paths.
+  - Owner: the default image does not drive them; the 1s are the bus's
+    idle level.
+  - States 2 and 3 replied alike (the pin's level in bit 0), so the
+    default image has no compare with an expected level.
+  - Assertion testing therefore needs either a compare in 8051 code (one
+    bus read per pin) or a different FPGA image.
 - In the reference run one round was 1 us (2 machine cycles) longer: low
   5.0 us instead of 4.0 us. The cause is not known; an MCU interrupt during
   the loop is one possibility.
