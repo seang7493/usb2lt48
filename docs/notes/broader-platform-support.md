@@ -537,8 +537,10 @@ To find out:
   - 32 bytes gave the same replies on both paths.
   - On the scope a write to F000h changes the pin at that write. The MCU
     wrote a byte every 1.5 us (3 machine cycles).
-  - States 2 and 3 hold the pin low, but weakly: after a 01 the pin takes
-    about 1.1 us to fall to 2.5 V, where state 0 takes 8 ns.
+  - States 2 and 3 are the same input with a weak pull-down: after a 01
+    the pin takes about 1.1 us to fall to 2.5 V, where state 0 takes 8 ns.
+    With socket pins bridged they read a driven pin. There is no compare,
+    and only reply bit 0 carries information.
   - Addresses other than F000h were not tried yet.
 - What "high" should mean: the Vp rail is adjustable (logic-high for 5 V
   and lower-voltage parts), so "release to Vp" may be the right high, not
@@ -548,6 +550,37 @@ To find out:
 - Soft opcodes and the logic-map are lost at every LT48 reset: the shim
   or helper loads them again after LT48_RESET, as it loads the FX2
   extension.
+
+What the default image is enough for (owner, 2026-12-05). A thought,
+nothing decided:
+- It is a complete pin engine: drive low (state 0), drive high (state 1,
+  at the Vp level), read (state 2 or 3, bit 0). Only the compare is
+  missing, and it can be done in code:
+  - on the LT48, in the soft opcode that made the read; no link traffic;
+  - or in the FX2 for pin operations sent over the port. The extension's
+    ArrayTest with CheckBits already does this, as the old driver did.
+- Rough speed on the MCU path: reading a 27C512 byte is about 10 bus
+  accesses. That is about 2 address-pin changes when counting up, plus 8
+  data-pin reads, at 1.5..3.5 us each: about 20..30 us per byte, or
+  1.5..2 s for the chip. Tuned 8051 code may do better. For programming,
+  the device's own pulse times dominate.
+- Things the routines must respect:
+  - **Bus direction.** A state 1 pin against a device driving low ends up
+    in between (two LT48 pins: about 2.5 V). Data pins go to state 2
+    before the device's output enable goes active, and back to output
+    only after it is released.
+  - **High levels.** State 1's high follows Vp: about 2.6 V at Vp 5, up
+    to 5.16 V at Vp F. At Vp 4 and below the pin stayed low (not
+    explained). 3.3 V parts look fine; a high below about 2.6 V is not
+    covered yet.
+  - **Floating inputs read 0** because of the weak pull-down. That is
+    predictable, but "no device" and "device outputs 00" look alike
+    without another check.
+  - **The read threshold** is below about 2.4 V, which suits 5 V TTL and
+    3.3 V outputs. The exact value is not known.
+  - **One pin per access** is the real cost. It is fine for EPROMs,
+    EEPROMs and slow flash. A custom image that reads 8 pins in one
+    access would only be needed for large parallel flash, if ever.
 
 The device library then is per-family 8051 routines plus data (pin
 roles, voltages, timing), testable in the emulator against device models
