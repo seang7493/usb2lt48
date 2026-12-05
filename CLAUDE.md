@@ -144,6 +144,8 @@ py tools\build_release.py [--allow-dirty]      the files of a release into build
                                               (clean tree; notes: docs\release-notes.md)
 python firmware\test\test_lt48_timing.py      emulator tests of the LT48 test handlers (soft opcodes 71/72)
 build\test_timing.exe controls | check        LT48 pin timing check on the loaded firmware (ZIF socket empty)
+build\test_fpga_bus.exe compare | seq HEX... | toggle A B C ROUNDS [REPEAT]   the FPGA at F000h
+                                              from the LT48's MCU (soft opcodes 73h/74h; --no-reset after the command)
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
                                               cycle count; --set a=N,b=N --rounds R soaks one
 python firmware\test\measure_delays.py [HEX]  pin delays of a build in FX2 cycles
@@ -163,7 +165,7 @@ has build tasks.
 Don't run `usb2lpt_probe --overlapped-abort` casually: if recovery fails it
 can hang until the adapter is unplugged.
 
-## Where things stand (2026-12-03)
+## Where things stand (2026-12-05)
 
 - Specs: round-2 review complete (`docs/notes/spec-review-2.md`, all items
   resolved). Recent decisions: a bit on every USB2LT48 opcode incl.
@@ -543,14 +545,32 @@ can hang until the adapter is unplugged.
   long.
 
 - **The FPGA over the LT48's own bus** (2026-12-05, first device-engine
-  experiment; findings, same title): test soft opcodes 73h/74h
-  (`firmware/lt48_test/lt48_fpga_bus.a51`, `build\test_fpga_bus.exe
-  compare | seq | toggle`). With the default logic-map, P2 bytes written to
-  F000h by the MCU give the same replies as FPGA bytes from the port, and
-  they change the pin at the write itself (states 2 and 3 pull low only
-  weakly: 1.1 us from high to 2.5 V). Scope on socket pin 1: one
-  write every 1.5 us; 11 machine cycles take 5.50 us (24 MHz, 12 clocks
-  per cycle).
+  experiment; findings, same title; parallel spec section 6 updated).
+  - Test soft opcodes 73h (sequence) and 74h (toggle):
+    `firmware/lt48_test/lt48_fpga_bus.a51`, and `build\test_fpga_bus.exe
+    compare | seq | toggle`, which takes `--no-reset` after the command.
+  - With the default logic-map, P2 bytes the MCU writes to F000h give the
+    same replies as FPGA bytes from the port.
+  - Over the bus a change takes effect at the write itself, low as well
+    as high.
+  - Scope on socket pin 1: one write every 1.5 us; 11 machine cycles take
+    5.50 us (24 MHz, 12 clocks per cycle).
+  - **State 0** drives the pin low. **State 1** pulls it high.
+  - **States 2 and 3** are the same: an input with a weak pull-down on
+    the LT48, not from the probe (1.1 us from high to 2.5 V).
+  - **No compare in the default image.** Only reply bit 0 carries
+    information, and in states 2 and 3 it is the pin's level. Bits 1..7
+    are not driven: the 1s are the bus's idle level (owner). States 0
+    and 1 reply the state written.
+  - Socket pins bridged by the owner (the protection networks make that
+    safe):
+    - A state 0 pin and a state 1 pin together sit at about 2.5 V.
+    - The reply threshold is below about 2.4 V. The spec's old figure,
+      3.6..5.2 V, came from a pin that was already falling.
+  - So assertion testing needs either a compare in 8051 code or a
+    different FPGA image.
+  - Scope lesson: a single-sweep shot counts only with status STOP. A
+    shot with status READY is the previous waveform.
 
 ## Next steps
 
