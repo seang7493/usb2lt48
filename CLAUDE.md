@@ -561,3 +561,7 @@ can hang until the adapter is unplugged.
 3. Tools: every one uses `tools/common/usb2lpt_dev.c` for discovery, the
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).
+4. Other platforms (ideas only, 2026-12-05): ReactOS, a cut-down driver,
+   WinUSB, Wine through a native Linux USB helper (owner's preferred
+   direction), layers for native programs and more programmers:
+   `docs/notes/broader-platform-support.md`.
