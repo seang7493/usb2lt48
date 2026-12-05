@@ -99,15 +99,18 @@ Helper:
 - `usb2lt48_run` can start it (Wine can start a Unix program), or it
   runs as a user service.
 
-Shim:
-- `u48_wine.c` next to `u48_usb.c`, the same transport calls sent to the
-  helper. Chosen at run time: Wine detected through `wine_get_version` in
-  ntdll by GetProcAddress (XP rule kept), or an env var. The Windows path
-  and the XP build stay as they are.
-- Extension loading and the EEPROM comparison go through the same calls
-  (`u48_ext.c` reused).
-- The same backend switch in `usb2lpt_dev.c` brings the loader, stress,
-  speed and send tools to Wine.
+Shim (the split is in "Layers for what comes after"):
+- A remote back end beside the local one: the driver interface turns the
+  application's calls into transfers as now, and sends them to the helper
+  instead of running the core and session in-process. Chosen at run time:
+  Wine detected through `wine_get_version` in ntdll by GetProcAddress (XP
+  rule kept), or an env var. The Windows path and the XP build stay as
+  they are.
+- The helper loads the extension and checks the stock firmware itself
+  (`u48_ext.c` goes with the core and session).
+- The low-level tools (loader, stress, speed, send) work on packets and
+  USB directly: built natively for Linux on the helper's USB code rather
+  than going through the helper.
 - Capture files: driver interface records unchanged; the USB layer from
   Linux usbmon in Wireshark unless the helper records it.
 
@@ -191,36 +194,80 @@ use the owner's, across the internet.
   are enforced in the helper, not left to the client. Much can be checked
   with an empty socket (`test_shim_hw`, the stress tests). A camera on the
   LEDs helps.
-- What the client talks to: this makes the interface public for the
-  first time, so it must be stable, versioned and documented.
-  - The session library (layer 2): the client sends LT48 operations and
-    gets replies; framing, sequence numbers and recovery handled for it.
-    The friendlier interface for an outside developer.
-  - Raw packets (layer 1): the client implements the USB2LT48 protocol
-    itself.
-  Licensing of the library: owner's decision, T.B.D.
+- What the client talks to: transfers, close to the driver's transfer
+  types (driver spec), the same requests the vendor application makes.
+  Packing, sequence numbers and recovery stay in the helper next to the
+  LT48 (see "Layers for what comes after"). This makes the interface
+  public for the first time: stable, versioned and documented. Licensing
+  of a client library, if there is one: owner's decision, T.B.D.
+
+### Protocols to build on
+
+The transport is a solved problem; the payload (transfers) stays ours.
+Free and royalty-free options, as far as known (check each licence before
+relying on it):
+
+| Protocol | From | Fit for transfers over the network |
+|---|---|---|
+| HiSLIP (TCP 4880) | IVI Foundation, lab instruments | Good: request/reply with binary blocks, exclusive and shared locks (one client), a separate channel for abort and device clear, TLS and client authentication from version 2.0. Clients exist (VISA, the open-source pyvisa-py): an outside developer could treat the LT48 as an instrument |
+| VXI-11 | lab instruments (ONC RPC) | Works, older and clumsier, no security |
+| SCPI over a raw socket (TCP 5025) | lab instruments | Text commands, no locks, no security |
+| LXI | LAN instrument umbrella | Specs readable; certification needs membership; not needed |
+| Modbus TCP | industrial controllers | Register model, a poor fit for transfers |
+| OPC UA (IEC 62541) | industrial | Secure and rich (open62541), far too heavy here |
+| MQTT | OASIS | Broker-based publish/subscribe; request/reply and latency fit less |
+| EPICS, Tango | physics labs | Whole control systems: overkill |
+| Xilinx Virtual Cable | remote JTAG | The same pattern (a few commands, the hardware does the timing, a small daemon by the board); a tiny published protocol, a model for one of our own |
+| GDB remote protocol, OpenOCD remote bitbang, RFC 2217 | debuggers, serial ports | More precedents for "local device, remote user" |
+| gRPC (Protocol Buffers), ZeroMQ | general | Typed interface and generated clients in many languages (gRPC, TLS); messaging (ZeroMQ) |
+
+Two sensible directions:
+
+1. **HiSLIP**, a transfer per message: standard locking, abort and TLS,
+   off-the-shelf clients. The most familiar for outside developers.
+2. **A small protocol of our own** (XVC-sized, or gRPC for a typed
+   interface and generated clients) over SSH or a VPN: least to build.
+
+With transfers rather than packets on the wire, HiSLIP's synchronous mode
+is enough; nothing has to be matched by sequence number across the
+network.
 
 ## Layers for what comes after
 
-1. **Adapter service** (`u48usbd`): USB2LPT transport only. Raw packets,
-   XRAM, EEPROM read, cancel, hotplug, claim. Nothing about the LT48, no
-   packets or sequence numbers. A small versioned socket protocol. libusb,
-   so macOS too.
-2. **Session and core library**: `u48_session.c`, `u48_core.c`, extension
-   loading. Plain C, the one place that knows the USB2LT48 protocol, linked
-   into the Windows shim, the Wine transport and native programs. Not in
-   the helper: two copies of the hardest code would drift.
-3. **Front ends**: the shim (driver interface for the vendor application);
-   native tools (loader, stress, `lt48_debug` built for Linux); later our
-   own programs.
+The reliability layer belongs next to the LT48 (owner, 2026-12-05).
+Sequence numbers, the a bit, packing and packets in flight protect the USB
+hop between the PC side and the FX2. A network transport brings its own
+reliability (TCP, TLS), so network messages carry transfers, close to the
+driver's transfer types, and none of that.
+
+1. **Helper** (`u48usbd`, the agent next to the adapter): takes transfers,
+   runs the core and session (`u48_core.c`, `u48_session.c`, extension
+   loading and the stock firmware check) and owns the USB transport (raw
+   packets, XRAM, EEPROM read, cancel, hotplug, claim). One client at a
+   time; the hardware cautions enforced here. libusb, so Linux and macOS;
+   a Windows build on the stock driver is possible.
+2. **Network protocol**: transfers in, results out. No sequence numbers,
+   packing or recovery of our own: the transport is reliable and in order.
+   Versioned; encoded portably (not raw structures; encoding T.B.D.). A
+   lost link: the client sees a pulled cable, as with a USB fault, and the
+   helper brings the LT48 to a safe state (T.B.D.: let the operation in
+   progress finish or abort it, leave the mode after a while).
+3. **Front ends**: the shim's driver interface for the vendor application
+   (local USB in-process as today, or remote through the helper), Wine
+   (the shim against a local helper), outside developers' programs, our
+   own native programs.
 4. **Firmware handlers**: the extension's opcode table. Target-specific
    timing belongs here, the only place with microsecond control.
 
-Settle 1's protocol and keep 2 portable before any Wine-specific code.
+The core and session stay one portable C library: linked into the shim
+for local USB, into the helper for remote use. One copy, placed where the
+USB is.
+
+Settle 2's messages before any Wine-specific code.
 
 ### Native Linux programs
 
-The tools come almost free with the backend switch. A native programming
+The tools come almost free on the helper's USB code. A native programming
 application is a different size of job: device algorithms, a device list
 and a UI, all written by us from the specs. That is where the work is.
 
