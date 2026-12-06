@@ -35,7 +35,8 @@ typedef int (*U48Confirm)(const char *text);
    ask() decides between looking again and giving up (ask may be NULL:
    give up). tell() (may be NULL) reports a disconnect that was recovered
    without the user clicking past a box: quietly, or by a Retry pressed by
-   itself. NULL on failure, with the reason in why (empty if the
+   itself; it must not wait for the user (a handle held while the adapter
+   goes and comes back leaves it unusable). NULL on failure, with the reason in why (empty if the
    user chose Ignore). */
 U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *why, int why_size);
 

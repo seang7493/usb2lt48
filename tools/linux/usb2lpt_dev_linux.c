@@ -21,9 +21,6 @@
 #define REQUEST_TIMEOUT_MS      1000
 #define REQUEST_MAX_LEN         0x1000  /* the stock firmware's limit per control transfer */
 
-#define XRAM_USBCS           0xE680
-#define USBCS_HSM            0x80       /* 1 = high speed */
-
 #define HWID_LEN             64
 #define MAX_EXTRA_HWIDS      16
 
@@ -226,11 +223,21 @@ void usb2lpt_report_error(HANDLE h, const char *what)
     fprintf(stderr, "  %s failed: %s\n", what, libusb_error_name(-last_error));
 }
 
+/* The bulk IN endpoint's wMaxPacketSize from the descriptors the host holds
+   (512 at high speed, 64 at full speed): what the transfers move. Windows
+   reads the FX2's USBCS instead (USB2LPT.SYS gives no descriptors). */
 int usb2lpt_packet_size(HANDLE h)
 {
-    BYTE usbcs;
-    if (!usb2lpt_xram_read(h, XRAM_USBCS, &usbcs, 1)) return 0;
-    packet_size = (usbcs & USBCS_HSM) ? 512 : 64;
+    int size = libusb_get_max_packet_size(libusb_get_device(h), EP_IN);
+    if (size < 0) {
+        note(size);
+        return 0;
+    }
+    if (size < 1 || size > USB2LPT_MAX_PACKET) {
+        last_error = -LIBUSB_ERROR_OTHER;
+        return 0;
+    }
+    packet_size = size;
     return packet_size;
 }
 

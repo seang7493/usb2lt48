@@ -180,16 +180,21 @@ gcc -Wall -Wextra -O2 -I tools/linux -o /tmp/usb2lt48/usb2lt48_stress tools/usb2
 
 The LT48 stress test on Linux runs the shim's core and session directly
 over a libusb transport (`tools/linux/u48_usb_linux.c`; no DLL, no
-driver interface; loads build/usb2lt48.hex, or `--extension HEX`):
+driver interface; loads build/usb2lt48.hex, or `--extension HEX`;
+`--burner PORT` goes through the burner instead):
 
 ```
-gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c $(pkg-config --cflags --libs libusb-1.0)
+gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I burner -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c burner/u48_client.c shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c $(pkg-config --cflags --libs libusb-1.0)
 ```
+
+The burner and its tests: `burner/README.md`.
 
 `u48_ext.c` builds unchanged on both: `u48_ext.h` takes
 `tools/linux/usb2lpt_dev_linux.h` (the same calls through libusb)
 when not `_WIN32`. The self-test table is shared in
-`tools/common/u48_selftest.h`.
+`tools/common/u48_selftest.h`. The packet size: Linux takes the bulk IN
+endpoint's wMaxPacketSize from libusb (the host's descriptors); Windows
+reads the FX2's USBCS (USB2LPT.SYS gives no descriptors).
 
 Every count sent to the LT48 (Nn, Nl:Nm) is the number of items minus one
 (parallel spec, section 8); only returned counts (No) are not. Try a new
@@ -721,6 +726,15 @@ can hang until the adapter is unplugged.
   after a bump (shim spec 4.4.1 "Reconnecting", 5.8). Injected stall
   during LT48 stress: back in 0.78 s, one failed transfer. A pipe halted
   before a process opens the adapter still hangs the extension load.
+  Replies and requests waiting in EP6/EP2 survive the reconnect and come
+  out complete and in order (experiment, findings): a session could carry
+  on instead of failing the transfer; not done (owner: experiment only).
+  **A handle held across a reconnect leaves USB2LPT.SYS's interface
+  disabled until an unplug** (the device still "OK" in Windows): close a
+  gone adapter's handle at once. The shim's "recovered" box now has its
+  own thread (it held the handle while waiting for OK). Soak test, 10
+  min, DISCON every 5..15 s during LT48 stress: 51 of 51 recovered
+  quietly, ~0.8 s each (findings).
 
 ## Next steps
 

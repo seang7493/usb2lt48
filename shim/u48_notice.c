@@ -10,6 +10,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <string.h>
 
 #include "u48_notice.h"
 
@@ -81,11 +82,47 @@ int u48_ask_retry_ignore(const char *text, int (*present)(void))
     return pressed_by_watcher ? 2 : 1;  /* a click just as the watcher pressed counts as its */
 }
 
-void u48_tell(const char *text)
+/* The OK box runs in a thread of its own: while it waits for OK the shim
+   must go on, so that a handle on an adapter that goes again is closed
+   before the adapter comes back (USB2LPT.SYS: a handle held across the
+   adapter's return leaves it unusable until it is unplugged). */
+static volatile LONG telling;       /* an OK box is open */
+
+static DWORD WINAPI tell_thread(LPVOID arg)
 {
-    HWND owner = GetActiveWindow();
-    MessageBoxA(owner, text, "USB2LT48",
-                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | (owner ? 0 : MB_TASKMODAL));
+    char *text = arg;
+    HMODULE self = NULL;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCWSTR)(void *)tell_thread, &self);
+    MessageBoxA(NULL, text, "USB2LT48", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    HeapFree(GetProcessHeap(), 0, text);
+    InterlockedExchange(&telling, 0);
+    /* The thread holds a reference to the DLL (taken by u48_tell), so a
+       FreeLibrary cannot unload the code it runs in. */
+    FreeLibraryAndExitThread(self, 0);  /* does not return */
+}
+
+int u48_tell(const char *text)
+{
+    HMODULE self = NULL;
+    HANDLE thread;
+    char *copy;
+    size_t len = strlen(text);
+
+    if (InterlockedExchange(&telling, 1)) return 0;
+    copy = HeapAlloc(GetProcessHeap(), 0, len + 1);
+    if (copy && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)(void *)tell_thread, &self)) {
+        memcpy(copy, text, len + 1);
+        thread = CreateThread(NULL, 0, tell_thread, copy, 0, NULL);
+        if (thread) {
+            CloseHandle(thread);
+            return 1;
+        }
+        FreeLibrary(self);
+    }
+    if (copy) HeapFree(GetProcessHeap(), 0, copy);
+    InterlockedExchange(&telling, 0);
+    return -1;
 }
 
 int u48_confirm(const char *text)

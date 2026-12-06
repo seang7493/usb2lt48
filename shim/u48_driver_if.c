@@ -664,8 +664,10 @@ static void show_problem(const char *text)
 /* A disconnect recovered without asking (u48_usb.c). */
 static void tell(const char *text)
 {
-    log_printf("Telling: %s\n", text);
-    u48_tell(text);
+    int r = u48_tell(text);         /* returns at once; the box waits for OK */
+    if (r > 0) log_printf("Telling: %s\n", text);
+    else if (r == 0) log_printf("Telling: not shown, the earlier box is still open\n");
+    else log_printf("Telling: the box could not be shown (Win32 error %lu)\n", (unsigned long)GetLastError());
 }
 
 /* While no adapter is connected: Retry or Ignore (u48_usb.c asks). */

@@ -260,7 +260,10 @@ the adapter with an XRAM read; if it has gone:
    cable is usually back within that time. Then a box with only OK says
    that the link was interrupted and recovered, and that data may have
    been corrupted (verify or program again): the user must learn that
-   bumping the cable causes errors.
+   bumping the cable causes errors. The box has a thread of its own and
+   the shim carries on while it is open (one at a time): a handle held
+   while the adapter goes and comes back would leave it unusable until it
+   is unplugged (findings, "A handle held across a reconnect").
 2. Otherwise a box asks: Retry or Ignore (it says the same about the
    data). It presses Retry by itself when the
    adapter is plugged in again. Retry reconnects: drains stale replies,

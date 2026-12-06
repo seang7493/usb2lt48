@@ -124,6 +124,18 @@ fingerprint matches (USB2LPT2 of 2011-09-22); USBCS 82h (high speed);
 adapter between Windows and Linux by re-enumerating it, without a power
 loss, so its RAM is kept. The whole run took 13 ms.
 
+**The packet size from the host** (2026-12-06): the Linux tools take the
+bulk IN endpoint's wMaxPacketSize from libusb
+(`libusb_get_max_packet_size`, the descriptors the host holds) instead of
+reading the FX2's USBCS. At high speed 512, at full speed (after
+`usb2lt48_speed full` on Windows) 64, as USBCS said (82h / 02h). At full
+speed the loader's self-test, 20 s of mixed and 10 s of full-packet
+loopback stress, and 20 s of LT48 stress direct and through the burner
+pass; the same at high speed. Windows keeps reading USBCS: USB2LPT.SYS
+gives no descriptors, and asking the parent hub
+(IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX, as USBView does) would
+give the same answer for more code.
+
 **The first packets through libusb** (`tools/linux/usb2lpt_bulk_test.c`,
 same day; stock read opcodes only, extension v0.27 loaded but not in its
 mode). No stale replies to drain. `10 11 12` -> `04 F7 C6` (data, status,
@@ -508,6 +520,50 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   pipe already halted when a process opens the adapter (the extension
   load's leave request still hangs then, as seen on 2026-12-06 with the
   adapter left jammed from an earlier run).
+- **What waits in the endpoints survives the reconnect** (2026-12-06,
+  extension 0.28, Windows, high speed; scratchpad tool, not in the repo):
+  loopback mode entered with RECOVERY_RESYNC (SequenceNumber 0), then
+  AssertionCheckIgnoreBits packets numbered 1, 2, ..., one per USB
+  packet, with no read posted. The host took 3 packets; the 4th write did
+  not complete (aborted). Before DISCON: EP6CS 28h (the replies to 0 and
+  1 waiting), EP2CS 10h (request 2 waiting). DISCON set: the adapter was
+  gone at the next control request, back and open 359 ms later. Right
+  after the reconnect, before any bulk read: EP6CS 28h and EP2CS 10h,
+  unchanged. The reads then got `00 00`, `00 01`, `00 02` in order (the
+  FX2 ran request 2 once EP6 had room), and nothing more; both endpoints
+  empty afterwards. As the USB2LPT sources say: the stock firmware
+  resets the endpoint buffers only at start-up, and on a USB reset only
+  the configuration and the data toggles. So after a reconnect for a
+  halted pipe, a session could carry on: replies complete and in order,
+  their SequenceNumbers checked as usual. The shim does not do this yet
+  (it drains and fails the transfer).
+- **A handle held across a reconnect leaves the adapter unusable**
+  (2026-12-06, extension 0.28, Windows 10, high speed; scratchpad tool):
+  DISCON set from an open handle, the handle closed as soon as the
+  adapter had left: back and usable after 375..484 ms (5 of 5). The
+  handle kept open 5 s instead (the adapter is back on the bus by then):
+  never usable again (first try). Windows shows the functions as working
+  (status OK, problem code 0, a new arrival time, USB2LPT.SYS in the
+  stack), but the USB2LPT device interface of MI_00 stays **disabled**,
+  so the adapter cannot be found or opened; only an unplug helps. Seen
+  first in a soak test of the quiet recovery: the shim held its handle
+  while its "recovered" box waited for OK, and the next disconnect came
+  meanwhile. So a handle on a gone adapter must be closed before the
+  adapter comes back: after a real unplug that is the time until the
+  replug. How short a hold still works: not measured. The shim now shows
+  its "recovered" box from a thread of its own and carries on.
+- **Soak test of the quiet recovery** (2026-12-06, extension 0.28, 1.8 m,
+  local USB): `test_shim_stress` 600 s through the DLL while a second
+  program set DISCON every 5..15 s (random) and pressed OK on the
+  "recovered" box. 51 disconnects, all recovered quietly (box after 833
+  ms on average, at most 1016 ms; no Retry / Ignore box, no failed
+  connect). The stress test saw 91 failures (not matched to the
+  disconnects one by one): the kind expected from a cut transfer, and
+  from the transfers after it that found the LT48
+  in the middle of the cut command (wrong data with result 1 among them)
+  until its resynchronisation, as decided (the shim does not resynchronise
+  the LT48, the application recovers; the box says to verify). 59,407 of
+  59,425 planted failing vectors reported exactly.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.

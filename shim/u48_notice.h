@@ -13,9 +13,11 @@
    (the user may never have seen the box), 0 for Ignore (or closing it). */
 int u48_ask_retry_ignore(const char *text, int (*present)(void));
 
-/* Shows text in a message box with an OK button, owned by the calling
-   thread's active window, and waits for OK. */
-void u48_tell(const char *text);
+/* Shows text in a message box with an OK button, topmost, from a thread of
+   its own, and returns at once (the box stays until OK). Returns 1 if
+   shown, 0 if an earlier one is still open (nothing shown), -1 if the
+   thread could not be started. */
+int u48_tell(const char *text);
 
 /* Shows a question with the buttons Yes and No. Returns 1 for Yes. */
 int u48_confirm(const char *text);

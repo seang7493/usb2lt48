@@ -39,8 +39,6 @@
 
 #define REQUEST_TYPE_VENDOR_IN 0xC0
 #define REQUEST_XRAM           0xA3
-#define XRAM_USBCS             0xE680
-#define USBCS_HSM              0x80
 
 #define OP_READ_DATA         0x10       /* IN base+0 */
 #define OP_READ_STATUS       0x11       /* IN base+1 */
@@ -292,7 +290,7 @@ int main(int argc, char **argv)
 {
     static const int depths[] = { 1, 2, 4, 8 };
     libusb_device_handle *h;
-    unsigned char m[0x40], usbcs, reply[MAX_PACKET];
+    unsigned char m[0x40], reply[MAX_PACKET];
     unsigned char big[READS_PER_BIG_PACKET];
     static const unsigned char three_reads[] = { OP_READ_DATA, OP_READ_STATUS, OP_READ_CONTROL };
     static const unsigned char one_read[] = { OP_READ_STATUS };
@@ -324,10 +322,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "Not the USB2LPT2 firmware of 2011-09-22 (or the read failed).\n");
         goto fail_release;
     }
-    if (libusb_control_transfer(h, REQUEST_TYPE_VENDOR_IN, REQUEST_XRAM, XRAM_USBCS, 0,
-                                &usbcs, 1, TIMEOUT_MS) != 1)
+    /* The bulk IN endpoint's wMaxPacketSize, from the host's descriptors */
+    packet_size = libusb_get_max_packet_size(libusb_get_device(h), EP_IN);
+    if (packet_size < 1 || packet_size > MAX_PACKET) {
+        fprintf(stderr, "The bulk IN endpoint's packet size could not be read (%d).\n", packet_size);
         goto fail_release;
-    packet_size = (usbcs & USBCS_HSM) ? 512 : 64;
+    }
     printf("Stock firmware found; %s speed, packets of %d bytes.\n",
            packet_size == 512 ? "high" : "full", packet_size);
 

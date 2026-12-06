@@ -557,8 +557,10 @@ static int find_again(U48Usb *u, const char *first_text)
 {
     char why[400], text[600];
     DWORD start = GetTickCount();
-    int r, answer;
+    int r, answer, failed = 0;
 
+    /* Just back on the bus, an adapter may be listed before it can be used,
+       so a failed connect is tried again until the time is up. */
     do {
         Sleep(SEARCH_STEP_MS);
         if (u48_usb_adapter_present()) {
@@ -567,9 +569,12 @@ static int find_again(U48Usb *u, const char *first_text)
                 LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
                 return 2;
             }
-            if (r == 0) break;
+            if (r == 0 && !failed++)
+                LOG(("u48: the adapter is listed again after %lu ms, but: %s\n",
+                     (unsigned long)(GetTickCount() - start), why));
         }
     } while (GetTickCount() - start < QUIET_SEARCH_MS);
+    if (failed > 1) LOG(("u48: %d connects failed while looking quietly\n", failed));
 
     _snprintf(text, sizeof text, "%s", first_text);
     for (;;) {
