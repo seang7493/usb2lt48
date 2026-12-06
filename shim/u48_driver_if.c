@@ -174,6 +174,7 @@ static int burner_port;
 static int remote_session;          /* KP_OPEN done in burner mode, no KP_CLOSE yet */
 static U48Client *remote;           /* connected, adapter claimed; NULL after a lost link */
 static int remote_ignored;          /* Ignore chosen: no more asking until the next session */
+static int remote_adapter_ignored;  /* Ignore chosen for the burner's unplugged adapter */
 static DWORD remote_timeout;        /* for entering the mode again after a reconnection */
 static int plugins_open;
 static int in_transfer;             /* a transfer is running on this session */
@@ -887,6 +888,7 @@ static void close_remote(void)
     log_printf("Session closed (burner %s:%d)\n", burner_host, burner_port);
     remote_session = 0;
     remote_ignored = 0;
+    remote_adapter_ignored = 0;
     plugins_open = 0;
 }
 
@@ -1051,13 +1053,97 @@ static void tt_end(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
     free(c->before);
     c->before = NULL;
 }
+/* Is the burner's adapter plugged in (status "connected")? Also run by
+   the Retry box's watcher thread while this thread waits in the box and
+   leaves the link alone; the burner connects the adapter again by itself
+   as soon as it is back. */
+static int remote_adapter_present(void)
+{
+    U48Reply r;
+    int connected = 0;
+    if (!remote || u48c_link_failed(remote)) return 0;
+    if (u48c_call(remote, "status", NULL, &r)) {
+        if (!r.code) connected = mp_get_bool(r.result, "connected", 0);
+        u48c_reply_free(&r);
+    }
+    return connected;
+}
+
+/* Retry / Ignore while the burner's adapter is unplugged: Retry presses
+   itself when it is back. Returns 2 (pressed by itself), 1 (clicked), 0
+   (Ignore). */
+static int ask_remote_adapter(const char *first)
+{
+    char text[700];
+    int answer;
+    _snprintf(text, sizeof text, first, burner_host, burner_port);
+    text[sizeof text - 1] = 0;
+    log_printf("Asking: %s\n", text);
+    in_transfer = 1;                /* window messages may call in while the box is open */
+    answer = u48_ask_retry_ignore(text, remote_adapter_present);
+    in_transfer = 0;
+    log_printf("Answer: %s\n", answer == 2 ? "Retry (pressed by itself)" : answer ? "Retry" : "Ignore");
+    return answer;
+}
+
+static const char REMOTE_UNPLUGGED_TEXT[] =
+    "The USB2LPT adapter at the USB2LT48 burner (%s:%d) is unplugged.\n\n"
+    "Plug it in there: the USB2LT48 shim carries on by itself (Retry).\n"
+    "Ignore: carry on without it. Transfers fail until it is plugged in again.";
+static const char REMOTE_LOST_TEXT[] =
+    "The USB2LPT adapter at the USB2LT48 burner (%s:%d) was disconnected. The operation in "
+    "progress failed, and data may have been corrupted: if a device was being programmed, "
+    "verify it or program it again.\n\n"
+    "Plug it in there: the USB2LT48 shim carries on by itself (Retry).\n"
+    "Ignore: carry on without it. Transfers fail until it is plugged in again.";
+static const char REMOTE_RECOVERED_TEXT[] =
+    "The USB link to the USB2LPT adapter at the USB2LT48 burner was interrupted (a bumped "
+    "cable?) and has been recovered.\n\n"
+    "The operation in progress failed, and data may have been corrupted. "
+    "If a device was being programmed, verify it or program it again.";
+
+/* The adapter went during a transfer (adapter_lost, draft 5.8.2): the
+   transfer has returned its timeout. As with USB: wait until it is back
+   or Ignore, and if it came back without a click on Retry, say what
+   happened. */
+static void remote_adapter_lost(void)
+{
+    const char *text = REMOTE_LOST_TEXT;
+    int answer;
+    log_printf("Burner %s:%d: the adapter was lost during the transfer\n", burner_host, burner_port);
+    if (remote_adapter_present()) {
+        log_printf("Burner %s:%d: the adapter is back already\n", burner_host, burner_port);
+        show_problem(REMOTE_RECOVERED_TEXT);
+        return;
+    }
+    if (remote_adapter_ignored) return;
+    for (;;) {
+        answer = ask_remote_adapter(text);
+        if (!answer) {
+            remote_adapter_ignored = 1;
+            return;
+        }
+        check_remote_link("status");
+        if (!remote) return;        /* the next transfer connects again and asks */
+        if (remote_adapter_present()) {
+            if (answer == 2) show_problem(REMOTE_RECOVERED_TEXT);
+            return;
+        }
+        text = REMOTE_UNPLUGGED_TEXT;
+    }
+}
+
 /* A hardware TT in burner mode. The application's LtTransfer_t gets only
    the fields the transfer wrote (U48Transfer.written, the client keeps the
-   rest), so it ends up as with the session in-process. */
+   rest), so it ends up as with the session in-process. An unplugged
+   adapter at the burner (NO_ADAPTER: nothing was done) is asked about, and
+   the transfer sent again on Retry; after Ignore it is a first-wait
+   timeout, without asking, until the adapter is back. */
 static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt)
 {
     U48Transfer x;
     char problem[400];
+    int code;
     /* called again from inside a transfer (window messages while a box is
        open): a first-wait timeout, as with USB */
     if (in_transfer) {
@@ -1074,26 +1160,39 @@ static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt
             return;
         }
     }
-    memset(&x, 0, sizeof x);
-    x.return_data = t->ReturnData_ResumeData;
-    x.padding_byte = (u8)t->PaddingByte;
-    x.opcode_byte = (u8)t->OpcodeByte;
-    x.param[0] = (u8)t->ParamByte_1;
-    x.param[1] = (u8)t->ParamByte_2;
-    x.param[2] = (u8)t->ParamByte_3;
-    x.buffer = t->BufferPtr;
-    x.test_vec_size = t->TestVecSize;
-    x.request_size = t->RequestSize;
-    x.check_failed = t->CheckFailed;
-    x.check_bits_actual = t->CheckBitsActual;
-    x.check_bits_ignore = t->CheckBitsIgnore;
-    in_transfer = 1;
-    call->dwResult = u48c_transfer(remote, tt, &x, problem, sizeof problem);
-    in_transfer = 0;
-    if (problem[0]) {
-        log_printf("Burner: %s\n", problem);
-        check_remote_link("transfer");
+    for (;;) {
+        memset(&x, 0, sizeof x);
+        x.return_data = t->ReturnData_ResumeData;
+        x.padding_byte = (u8)t->PaddingByte;
+        x.opcode_byte = (u8)t->OpcodeByte;
+        x.param[0] = (u8)t->ParamByte_1;
+        x.param[1] = (u8)t->ParamByte_2;
+        x.param[2] = (u8)t->ParamByte_3;
+        x.buffer = t->BufferPtr;
+        x.test_vec_size = t->TestVecSize;
+        x.request_size = t->RequestSize;
+        x.check_failed = t->CheckFailed;
+        x.check_bits_actual = t->CheckBitsActual;
+        x.check_bits_ignore = t->CheckBitsIgnore;
+        in_transfer = 1;
+        call->dwResult = u48c_transfer(remote, tt, &x, problem, sizeof problem);
+        in_transfer = 0;
+        code = u48c_transfer_code(remote);
+        if (problem[0] && (code != U48C_NO_ADAPTER || !remote_adapter_ignored))
+            log_printf("Burner: %s\n", problem);
+        if (code != U48C_NO_ADAPTER || remote_adapter_ignored) break;
+        if (!ask_remote_adapter(REMOTE_UNPLUGGED_TEXT)) {
+            remote_adapter_ignored = 1;
+            break;
+        }
+        check_remote_link("status");
+        if (!remote) break;         /* a first-wait timeout; the next transfer connects again */
     }
+    if (remote && !code) {
+        if (u48c_adapter_lost(remote)) remote_adapter_lost();
+        else remote_adapter_ignored = 0;   /* it ran: ask again next time it is missing */
+    }
+    if (problem[0]) check_remote_link("transfer");
     if (x.written & (U48_WROTE_RETURN_DATA | U48_WROTE_RESUME_DATA)) t->ReturnData_ResumeData = x.return_data;
     if (x.written & U48_WROTE_REQUEST_SIZE) t->RequestSize = x.request_size;
     if (x.written & U48_WROTE_CHECK_FAILED) t->CheckFailed = x.check_failed;

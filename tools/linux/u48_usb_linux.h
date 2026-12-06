@@ -9,9 +9,13 @@
  * FX2 sends its replies). A read whose reply never comes is cancelled
  * (libusb_cancel_transfer; on Windows that is IOCTL_VLPT_AbortPipe).
  *
- * Compared with the Windows transport, a first cut: one adapter (the first
- * accepted one), no reconnection after an unplug (prepare is NULL), no
- * questions to the user. The extension comes from a HEX file.
+ * Compared with the Windows transport: one adapter (the first accepted
+ * one, or the one asked for), no questions to the user. The extension
+ * comes from a HEX file. An unplugged adapter is closed when a call fails
+ * (or u48_usb_linux_idle notices it); the next call, or the idle check,
+ * opens it again once it is back at the same place (instance ID), checks
+ * its firmware, loads the extension again if it is not there, and prepare
+ * then makes the session enter the mode again.
  */
 #ifndef U48_USB_LINUX_H
 #define U48_USB_LINUX_H
@@ -47,6 +51,22 @@ unsigned u48_usb_linux_extension_version(U48UsbLinux *u);
 int u48_usb_linux_high_speed(U48UsbLinux *u);
 
 U48Transport *u48_usb_linux_transport(U48UsbLinux *u);
+
+/* 1 if the adapter is connected; if not, looks for it once at its place
+   (at most twice a second, the first time 0.5 s after it went) and
+   connects again (returns 1 then). */
+int u48_usb_linux_ready(U48UsbLinux *u);
+
+/* 1 if the adapter is connected (looks for nothing). */
+int u48_usb_linux_connected(U48UsbLinux *u);
+
+/* 1 if the adapter has gone since the last call (it may be back). */
+int u48_usb_linux_take_lost(U48UsbLinux *u);
+
+/* For a program waiting between calls, about twice a second: notices an
+   unplug (returns -1, the adapter closed), or, while disconnected, connects
+   again as soon as it is back (returns 1); else 0. */
+int u48_usb_linux_idle(U48UsbLinux *u);
 
 /* Finishes the posted reads and closes the adapter. */
 void u48_usb_linux_close(U48UsbLinux *u);

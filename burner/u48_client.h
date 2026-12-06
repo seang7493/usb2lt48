@@ -55,6 +55,13 @@ void u48c_reply_free(U48Reply *r);
    gives when nothing can be sent. */
 u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int problem_size);
 
+/* After u48c_transfer: the error's status code if the burner did not run
+   it (U48C_NO_ADAPTER: the adapter is unplugged, nothing was done), -1 if
+   the link failed, 0 if it ran; and 1 if the adapter disappeared during
+   the transfer (adapter_lost, draft 5.8.2). */
+int u48c_transfer_code(const U48Client *c);
+int u48c_adapter_lost(const U48Client *c);
+
 /* TT 0F/2B: the timeout for the transfers that follow. 1 if the burner
    took it; 0 with *problem (may be NULL) set if not. */
 int u48c_set_timeout(U48Client *c, int tt, u32 timeout, char *problem, int problem_size);

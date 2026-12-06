@@ -259,7 +259,8 @@ pays the usbip round trip (Posted reads, above): echo23 is almost all
 round trip. The loopback test kept pace with Windows because it keeps
 packets in flight across calls. Not tried: Wine and the DLL's driver
 interface, reconnection after an unplug (the Linux transport has none
-yet).
+yet; it came on 2026-12-06 with the burner, "The burner and an unplugged
+adapter").
 
 **The application under Wine** (same day, DataMan-48 as installed by
 `usb2lt48_setup` on 2026-12-03, its shim 0.1.123; Wine 10.0 in Ubuntu
@@ -370,6 +371,40 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   echo38 13.73, vectors 16.81, ver2E/35 71.3, echo23 413 us.
 - Wine's Winsock costs about 0.6 ms per call more than a native client;
   through the DLL that adds about 3 us per strobe to echo38.
+- **The burner and an unplugged adapter** (2026-12-06, `burner/README.md`):
+  unplugs simulated by `usbipd detach` (the device vanishes from Linux;
+  the FX2 keeps its power, so the extension stays) and `usbipd attach`
+  about 20 s later. During `test_shim_stress --burner`: the OUT-only
+  write failed with LIBUSB_ERROR_NO_DEVICE, the transfer returned its
+  timeout with `adapter_lost`, every transfer while detached was answered
+  NO_ADAPTER at once (the stress tool does not retry, so it counted them
+  as failures), 1.1 s after attach the burner had it back at the same
+  instance ID (`usb-1-1`; stock compared with the EEPROM, extension still
+  there), entered the mode again, and the rest of the run had no new
+  failures. With an idle client: `adapter_gone` 0.2 s after the detach,
+  `adapter_back` 1.1 s after the attach, then status connected and a NOP
+  that re-entered the mode and returned 1.
+- **Real unplugs, DataMan-48 under Wine** (owner, same day): unplugged
+  and plugged in while idle: no box, the burner loaded the extension
+  again (power lost) and the next operation worked. Unplugged during a
+  verify: the box came, but Retry never pressed itself and every click
+  brought it back. Cause: the box's watcher asks for `status` every
+  250 ms, and the burner checked the adapter only after 500 ms without
+  a request, so it never looked; the adapter was found only after Ignore,
+  by the next transfer. Fixed: the burner checks every 500 ms whether or
+  not requests keep coming. Test with a client polling `status` every
+  250 ms: `connected` true 5 ms after the burner had the adapter back.
+  Owner again, unplugged during a verify: the "was disconnected" box;
+  plugged in 4.4 s later, the burner loaded the extension again and Retry
+  pressed itself (0.1 s after), then the "recovered" box; the verify
+  ended cleanly in the application, and a second verify was flawless.
+- In that run the write failed with LIBUSB_ERROR_IO (not NO_DEVICE; the
+  RAM read that followed said it had gone), and the search right after
+  the loss found the dying device still listed: its RAM read as zeros,
+  so it was refused as an unknown firmware (a loud but harmless log),
+  and found properly 4 s later. Fixed: the first search is 0.5 s after
+  the loss, then at most every 0.5 s. Detached during stress again: lost,
+  nothing logged until it was back 2.7 s later, mode entered again.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.

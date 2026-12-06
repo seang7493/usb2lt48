@@ -41,6 +41,8 @@ typedef ssize_t SockResult;
 struct U48Client {
     Socket fd;
     int link_failed;                    /* sending or receiving failed: give up */
+    int last_code;                      /* the last transfer's error status code, 0 if none */
+    int adapter_lost;                   /* the last transfer's adapter_lost */
     uint32_t next_msgid;
     uint32_t burner_max;
     unsigned char *buf;                 /* bytes received, not yet taken */
@@ -274,6 +276,16 @@ int u48c_link_failed(const U48Client *c)
     return c->link_failed;
 }
 
+int u48c_transfer_code(const U48Client *c)
+{
+    return c->last_code;
+}
+
+int u48c_adapter_lost(const U48Client *c)
+{
+    return c->adapter_lost;
+}
+
 int u48c_set_timeout(U48Client *c, int tt, u32 timeout, char *problem, int problem_size)
 {
     MpWriter w;
@@ -321,6 +333,8 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     int64_t off;
 
     if (problem && problem_size) problem[0] = 0;
+    c->last_code = 0;
+    c->adapter_lost = 0;
     mp_w_init(&w);
     mp_w_array(&w, 3);
     mp_w_int(&w, tt);
@@ -340,6 +354,7 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     mp_w_bin(&w, x->buffer, extent);
     if (!u48c_call(c, "transfer", &w, &r) || r.code) {
         if (problem) snprintf(problem, (size_t)problem_size, "transfer TT %02X: %s (code %d)", tt, r.text, r.code);
+        c->last_code = r.code ? r.code : -1;
         mp_w_free(&w);
         u48c_reply_free(&r);
         return not_run(tt, x);
@@ -347,6 +362,7 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     mp_w_free(&w);
 
     result = (u32)mp_get_int(r.result, "dw_result", 0);
+    c->adapter_lost = mp_get_bool(r.result, "adapter_lost", 0);
     f = mp_map_get(r.result, "fields");
     /* only the fields the transfer wrote; ReturnData is one byte */
     x->written = 0;

@@ -74,10 +74,22 @@ a transfer, TT 0F/2B a transfer with ConfigTimeout, an nReset assertion
 only the fields the transfer wrote, so it ends up as in-process. A lost
 link is a USB fault seen from here: that transfer times out at its first
 wait and the next one connects again. While no burner answers, or it has
-no adapter, the DLL asks Retry / Ignore (nothing presses Retry by itself:
-probing would take the burner's one client connection); after Ignore the
-session runs without it until the next KP_OPEN. The burner loads its own
-extension, so `USB2LT48_EXTENSION` does nothing then.
+no adapter to claim, the DLL asks Retry / Ignore (nothing presses Retry
+by itself: probing would take the burner's one client connection); after
+Ignore the session runs without it until the next KP_OPEN. The burner
+loads its own extension, so `USB2LT48_EXTENSION` does nothing then.
+
+When the claimed adapter is unplugged at the burner, the burner connects
+it again by itself once it is back (`burner/README.md`). A transfer that
+finds it missing (NO_ADAPTER, nothing done) asks Retry / Ignore, without
+saying anything failed, and is sent again on Retry; a transfer during
+which it went (`adapter_lost`) has returned its timeout and asks as over
+USB, "was disconnected ... data may have been corrupted". Here Retry
+presses itself: while the box is open its watcher thread asks the burner
+for `status` over the link this thread is not using, and presses Retry
+when `connected` turns true. If the adapter came back without a click on
+Retry, a box says the link was interrupted and recovered. After Ignore,
+transfers fail at once without asking until one runs again.
 
 `test_shim_hw.exe` and `test_shim_stress.exe` go through the DLL, so they
 try a burner too: `set USB2LT48_BURNER=127.0.0.1:48480` on Windows, or

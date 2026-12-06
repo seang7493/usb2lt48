@@ -14,7 +14,9 @@
 #define WRITE_TIMEOUT_MS 120000     /* the FX2 takes a packet once it has room */
 #define CANCEL_WAIT_MS 2000
 #define DRAIN_WAIT_MS 100
+#define SEARCH_STEP_MS 500          /* while disconnected: look for it at most this often */
 #define MIN_EXTENSION 0x001B        /* 0.27: sequence numbers checked */
+#define MAX_ADAPTERS 16
 
 #define LOG(args) do { if (u48_log) u48_log args; } while (0)
 
@@ -26,12 +28,20 @@ typedef struct {
 } Read;
 
 struct U48UsbLinux {
-    HANDLE h;
+    HANDLE h;                       /* NULL while disconnected */
     Read reads[READS];
     int next;                       /* the read the next reply lands in */
     U48Extension extension;
+    const char *hex_path;           /* for the log */
+    int force_firmware;
     U48StockImage stock;
     int stock_ready, stock_known;
+    char instance[40];              /* the adapter's place: the one connected again */
+    int high_speed;                 /* kept while disconnected */
+    int reconnected;                /* connected again since prepare last asked */
+    int lost;                       /* gone since u48_usb_linux_take_lost last asked */
+    double last_search;
+    char note[400];                 /* the last "back, but" line, logged once */
     U48Transport transport;
 };
 
@@ -91,15 +101,18 @@ static int finish_reads(U48UsbLinux *u)
     return ok;
 }
 
-/* Waits for the next reply: 1, 0 on a timeout (the read stays posted), -1. */
-static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms)
+/* Waits for the next reply: 1, 0 on a timeout (the read stays posted), -1
+   (*status the libusb transfer status, or -1 if no read could be posted). */
+static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms, int *status)
 {
     Read *r = &u->reads[u->next];
+    *status = -1;
     if (!r->posted && !post_read(u, r)) return -1;
     if (!wait_read(r, timeout_ms)) return 0;
     r->posted = 0;
     if (r->t->status != LIBUSB_TRANSFER_COMPLETED) {
-        LOG(("u48: IN-only read failed (libusb transfer status %d)\n", (int)r->t->status));
+        *status = (int)r->t->status;
+        LOG(("u48: IN-only read failed (libusb transfer status %d)\n", *status));
         post_read(u, r);
         return -1;
     }
@@ -114,11 +127,11 @@ static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms)
    the FX2 by a program that ended with packets in flight). */
 static void drain_replies(U48UsbLinux *u)
 {
-    int i;
+    int i, status;
     for (i = 0; i < 4 * READS; i++) {
         u8 b[USB2LPT_MAX_PACKET];
         int n;
-        if (receive_one(u, b, &n, DRAIN_WAIT_MS) != 1) break;
+        if (receive_one(u, b, &n, DRAIN_WAIT_MS, &status) != 1) break;
     }
 }
 
@@ -156,14 +169,185 @@ static int check_stock(U48UsbLinux *u, int known_build, int read_eeprom, char *w
     return 0;
 }
 
+/* ---- Connecting and losing the adapter --------------------------------------------- */
+/* Opens the adapter at u->instance ("" the first free one), checks its
+   firmware, loads the extension unless the same one is there, and posts
+   the reads. Returns U48L_OK, or a reason with a text in why. */
+static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
+{
+    int known_build, why_open, reason;
+
+    u->h = usb2lpt_linux_open_instance(u->instance, &why_open);
+    if (!u->h) {
+        reason = why_open == USB2LPT_OPEN_NONE ? U48L_NO_ADAPTER
+               : why_open == USB2LPT_OPEN_IN_USE ? U48L_IN_USE : U48L_FAILED;
+        snprintf(why, (size_t)why_size, "%s",
+                 reason == U48L_NO_ADAPTER ? "No supported USB2LPT 1.7 (FX2) adapter is plugged in."
+                 : reason == U48L_IN_USE ? "The USB2LPT adapter is in use by another program."
+                 : "The USB2LPT adapter could not be opened.");
+        return reason;
+    }
+    usb2lpt_force_firmware_set(u->force_firmware);
+    known_build = usb2lpt_check_firmware(u->h);
+    if (!known_build) {
+        reason = U48L_FIRMWARE_UNKNOWN;
+        snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
+                 "(USB2LPT2 of 2011-09-22).");
+        goto fail;
+    }
+    if (!check_stock(u, known_build == 1, 1, why, why_size)) {
+        reason = U48L_FIRMWARE_MODIFIED;
+        goto fail;
+    }
+    if (u48_ext_matches(u->h, &u->extension)) {
+        LOG(("u48: the extension is already loaded\n"));
+    } else {
+        char load_why[300];
+        if (!u48_ext_load(u->h, &u->extension, load_why, sizeof load_why)) {
+            reason = U48L_EXTENSION_FAILED;
+            snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension could not be loaded: %s",
+                     load_why);
+            goto fail;
+        }
+        LOG(("u48: extension %u.%u loaded from %s\n", u->extension.version >> 8,
+             u->extension.version & 0xFF, u->hex_path));
+    }
+    /* The reads must be exactly one packet long, so this comes first. */
+    u->transport.max_packet = usb2lpt_packet_size(u->h);
+    if (!u->transport.max_packet) {
+        reason = U48L_FAILED;
+        snprintf(why, (size_t)why_size, "The USB speed of the adapter could not be read.");
+        goto fail;
+    }
+    u->high_speed = u->transport.max_packet == 512;
+    snprintf(u->instance, sizeof u->instance, "%s", usb2lpt_linux_instance());
+    post_all(u);
+    drain_replies(u);
+    return U48L_OK;
+
+fail:
+    usb2lpt_linux_close(u->h);
+    u->h = NULL;
+    return reason;
+}
+
+/* Is the adapter at u->instance plugged in? Opens nothing, prints nothing. */
+static int adapter_present(U48UsbLinux *u)
+{
+    Usb2lptLinuxAdapter list[MAX_ADAPTERS];
+    int n = usb2lpt_linux_list(list, MAX_ADAPTERS), i;
+    for (i = 0; i < n; i++)
+        if (strcmp(list[i].instance, u->instance) == 0) return 1;
+    return 0;
+}
+
+/* Closes the handle of an adapter that has gone. Its posted reads complete
+   at once with an error, or are cancelled. */
+static void disconnect(U48UsbLinux *u)
+{
+    if (!u->h) return;
+    finish_reads(u);
+    usb2lpt_linux_close(u->h);
+    u->h = NULL;
+    u->lost = 1;
+    u->last_search = now_ms();
+    u->note[0] = 0;
+}
+
+/* After a failed or timed-out call: has the adapter gone? rc is a libusb
+   error (0 if none), status a failed read's libusb transfer status (-1 if
+   none). Otherwise asks the FX2 for one byte of its RAM over endpoint 0,
+   which answers while the bulk pipes wait. */
+static int adapter_gone(U48UsbLinux *u, int rc, int status)
+{
+    BYTE b;
+    if (rc == LIBUSB_ERROR_NO_DEVICE || status == LIBUSB_TRANSFER_NO_DEVICE) return 1;
+    return !usb2lpt_xram_read(u->h, 0x0006, &b, 1);
+}
+
+static void lost_adapter(U48UsbLinux *u, const char *how)
+{
+    LOG(("u48: the adapter has gone (%s)\n", how));
+    disconnect(u);
+}
+
+/* While disconnected: connects again if the adapter is back at its place.
+   Returns 1 if connected. Quiet unless something is wrong with it. */
+static int search(U48UsbLinux *u)
+{
+    char why[400];
+    int r;
+    u->last_search = now_ms();
+    if (!adapter_present(u)) return 0;
+    r = connect_adapter(u, why, sizeof why);
+    if (r == U48L_OK) {
+        LOG(("u48: the adapter is back at %s; the next transfer enters the mode again\n", u->instance));
+        u->reconnected = 1;
+        u->note[0] = 0;
+        return 1;
+    }
+    if (strcmp(u->note, why) != 0) {
+        snprintf(u->note, sizeof u->note, "%s", why);
+        LOG(("u48: the adapter is back, but: %s\n", why));
+    }
+    return 0;
+}
+
+/* Searches at most every SEARCH_STEP_MS, also right after a loss: a device
+   being unplugged can still be listed for a moment, its RAM reading as
+   zeros. */
+int u48_usb_linux_ready(U48UsbLinux *u)
+{
+    if (u->h) return 1;
+    if (now_ms() - u->last_search < SEARCH_STEP_MS) return 0;
+    return search(u);
+}
+
+int u48_usb_linux_connected(U48UsbLinux *u)
+{
+    return u->h != NULL;
+}
+
+int u48_usb_linux_take_lost(U48UsbLinux *u)
+{
+    int lost = u->lost;
+    u->lost = 0;
+    return lost;
+}
+
+int u48_usb_linux_idle(U48UsbLinux *u)
+{
+    int i;
+    if (u->h) {
+        struct timeval tv = { 0, 0 };
+        libusb_handle_events_timeout_completed(usb2lpt_linux_context(), &tv, NULL);
+        /* A posted read fails as soon as the adapter goes; a reply that
+           came in while idle stays there for the next receive. */
+        for (i = 0; i < READS; i++) {
+            Read *r = &u->reads[i];
+            if (!r->posted || r->busy || r->t->status == LIBUSB_TRANSFER_COMPLETED) continue;
+            if (adapter_gone(u, 0, (int)r->t->status)) {
+                lost_adapter(u, "noticed while idle");
+                return -1;
+            }
+            break;
+        }
+        return 0;
+    }
+    if (now_ms() - u->last_search < SEARCH_STEP_MS) return 0;
+    return search(u) ? 1 : 0;
+}
+
 /* ---- The transport ------------------------------------------------------------------- */
 static int usb_send(void *ctx, const u8 *packet, int len)
 {
     U48UsbLinux *u = ctx;
     int sent = 0, rc;
+    if (!u48_usb_linux_ready(u)) return 0;
     rc = libusb_bulk_transfer(u->h, USB2LPT_EP_OUT, (unsigned char *)packet, len, &sent, WRITE_TIMEOUT_MS);
     if (rc != 0 || sent != len) {
         LOG(("u48: OUT-only write failed: %s\n", libusb_error_name(rc)));
+        if (adapter_gone(u, rc, -1)) lost_adapter(u, libusb_error_name(rc));
         return 0;
     }
     return 1;
@@ -171,16 +355,38 @@ static int usb_send(void *ctx, const u8 *packet, int len)
 
 static int usb_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
 {
-    return receive_one(ctx, reply, len, timeout_ms);
+    U48UsbLinux *u = ctx;
+    int r, status;
+    if (!u48_usb_linux_ready(u)) return -1;
+    r = receive_one(u, reply, len, timeout_ms, &status);
+    if (r != 1 && adapter_gone(u, 0, status)) {
+        lost_adapter(u, r == 0 ? "no reply" : "a read failed");
+        return -1;
+    }
+    return r;
 }
 
 static int usb_reset(void *ctx)
 {
     U48UsbLinux *u = ctx;
-    int ok = finish_reads(u);
+    int ok;
+    if (!u48_usb_linux_ready(u)) return 0;
+    ok = finish_reads(u);
     post_all(u);
     drain_replies(u);
     return ok;
+}
+
+/* Before a transfer or a mode entry: 1 if connected again since the last
+   call (the session enters the mode again), 0, -1 if the adapter is
+   missing. */
+static int usb_prepare(void *ctx)
+{
+    U48UsbLinux *u = ctx;
+    if (!u48_usb_linux_ready(u)) return -1;
+    if (!u->reconnected) return 0;
+    u->reconnected = 0;
+    return 1;
 }
 
 /* After EXTENSION_CORRUPT: unhook the damaged extension without asking it
@@ -189,6 +395,7 @@ static int usb_reload(void *ctx)
 {
     U48UsbLinux *u = ctx;
     char why[300];
+    if (!u48_usb_linux_ready(u)) return 0;
     if (!check_stock(u, 0, 0, why, sizeof why)) return 0;
     if (!u48_ext_unhook(u->h) || !u48_ext_load(u->h, &u->extension, why, sizeof why)) {
         LOG(("u48: loading the extension again failed: %s\n", why));
@@ -205,7 +412,7 @@ U48UsbLinux *u48_usb_linux_open(const char *instance, const char *hex_path, int 
 {
     U48UsbLinux *u;
     const char *env = getenv("USB2LT48_EXTENSION");
-    int i, known_build, why_open, dummy;
+    int i, dummy;
 
     if (!reason) reason = &dummy;
     *reason = U48L_FAILED;
@@ -215,6 +422,9 @@ U48UsbLinux *u48_usb_linux_open(const char *instance, const char *hex_path, int 
         return NULL;
     }
     if (env && *env) hex_path = env;
+    u->hex_path = hex_path;
+    u->force_firmware = force_firmware;
+    snprintf(u->instance, sizeof u->instance, "%s", instance ? instance : "");
     *reason = U48L_EXTENSION_FAILED;
     if (!u48_ext_read_file(&u->extension, hex_path, why, why_size)) goto fail;
     if (u->extension.version < MIN_EXTENSION) {
@@ -230,57 +440,15 @@ U48UsbLinux *u48_usb_linux_open(const char *instance, const char *hex_path, int 
             goto fail;
         }
     }
-    u->h = usb2lpt_linux_open_instance(instance, &why_open);
-    if (!u->h) {
-        *reason = why_open == USB2LPT_OPEN_NONE ? U48L_NO_ADAPTER
-                : why_open == USB2LPT_OPEN_IN_USE ? U48L_IN_USE : U48L_FAILED;
-        snprintf(why, (size_t)why_size, "%s",
-                 *reason == U48L_NO_ADAPTER ? "No supported USB2LPT 1.7 (FX2) adapter is plugged in."
-                 : *reason == U48L_IN_USE ? "The USB2LPT adapter is in use by another program."
-                 : "The USB2LPT adapter could not be opened.");
-        goto fail;
-    }
-    usb2lpt_force_firmware_set(force_firmware);
-    known_build = usb2lpt_check_firmware(u->h);
-    if (!known_build) {
-        *reason = U48L_FIRMWARE_UNKNOWN;
-        snprintf(why, (size_t)why_size, "The USB2LPT adapter does not run the firmware USB2LT48 needs "
-                 "(USB2LPT2 of 2011-09-22).");
-        goto fail;
-    }
-    if (!check_stock(u, known_build == 1, 1, why, why_size)) {
-        *reason = U48L_FIRMWARE_MODIFIED;
-        goto fail;
-    }
-    if (u48_ext_matches(u->h, &u->extension)) {
-        LOG(("u48: the extension is already loaded\n"));
-    } else {
-        char load_why[300];
-        if (!u48_ext_load(u->h, &u->extension, load_why, sizeof load_why)) {
-            *reason = U48L_EXTENSION_FAILED;
-            snprintf(why, (size_t)why_size, "The USB2LT48 firmware extension could not be loaded: %s",
-                     load_why);
-            goto fail;
-        }
-        LOG(("u48: extension %u.%u loaded from %s\n", u->extension.version >> 8,
-             u->extension.version & 0xFF, hex_path));
-    }
-    /* The reads must be exactly one packet long, so this comes first. */
-    u->transport.max_packet = usb2lpt_packet_size(u->h);
-    if (!u->transport.max_packet) {
-        snprintf(why, (size_t)why_size, "The USB speed of the adapter could not be read.");
-        goto fail;
-    }
     u->transport.ctx = u;
     u->transport.depth = DEPTH;
     u->transport.send = usb_send;
     u->transport.receive = usb_receive;
     u->transport.reset = usb_reset;
     u->transport.reload = usb_reload;
-    u->transport.prepare = NULL;    /* no reconnection yet */
-    post_all(u);
-    drain_replies(u);
-    *reason = U48L_OK;
+    u->transport.prepare = usb_prepare;
+    *reason = connect_adapter(u, why, why_size);
+    if (*reason != U48L_OK) goto fail;
     return u;
 
 fail:
@@ -290,8 +458,7 @@ fail:
 
 const char *u48_usb_linux_instance(U48UsbLinux *u)
 {
-    (void)u;
-    return usb2lpt_linux_instance();
+    return u->instance;
 }
 
 unsigned u48_usb_linux_extension_version(U48UsbLinux *u)
@@ -301,7 +468,7 @@ unsigned u48_usb_linux_extension_version(U48UsbLinux *u)
 
 int u48_usb_linux_high_speed(U48UsbLinux *u)
 {
-    return u->transport.max_packet == 512;
+    return u->high_speed;
 }
 
 U48Transport *u48_usb_linux_transport(U48UsbLinux *u)
@@ -313,9 +480,11 @@ void u48_usb_linux_close(U48UsbLinux *u)
 {
     int i;
     if (!u) return;
-    if (u->h) finish_reads(u);
+    if (u->h) {
+        finish_reads(u);
+        usb2lpt_linux_close(u->h);
+    }
     for (i = 0; i < READS; i++)
         if (u->reads[i].t) libusb_free_transfer(u->reads[i].t);
-    usb2lpt_linux_close(u->h);
     free(u);
 }

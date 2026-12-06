@@ -55,8 +55,6 @@ keep logs under `/mnt/c/...`.
 - One client at a time: others wait in the listen queue. One thread, so
   requests run strictly in order, `abort` always answers NOT_FOUND, and a
   running transfer cannot be ended early.
-- No notifications and no hotplug: an adapter unplugged while claimed
-  makes transfers time out until the client releases and claims again.
 - `list_adapters`: `extension_version` only for the claimed adapter;
   every other adapter shows state 0 (one held by another program shows
   up when `claim` answers IN_USE); no holder map.
@@ -64,7 +62,26 @@ keep logs under `/mnt/c/...`.
   5.8.1); the client refuses them.
 - No policies (draft 7.2): every client is unrestricted. It listens on
   127.0.0.1 only.
-- `adapter_lost` and `strobes` are not in the transfer result.
+- `strobes` is not in the transfer result.
+- The only notifications are `adapter_gone` and `adapter_back`.
+
+## An unplugged adapter
+
+The claimed adapter is remembered by its place (instance ID). A request
+that needs it while it is missing answers NO_ADAPTER, with nothing done;
+a transfer during which it went returns its timeout result with
+`adapter_lost` true (draft 5.8.2). While waiting for the client the burner
+looks at it twice a second: when it goes, `adapter_gone`; when it is back
+at the same place, the burner opens it again, compares the stock firmware
+with the boot EEPROM, loads the extension if it is not there (a real
+unplug loses it), and sends `adapter_back`. A request finding it back
+first does the same. The next transfer enters the mode again by itself.
+The shim's remote back end asks Retry / Ignore on NO_ADAPTER and after
+`adapter_lost` (`shim/README.md`, "Two back ends").
+
+Under WSL an unplugged adapter is detached from Linux; to have it
+attached again when it is plugged in, keep
+`usbipd attach --wsl --busid 1-3 --auto-attach` running.
 
 ## Transfer fields: only what the transfer wrote
 

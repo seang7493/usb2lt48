@@ -8,8 +8,14 @@
  * - one client at a time (others wait in the listen queue), one thread:
  *   requests are carried out in order, so abort always answers NOT_FOUND
  *   and a running transfer cannot be ended early;
- * - no notifications, no hotplug: an adapter unplugged while claimed
- *   makes transfers time out until the client releases and claims again;
+ * - an unplugged adapter (draft 5.8.2, 6): a request that needs it
+ *   answers NO_ADAPTER while it is missing; one lost during a transfer
+ *   gives the timeout result and adapter_lost. While waiting for the
+ *   client, the burner watches the claimed adapter twice a second
+ *   (u48_usb_linux_idle): adapter_gone when it goes, and when it is back
+ *   at the same place it is opened again, its firmware checked, the
+ *   extension loaded again if needed, and adapter_back sent; the next
+ *   transfer enters the mode again. No other notifications;
  * - list_adapters gives extension_version only for the claimed adapter,
  *   and state 0 for every other (an adapter another program holds shows
  *   up when claim fails with IN_USE); no holder map;
@@ -34,6 +40,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <arpa/inet.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -53,6 +60,7 @@
 #define MIN_MAX_MESSAGE 131072          /* the least a client may give (draft 5.1) */
 #define DEFAULT_TIMEOUT 20000
 #define MAX_ADAPTERS 8
+#define IDLE_CHECK_MS 500              /* the claimed adapter is watched this often while idle */
 
 /* Status codes (draft section 4) */
 enum {
@@ -151,11 +159,44 @@ static int error(Conn *c, uint32_t msgid, int code, const char *text)
     return respond(c, msgid, code, text, NULL);
 }
 
+/* notify - sends the notification [2, method, [instance_id]] (draft 6). */
+static int notify(Conn *c, const char *method)
+{
+    MpWriter w;
+    int ok;
+    mp_w_init(&w);
+    mp_w_array(&w, 3);
+    mp_w_int(&w, 2);
+    mp_w_str(&w, method);
+    mp_w_array(&w, 1);
+    mp_w_str(&w, u48_usb_linux_instance(c->usb));
+    ok = !w.failed && send_all(c->fd, w.p, w.len);
+    mp_w_free(&w);
+    return ok;
+}
+
+/* For a request that needs the claimed adapter: 1 if it is connected (or
+   has just been connected again: the session enters the mode again by
+   itself). Otherwise answers BAD_STATE or NO_ADAPTER (draft 5.8.2: nothing
+   is done) and returns 0, with *ok the result of sending that. */
+static int adapter_ready(Conn *c, uint32_t msgid, int *ok)
+{
+    if (!c->usb) {
+        *ok = error(c, msgid, E_BAD_STATE, "no adapter claimed");
+        return 0;
+    }
+    if (!u48_usb_linux_ready(c->usb)) {
+        *ok = error(c, msgid, E_NO_ADAPTER, "the claimed adapter is unplugged");
+        return 0;
+    }
+    return 1;
+}
+
 /* ---- The adapter -------------------------------------------------------------------- */
 static void release_adapter(Conn *c)
 {
     if (!c->usb) return;
-    if (c->entered) u48_session_leave(&c->session);
+    if (c->entered && u48_usb_linux_connected(c->usb)) u48_session_leave(&c->session);
     u48_usb_linux_close(c->usb);
     log_line("%s: released %s\n", c->peer, "the adapter");
     c->usb = NULL;
@@ -297,8 +338,8 @@ static int m_enter(Conn *c, uint32_t msgid, const MpVal *params)
     const MpVal *options = params->u.a.n >= 1 ? &params->u.a.items[0] : NULL;
     int loopback = mp_get_bool(options, "loopback", 0), reset = mp_get_bool(options, "reset_lt48", 0);
     int64_t timeout = mp_get_int(options, "busy_duration_timeout", DEFAULT_TIMEOUT);
-    int rc;
-    if (!c->usb) return error(c, msgid, E_BAD_STATE, "no adapter claimed");
+    int rc, ok;
+    if (!adapter_ready(c, msgid, &ok)) return ok;
     if (loopback && reset) return error(c, msgid, E_BAD_MESSAGE, "reset_lt48 is not allowed with loopback");
     if (timeout < 0 || timeout > 0xFFFFFFFFLL) return error(c, msgid, E_BAD_MESSAGE, "busy_duration_timeout");
     c->session.mode = (u16)(MODE_USB2LT48 | (loopback ? MODE_LOOPBACK : MODE_DRIVER_POWER));
@@ -313,8 +354,8 @@ static int m_enter(Conn *c, uint32_t msgid, const MpVal *params)
 
 static int m_leave(Conn *c, uint32_t msgid)
 {
-    int rc;
-    if (!c->usb) return error(c, msgid, E_BAD_STATE, "no adapter claimed");
+    int rc, ok;
+    if (!adapter_ready(c, msgid, &ok)) return ok;
     rc = u48_session_leave(&c->session);
     c->entered = 0;
     if (rc < 0) return error(c, msgid, E_INTERNAL, "the FX2 did not answer");
@@ -324,7 +365,8 @@ static int m_leave(Conn *c, uint32_t msgid)
 
 static int m_reset_lt48(Conn *c, uint32_t msgid)
 {
-    if (!c->usb) return error(c, msgid, E_BAD_STATE, "no adapter claimed");
+    int ok;
+    if (!adapter_ready(c, msgid, &ok)) return ok;
     if (!(c->session.mode & MODE_DRIVER_POWER)) return error(c, msgid, E_BAD_STATE, "not with loopback");
     c->entered = 1;
     return return_code_result(c, msgid, u48_session_reset(&c->session));
@@ -346,9 +388,9 @@ static int m_status(Conn *c, uint32_t msgid)
     mp_w_str(&r, "claimed");
     mp_w_bool(&r, c->usb != NULL);
     mp_w_str(&r, "connected");
-    mp_w_bool(&r, c->usb != NULL);          /* no unplug detection yet */
+    mp_w_bool(&r, c->usb && u48_usb_linux_connected(c->usb));
     mp_w_str(&r, "in_mode");
-    mp_w_bool(&r, c->usb && c->entered && !c->session.need_init);
+    mp_w_bool(&r, c->usb && u48_usb_linux_connected(c->usb) && c->entered && !c->session.need_init);
     mp_w_str(&r, "running");
     mp_w_bool(&r, 0);
     mp_w_str(&r, "last_return_code");
@@ -373,7 +415,7 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
     MpWriter r;
     unsigned char *buf, *orig;
     u32 extent, result, first, last;
-    int tt, n_fields, ok, rc_before;
+    int tt, n_fields, ok, rc_before, lost;
     int64_t v;
 
     if (params->u.a.n < 3 || params->u.a.items[0].type != MP_INT || params->u.a.items[1].type != MP_MAP
@@ -413,6 +455,12 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
         mp_w_free(&r);
         return ok;
     }
+
+    if (!adapter_ready(c, msgid, &ok)) {
+        mp_w_free(&r);
+        return ok;
+    }
+    u48_usb_linux_take_lost(c->usb);            /* only a loss during this transfer counts */
 
     memset(&x, 0, sizeof x);
     x.return_data = (u32)mp_get_int(fields, "ResumeData", 0);    /* read by the resume types */
@@ -467,7 +515,9 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
         n_fields = !!(x.written & U48_WROTE_RETURN_DATA) + !!(x.written & U48_WROTE_RESUME_DATA)
                  + !!(x.written & U48_WROTE_REQUEST_SIZE) + !!(x.written & U48_WROTE_CHECK_FAILED)
                  + !!(x.written & U48_WROTE_CHECK_BITS_ACTUAL);
-        mp_w_map(&r, 6);
+        lost = u48_usb_linux_take_lost(c->usb);
+        if (lost) log_line("%s: the adapter was lost during TT %02X\n", c->peer, (unsigned)tt);
+        mp_w_map(&r, 7);
         mp_w_str(&r, "dw_result"); mp_w_int(&r, result);
         mp_w_str(&r, "fields"); mp_w_map(&r, (uint32_t)n_fields);
         if (x.written & U48_WROTE_RETURN_DATA) { mp_w_str(&r, "ReturnData"); mp_w_int(&r, x.return_data & 0xFF); }
@@ -486,6 +536,7 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
         mp_w_str(&r, "in_offset"); mp_w_int(&r, first);
         mp_w_str(&r, "in_data"); mp_w_bin(&r, buf + first, last - first);
         mp_w_str(&r, "fx2_return_code"); mp_w_int(&r, rc > 0 ? rc : 0);
+        mp_w_str(&r, "adapter_lost"); mp_w_bool(&r, lost);
     }
     if (verbose)
         log_line("%s: TT %02X extent %u -> %u\n", c->peer, (unsigned)tt, (unsigned)extent, (unsigned)result);
@@ -536,11 +587,19 @@ static int handle(Conn *c, const MpVal *m)
 }
 
 /* ---- One connection ---------------------------------------------------------------------- */
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
 static void serve(int fd, const char *peer)
 {
     Conn c;
     unsigned char *buf = NULL;
     size_t have = 0, cap = 0;
+    double last_idle;
 
     memset(&c, 0, sizeof c);
     c.fd = fd;
@@ -548,6 +607,7 @@ static void serve(int fd, const char *peer)
     snprintf(c.peer, sizeof c.peer, "%s", peer);
     log_line("%s: connected\n", c.peer);
 
+    last_idle = now_ms();
     while (!stop_requested && !c.close_after) {
         size_t limit = c.hello_done ? OWN_MAX_MESSAGE : FIRST_MESSAGE_MAX, n;
         ssize_t got;
@@ -581,6 +641,36 @@ static void serve(int fd, const char *peer)
             if (!p) break;
             buf = p;
             cap = ncap;
+        }
+        /* between requests: watch the claimed adapter (draft 6) every
+           IDLE_CHECK_MS, also while requests keep coming (a client asking
+           for status a few times a second while it waits for the adapter
+           must see it come back) */
+        {
+            struct pollfd pfd;
+            int pr, wait = -1;
+            if (c.usb) {
+                double due = last_idle + IDLE_CHECK_MS - now_ms();
+                if (due <= 0) {
+                    int change = u48_usb_linux_idle(c.usb);
+                    last_idle = now_ms();
+                    if (change < 0) {
+                        log_line("%s: the adapter was unplugged\n", c.peer);
+                        if (!notify(&c, "adapter_gone")) break;
+                    } else if (change > 0) {
+                        log_line("%s: the adapter is back\n", c.peer);
+                        if (!notify(&c, "adapter_back")) break;
+                    }
+                    due = IDLE_CHECK_MS;
+                }
+                wait = (int)due + 1;
+            }
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            pr = poll(&pfd, 1, wait);
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr == 0) continue;
         }
         got = recv(fd, buf + have, cap - have, 0);
         if (got < 0 && errno == EINTR) continue;
