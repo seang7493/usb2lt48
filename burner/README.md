@@ -72,7 +72,8 @@ that needs it while it is missing answers NO_ADAPTER, with nothing done;
 a transfer during which it went returns its timeout result with
 `adapter_lost` true (draft 5.8.2). While waiting for the client the burner
 looks at it 10 times a second: when it goes, `adapter_gone`; when it is
-back at the same place (with a new USB address) and has stayed there for
+back at the same place (not under the lost device's USB address, which
+is forgotten once nothing is listed there, or after 2 s) and has stayed there for
 0.5 s without a gap, the burner opens it again, compares the stock firmware
 with the boot EEPROM, loads the extension if it is not there (a real
 unplug loses it), and sends `adapter_back`. A request finding it back

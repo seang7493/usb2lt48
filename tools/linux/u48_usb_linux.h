@@ -56,7 +56,8 @@ U48Transport *u48_usb_linux_transport(U48UsbLinux *u);
 /* 1 if the adapter is connected; if not, looks for it at its place (at
    most every 0.1 s) and connects again once it has been there for 0.5 s
    without a gap (returns 1 then). A device still listed with the address
-   of the one that went does not count. */
+   of the one that went does not count, until nothing is listed there or
+   for 2 s at most (then the address may be given out again). */
 int u48_usb_linux_ready(U48UsbLinux *u);
 
 /* 1 if the adapter is connected (looks for nothing). */

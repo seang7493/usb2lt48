@@ -17,6 +17,7 @@
 #define SEARCH_STEP_MS 100          /* while disconnected: is it listed again? */
 #define SETTLE_MS 500               /* listed this long without a gap before it is opened */
 #define RETRY_MS 1000               /* after it was opened and refused: try again after this */
+#define FORGET_MS 2000              /* the lost device's address is ignored at most this long */
 #define MIN_EXTENSION 0x001B        /* 0.27: sequence numbers checked */
 #define MAX_ADAPTERS 16
 
@@ -39,8 +40,10 @@ struct U48UsbLinux {
     U48StockImage stock;
     int stock_ready, stock_known;
     char instance[40];              /* the adapter's place: the one connected again */
-    int address;                    /* its USB address while connected: after a loss, a
-                                       device still listed with it is the one that went */
+    int address;                    /* its USB address while connected */
+    int lost_address;               /* after a loss: a device still listed with it is the
+                                       one that went; 0 once forgotten */
+    double lost_at;
     int high_speed;                 /* kept while disconnected */
     int reconnected;                /* connected again since prepare last asked */
     int lost;                       /* gone since u48_usb_linux_take_lost last asked */
@@ -238,14 +241,26 @@ fail:
 }
 
 /* Is the adapter at u->instance plugged in again? Not if the device there
-   still has the address of the one that went (it is still being removed).
-   Opens nothing, prints nothing. */
+   still has the address of the one that went: it is still being removed
+   (seen for some ms after an unplug). The address is forgotten as soon as
+   nothing is listed there (the USB stack can give it out again once it is
+   free), or after FORGET_MS, in case the old device is still listed then
+   for another reason. Opens nothing, prints nothing. */
 static int adapter_present(U48UsbLinux *u)
 {
     Usb2lptLinuxAdapter list[MAX_ADAPTERS];
     int n = usb2lpt_linux_list(list, MAX_ADAPTERS), i;
-    for (i = 0; i < n; i++)
-        if (strcmp(list[i].instance, u->instance) == 0) return list[i].address != u->address;
+    for (i = 0; i < n; i++) {
+        if (strcmp(list[i].instance, u->instance) != 0) continue;
+        if (u->lost_address && list[i].address == u->lost_address) {
+            if (now_ms() - u->lost_at < FORGET_MS) return 0;
+            LOG(("u48: a device at %s still has the lost adapter's address after %d ms: "
+                 "taking it as plugged in again\n", u->instance, FORGET_MS));
+            u->lost_address = 0;
+        }
+        return 1;
+    }
+    u->lost_address = 0;
     return 0;
 }
 
@@ -258,6 +273,8 @@ static void disconnect(U48UsbLinux *u)
     usb2lpt_linux_close(u->h);
     u->h = NULL;
     u->lost = 1;
+    u->lost_address = u->address;
+    u->lost_at = now_ms();
     u->next_search = now_ms();
     u->listed_since = 0;
     u->note[0] = 0;

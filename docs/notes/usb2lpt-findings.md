@@ -405,8 +405,12 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   and found properly 4 s later. First fixed with a 0.5 s wait after the
   loss; then, on the owner's design, a debounce: after a loss the burner
   looks every 0.1 s, a device still listed with the lost one's USB
-  address does not count (a plugged-in device always gets a new one),
-  and the adapter is opened only after 0.5 s listed without a gap.
+  address does not count (it is still being removed), and the adapter is
+  opened only after 0.5 s listed without a gap. The old address is
+  forgotten as soon as nothing is listed at that place, or after 2 s:
+  Linux numbers devices 1..127 per bus and wraps, so a replugged adapter
+  could get its old address again after many plug-ins; while forgotten
+  it no longer matters.
   Detached during stress (auto-attach brought it back): listed again
   1.9 s after the loss, back 0.8 s after that (0.5 s settling, 0.3 s
   EEPROM compare and extension check), mode entered again, no failures
