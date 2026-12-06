@@ -1,10 +1,10 @@
 /*
- * u48_msgpack.h - the part of MessagePack the helper protocol uses
- * (docs/specs/USB2LT48 Helper Protocol Specification (draft).md, section
+ * u48_msgpack.h - the part of MessagePack the burner RPC protocol uses
+ * (docs/specs/USB2LT48 Burner RPC Protocol Specification (draft).md, section
  * 2): nil, bool, integers, str, bin, array and map. Floats and ext values
  * are read (and skipped) but never written.
  *
- * Our own code, plain C with no OS calls, for the helper and for the shim's
+ * Our own code, plain C with no OS calls, for the burner and for the shim's
  * client (which must build for Windows XP).
  *
  * Writing: an MpWriter grows a malloc'd buffer; mp_w_* append one value or

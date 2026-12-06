@@ -3,7 +3,7 @@
  * stock firmware's fingerprint in its RAM, and say which USB speed it runs
  * at and whether the USB2LT48 extension is loaded.
  *
- * A first step towards the Linux helper (docs/notes/broader-platform-
+ * A first step towards the Linux burner (docs/notes/broader-platform-
  * support.md, option 3). Reads only: every request here is a vendor request
  * A3h IN (XRAM read); nothing is written and nothing goes to the bulk pipes.
  * The requests are described in docs/notes/usb2lpt-findings.md, "On the

@@ -6,7 +6,7 @@
 | [LabTool-48 to PC Parallel Interface Specification](LabTool-48%20to%20PC%20Parallel%20Interface%20Specification%20V1.0.md) | V1.0 | The LT48's parallel port: pins, handshake, timing, opcodes |
 | [USB2LPT Release 1.7 Hardware Description](USB2LPT%20Release%201.7%20Hardware%20Description.md) | V1.0 | The USB2LPT adapter's pins and how they are used, and the driver board |
 | [USB2LT48 Shim DLL to USB Protocol Specification](USB2LT48%20Shim%20DLL%20to%20USB%20Protocol%20Specification%20V1.0.md) | V1.0 | Finding the adapter, the USB2LT48 protocol between the shim DLL and the FX2 extension, and the shim DLL's architecture |
-| [USB2LT48 Helper Protocol Specification](USB2LT48%20Helper%20Protocol%20Specification%20(draft).md) | draft 0.2 | The MessagePack-RPC protocol between clients (the shim, other programs) and the helper next to the adapter: transfers, claim, mode, notifications |
+| [USB2LT48 Burner RPC Protocol Specification](USB2LT48%20Burner%20RPC%20Protocol%20Specification%20(draft).md) | draft 0.4 | The MessagePack-RPC protocol between clients (the shim, other programs) and the burner next to the adapter: transfers, claim, mode, notifications |
 
 Reviews of these documents are in `../notes/spec-review.md` (round 1) and
 `../notes/spec-review-2.md` (round 2).

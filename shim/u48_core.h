@@ -48,9 +48,9 @@ typedef struct {
 } U48Transfer;
 
 /* U48Transfer.written. ReturnData: only the low byte of return_data was
-   replaced (the fixed-length TTs); ResumeData: the whole of it. The helper
-   protocol returns exactly these fields (draft 5.8). buffer_advance is
-   always written. */
+   replaced (the fixed-length TTs); ResumeData: the whole of it. The
+   burner RPC protocol returns exactly these fields (draft 5.8).
+   buffer_advance is always written. */
 #define U48_WROTE_RETURN_DATA       0x01
 #define U48_WROTE_RESUME_DATA       0x02
 #define U48_WROTE_REQUEST_SIZE      0x04

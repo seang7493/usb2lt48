@@ -1,8 +1,9 @@
 /*
  * test_msgpack.c - tests of tools/common/u48_msgpack.c: every integer
- * boundary, strings and bins at their size steps, nesting, a request as the
- * helper protocol sends it, byte-exact encodings from the MessagePack spec,
- * values cut short (mp_measure must ask for more) and invalid input.
+ * boundary, strings and bins at their size steps, nesting, a request as
+ * the burner RPC protocol sends it, byte-exact encodings from the
+ * MessagePack spec, values cut short (mp_measure must ask for more) and
+ * invalid input.
  *
  * Usage: test_msgpack      (no hardware)
  */

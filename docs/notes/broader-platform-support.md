@@ -1,7 +1,7 @@
 # Broader platform support: ideas note
 
 Status: ideas only (owner, 2026-12-05). Nothing decided, nothing written
-or tried. Direction liked by the owner: a native Linux USB helper (option
+or tried. Direction liked by the owner: a native Linux USB burner (option
 3 below), as the path to Wine, native Linux programs and more programmers,
 and to an adapter used over the network from any OS.
 
@@ -77,13 +77,13 @@ Three routes:
    USB bus driver. Incomplete URB support, no real ring 0: fragile. No.
 2. A Wine DLL with a Unix side calling libusb directly. Lean, but built
    on Wine internals that are not a stable interface.
-3. **A native Linux helper (`u48usbd`, libusb) that the shim reaches
+3. **A native Linux burner (`u48burnerd`, libusb) that the shim reaches
    over a local socket.** Our own interface, any Wine version. The socket
    adds tens of microseconds per call against ~260 us of USB round trip.
 
 ### Option 3 in more detail
 
-Helper:
+Burner:
 - Finds the adapter by VID/PID; builds the same `USB\VID_...&PID_...&REV_...`
   strings from the descriptors, so the whole-string hardware ID rule and
   `USB2LT48_ACCEPT_HWID` still hold. Instance IDs stay opaque.
@@ -102,18 +102,18 @@ Helper:
 
 Shim (the split is in "Layers for what comes after"):
 - A remote back end beside the local one: the driver interface turns the
-  application's calls into transfers as now, and sends them to the helper
+  application's calls into transfers as now, and sends them to the burner
   instead of running the core and session in-process. Chosen at run time:
   Wine detected through `wine_get_version` in ntdll by GetProcAddress (XP
   rule kept), or an env var. The Windows path and the XP build stay as
   they are.
-- The helper loads the extension and checks the stock firmware itself
+- The burner loads the extension and checks the stock firmware itself
   (`u48_ext.c` goes with the core and session).
 - The low-level tools (loader, stress, speed, send) work on packets and
-  USB directly: built natively for Linux on the helper's USB code rather
-  than going through the helper.
+  USB directly: built natively for Linux on the burner's USB code rather
+  than going through the burner.
 - Capture files: driver interface records unchanged; the USB layer from
-  Linux usbmon in Wireshark unless the helper records it.
+  Linux usbmon in Wireshark unless the burner records it.
 
 Install: `usb2lt48_setup` and `lt48_extract` are plain Win32; the
 InstallShield 3 installer (16-bit) never has to run. Wine makes desktop
@@ -139,12 +139,12 @@ starts through its installed launcher, the hooks go in, it runs its whole
 start-up against the shim (`\\.\WINDRVR`, licence, version, card lock,
 port writes, KP_OPEN), the shim finds no adapter and asks Retry /
 Ignore, and after Ignore the application offers Demo Mode. The GUI looks
-right (owner). What remains is the path to the adapter: the helper.
+right (owner). What remains is the path to the adapter: the burner.
 Details in `usb2lpt-findings.md`, "The application under Wine".
 
 ## Over the network
 
-Idea (owner, 2026-12-05): the helper on a small Linux box (a NUC, a
+Idea (owner, 2026-12-05): the burner on a small Linux box (a NUC, a
 Raspberry Pi) next to the programmer, every client (the Windows shim,
 Wine, macOS, native programs) reaching it over the LAN. With the socket
 interface of option 3 this costs little more than a remote address.
@@ -165,9 +165,9 @@ interface of option 3 this costs little more than a remote address.
   a socket.
   - Off by default; listens only when configured, only on the LAN.
   - A shared key or pairing, or no invented protocol at all: SSH port
-    forwarding to a helper that listens on localhost only.
+    forwarding to a burner that listens on localhost only.
   - One client at a time (the claim rule across the network).
-  - The helper itself refuses EEPROM and feature register writes,
+  - The burner itself refuses EEPROM and feature register writes,
     whatever a client sends.
 - Finding the server: an address in the registry or an env var first,
   maybe mDNS later. The server reports the adapter's own ID strings; the
@@ -180,26 +180,26 @@ interface of option 3 this costs little more than a remote address.
   whole Windows stack run against a remote adapter. Shows the latency and
   whether AbortPipe survives the trip. Check usbip-win2's driver signing
   and stability first. If good enough it may cover the Windows case on
-  its own; the helper is still needed for Wine, macOS and native programs.
+  its own; the burner is still needed for Wine, macOS and native programs.
 - **WSL2 + usbipd-win** (the opposite direction: Windows exports a local
-  USB device to WSL2 over USB/IP): the real Linux helper with libusb on
+  USB device to WSL2 over USB/IP): the real Linux burner with libusb on
   this PC, no second machine. Exercises libusb, hotplug and USB/IP too.
-- **A Windows build of the helper** (on `usb2lpt_dev.c` and the stock
+- **A Windows build of the burner** (on `usb2lpt_dev.c` and the stock
   driver) with a Linux VM as the client over the virtual network: tests
   the socket protocol and the client side without USB passthrough. It
   also lets other machines use an adapter plugged into a Windows PC.
 - A VM with USB passthrough (VirtualBox, VMware; Hyper-V has none) for
-  the Linux helper: works too, one more USB layer to doubt.
+  the Linux burner: works too, one more USB layer to doubt.
 
 ### Remote access for other developers
 
 The need (owner, 2026-12-05): a developer adding LT48 support to their
-own application has no LT48 to test against. With the helper they could
+own application has no LT48 to test against. With the burner they could
 use the owner's, across the internet.
 
 - Reaching it: no port opened on the router. A VPN between the two
   (WireGuard, or a service such as Tailscale), or SSH port forwarding to
-  a helper listening on localhost only. The owner decides when it is
+  a burner listening on localhost only. The owner decides when it is
   reachable.
 - Speed: an internet round trip is ~20..100 ms instead of ~0.3 ms, so a
   program making one call per transfer slows down a lot (the 488-transfer
@@ -208,12 +208,12 @@ use the owner's, across the internet.
   still does all the pin timing.
 - The hardware stays the owner's: for early testing the ZIF socket is
   empty or holds a chip that does not matter, and the hardware cautions
-  are enforced in the helper, not left to the client. Much can be checked
+  are enforced in the burner, not left to the client. Much can be checked
   with an empty socket (`test_shim_hw`, the stress tests). A camera on the
   LEDs helps.
 - What the client talks to: transfers, close to the driver's transfer
   types (driver spec), the same requests the vendor application makes.
-  Packing, sequence numbers and recovery stay in the helper next to the
+  Packing, sequence numbers and recovery stay in the burner next to the
   LT48 (see "Layers for what comes after"). This makes the interface
   public for the first time: stable, versioned and documented. Licensing
   of a client library, if there is one: owner's decision, T.B.D.
@@ -287,7 +287,7 @@ network.
 
 ### MessagePack-RPC and Apache Thrift compared
 
-For the transfer-level link between the shim and the helper (looked up
+For the transfer-level link between the shim and the burner (looked up
 2026-12-05; nothing chosen).
 
 MessagePack-RPC (spec: github.com/msgpack-rpc/msgpack-rpc, spec.md):
@@ -296,7 +296,7 @@ MessagePack-RPC (spec: github.com/msgpack-rpc/msgpack-rpc, spec.md):
   method, params]` (no reply).
 - Several calls in flight on one connection, matched by msgid: `abort`
   or `status` can go while a `transfer` waits.
-- Either side may send notifications: the helper could push "adapter
+- Either side may send notifications: the burner could push "adapter
   unplugged", "LT48 unpowered", "Driver Board fault".
 - Binary is a native type (`bin`): transfer buffers as raw bytes.
 - Self-describing: logs and capture dumps readable without a schema.
@@ -330,7 +330,7 @@ Apache Thrift (latest stable 0.25.0, 2026-09-30):
 | XP client in the shim | MPack, a few hundred lines | Hand-written encoder, or Thrift <= 0.12 |
 | Several calls in flight, one connection | Yes, by msgid | Not in the usual clients |
 | Abort while a transfer waits | Second call, same connection | Second connection or custom |
-| Helper pushes events | Notifications | Not built in |
+| Burner pushes events | Notifications | Not built in |
 | Schema and code generation | None (our own document) | IDL, generated code |
 | Versioning | By convention (a version in `hello`) | Field numbers |
 | Debugging | Self-describing | Needs the IDL |
@@ -341,7 +341,7 @@ have given made up by:
 - a method table in our own spec: `hello` (versions, capabilities),
   `claim`, `transfer`, `abort`, `status`, `release`, and the
   notifications, each with exact parameter and result layouts;
-- a conformance test and a simulated LT48 behind the helper (the
+- a conformance test and a simulated LT48 behind the burner (the
   extension's LOOPBACK mode, the emulator's LT48 model): something an
   outside developer, or their AI agent, can run against;
 - optionally the same table as a small machine-readable file, to check or
@@ -349,21 +349,21 @@ have given made up by:
 
 In the instrument of the thought bubble below, the outside interface
 would be HiSLIP or its own commands; MessagePack-RPC stays the inside
-link between the shim and the helper.
+link between the shim and the burner.
 
 **Decided (owner, 2026-12-05): standard MessagePack-RPC**, string method
 names included: the spec's own convention (method is "a string"), so any
 MessagePack-RPC library works unchanged. (Integer method numbers were
 considered first and dropped: they save a few bytes against a ~260 us USB
-round trip.) Draft: `docs/specs/USB2LT48 Helper Protocol Specification
+round trip.) Draft: `docs/specs/USB2LT48 Burner RPC Protocol Specification
 (draft).md`.
 
 **Wanted (owner, 2026-12-05): proof-of-concept tests of this RPC**
-between the application (the shim) and the helper, both as a Linux
+between the application (the shim) and the burner, both as a Linux
 daemon and as a Windows service. Started 2026-12-06: a first Linux
-helper (`helper/README.md`) runs the LT48 stress test through the RPC
+burner (`burner/README.md`) runs the LT48 stress test through the RPC
 (10 min, 38.4 million strobes, no failures) and passes 30 protocol checks
-(`usb2lpt-findings.md`, "The LT48 stress test through the helper").
+(`usb2lpt-findings.md`, "The LT48 stress test through the burner").
 Still to do: the shim's remote back end (Winsock, XP), so the application
 under Wine reaches the adapter; the Windows service.
 
@@ -375,7 +375,7 @@ hop between the PC side and the FX2. A network transport brings its own
 reliability (TCP, TLS), so network messages carry transfers, close to the
 driver's transfer types, and none of that.
 
-1. **Helper** (`u48usbd`, the agent next to the adapter): takes transfers,
+1. **Burner** (`u48burnerd`, the agent next to the adapter): takes transfers,
    runs the core and session (`u48_core.c`, `u48_session.c`, extension
    loading and the stock firmware check) and owns the USB transport (raw
    packets, XRAM, EEPROM read, cancel, hotplug, claim). One client at a
@@ -385,31 +385,31 @@ driver's transfer types, and none of that.
    packing or recovery of our own: the transport is reliable and in order.
    Versioned; encoded portably (not raw structures; encoding T.B.D.). A
    lost link: the client sees a pulled cable, as with a USB fault, and the
-   helper brings the LT48 to a safe state (T.B.D.: let the operation in
+   burner brings the LT48 to a safe state (T.B.D.: let the operation in
    progress finish or abort it, leave the mode after a while).
 3. **Front ends**: the shim's driver interface for the vendor application
-   (local USB in-process as today, or remote through the helper), Wine
-   (the shim against a local helper), outside developers' programs, our
+   (local USB in-process as today, or remote through the burner), Wine
+   (the shim against a local burner), outside developers' programs, our
    own native programs.
 4. **Firmware handlers**: the extension's opcode table. Target-specific
    timing belongs here, the only place with microsecond control.
 
 The core and session stay one portable C library: linked into the shim
-for local USB, into the helper for remote use. One copy, placed where the
+for local USB, into the burner for remote use. One copy, placed where the
 USB is.
 
 Settle 2's messages before any Wine-specific code.
 
 ### Native Linux programs
 
-The tools come almost free on the helper's USB code. A native programming
+The tools come almost free on the burner's USB code. A native programming
 application is a different size of job: device algorithms, a device list
 and a UI, all written by us from the specs. That is where the work is.
 
 ### More programmers
 
 - Other LabTool models with a related parallel protocol: a new or changed
-  byte loop in the extension and a new core, same helper and session. The
+  byte loop in the extension and a new core, same burner and session. The
   current product line stays out of scope.
 - Handshaking programmers (byte out, Busy back, like the LT48) fit the
   model directly: a handler in the extension and a front end.
@@ -445,16 +445,16 @@ physical adapter, no memory of which program used what.
 - Same port from two programs: the second gets "in use"; different
   ports, different adapters, both work.
 - Stored in a small file in the user's folder (`%LOCALAPPDATA%\USB2LT48\`,
-  `~/.config/usb2lt48/`) or the helper's configuration, not the registry:
+  `~/.config/usb2lt48/`) or the burner's configuration, not the registry:
   the same on Windows and Linux. Precedent (owner): the application
   itself records the selected device type in a small file of its own.
   Plain text, readable and fixable by hand.
 
-With a gatekeeper helper, who holds which adapter is its in-memory table
+With a gatekeeper burner, who holds which adapter is its in-memory table
 (adapter -> client connection), released the moment a connection closes
 (exit, crash or kill), and it can name the holder in an "in use" message.
 While the in-process path and the tools open adapters directly, the
-helper also takes the existing named semaphore per adapter, so all of
+burner also takes the existing named semaphore per adapter, so all of
 them still exclude each other.
 
 ## Thought bubble: a programming instrument
@@ -465,7 +465,7 @@ The application falls into partitions: (1) the user interface, (2)
 managing the images to program, (3) the component (device) library, (4)
 the high-level part of the programmer. The low-level part, (5), runs
 inside the LT48. Seen as an instrument, 3 + 4 + 5 belong together: the
-helper could present them as a self-contained programming instrument with
+burner could present them as a self-contained programming instrument with
 an IVI-style interface, leaving 1 and 2 to user-facing programs.
 
 - Not by taking the vendor's code out of the application: 3 and 4 would
@@ -482,9 +482,9 @@ an IVI-style interface, leaving 1 and 2 to user-facing programs.
 
 ### First step either way: a lightweight RPC at the transfer level
 
-Between the shim and the helper, for the vendor application locally,
+Between the shim and the burner, for the vendor application locally,
 under Wine and over the network. Not throwaway: in an instrument, 3 and 4
-inside the helper drive the LT48 through the same transfer layer, as one
+inside the burner drive the LT48 through the same transfer layer, as one
 more (in-process) client. To design:
 
 - what a transfer request and its result contain, encoded portably
@@ -570,7 +570,7 @@ To find out:
 - Long operations keep Busy high: chunk them, or set BusyDurationTimeout
   for them (20 ms default; a 256-byte EPROM block is ~64 ms).
 - Soft opcodes and the logic-map are lost at every LT48 reset: the shim
-  or helper loads them again after LT48_RESET, as it loads the FX2
+  or burner loads them again after LT48_RESET, as it loads the FX2
   extension.
 
 What the default image is enough for (owner, 2026-12-05). A thought,

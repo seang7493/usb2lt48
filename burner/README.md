@@ -1,42 +1,43 @@
-# USB2LT48 helper (first cut)
+# USB2LT48 burner (first cut)
 
-`u48usbd` is the program next to the USB2LPT adapter that the helper
-protocol talks to (`docs/specs/USB2LT48 Helper Protocol Specification
+`u48burnerd` is the program next to the USB2LPT adapter that the burner RPC
+protocol talks to (`docs/specs/USB2LT48 Burner RPC Protocol Specification
 (draft).md`, draft 0.4, TENTATIVE). It claims the adapter, checks the stock
 firmware, loads the extension, and runs its client's transfers through the
 shim's own core and session (`shim/u48_core.c`, `shim/u48_session.c`) over
 libusb (`tools/linux/u48_usb_linux.c`). Background:
 `docs/notes/broader-platform-support.md`.
 
-Linux only for now. Name and port are T.B.D. in the draft: `u48usbd` and
-48480 are working values.
+Linux only for now. The name is the owner's (2026-12-06; first called
+`u48usbd`, "the helper"); the port is T.B.D. in the draft, 48480 a working
+value.
 
 ## Files
 
 | File | What |
 |---|---|
-| `u48usbd.c` | the helper |
+| `u48burnerd.c` | the burner |
 | `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does |
 | `test/test_msgpack.c` | the MessagePack codec (`tools/common/u48_msgpack.c`, our own: nothing third-party in the repository, and the shim's XP client will need it too) |
-| `test/test_helper_protocol.c` | the helper's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
+| `test/test_burner_protocol.c` | the burner's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
 
-The LT48 stress test runs through the helper with `test_shim_stress
---helper PORT` (`shim/test/test_shim_stress.c`, Linux build).
+The LT48 stress test runs through the burner with `test_shim_stress
+--burner PORT` (`shim/test/test_shim_stress.c`, Linux build).
 
 ## Build and run (Ubuntu, from the repository root)
 
 ```
-F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I helper"
+F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I burner"
 C="shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c"
 L="$(pkg-config --cflags --libs libusb-1.0)"
-gcc $F -o /tmp/usb2lt48/u48usbd helper/u48usbd.c $C $L
-gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c helper/u48_client.c $C $L
-gcc $F -o /tmp/usb2lt48/test_msgpack helper/test/test_msgpack.c tools/common/u48_msgpack.c
-gcc $F -o /tmp/usb2lt48/test_helper_protocol helper/test/test_helper_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
+gcc $F -o /tmp/usb2lt48/u48burnerd burner/u48burnerd.c $C $L
+gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c burner/u48_client.c $C $L
+gcc $F -o /tmp/usb2lt48/test_msgpack burner/test/test_msgpack.c tools/common/u48_msgpack.c
+gcc $F -o /tmp/usb2lt48/test_burner_protocol burner/test/test_burner_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
 
-/tmp/usb2lt48/u48usbd [--port N] [--extension HEX] [-v]     (Ctrl+C stops)
-/tmp/usb2lt48/test_shim_stress --helper 48480 --seconds 60   (ZIF socket empty)
-/tmp/usb2lt48/test_helper_protocol 48480                     (adapter free)
+/tmp/usb2lt48/u48burnerd [--port N] [--extension HEX] [-v]  (Ctrl+C stops)
+/tmp/usb2lt48/test_shim_stress --burner 48480 --seconds 60   (ZIF socket empty)
+/tmp/usb2lt48/test_burner_protocol 48480                     (adapter free)
 ```
 
 `/tmp` in WSL's Ubuntu is a tmpfs, emptied when WSL stops the distribution
@@ -64,9 +65,9 @@ keep logs under `/mnt/c/...`.
 A request carries only the fields the transfer reads (ResumeData only for
 the resume types 3F/41 and their first-generation numbers); results that
 are only outputs (ReturnData, CheckBitsActual) are never sent to the
-helper. The shim's core marks every result field it writes
+burner. The shim's core marks every result field it writes
 (`U48Transfer.written`, `U48_WROTE_*` in `shim/u48_core.h`), and the
-helper returns exactly those (draft 0.4, owner 2026-12-06: nothing is
+burner returns exactly those (draft 0.4, owner 2026-12-06: nothing is
 echoed just to have something to say). ReturnData goes as its one byte,
 and the client puts it into the low byte of ReturnData_ResumeData, as the
 core does in-process; the client leaves every unwritten field as it was.

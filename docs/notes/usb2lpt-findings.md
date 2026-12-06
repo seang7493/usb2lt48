@@ -61,7 +61,7 @@ the evidence.
 
 Read from `Usb2lpt.c` (`ProcessIOCTL`, `OutIn`, `StartDevice`,
 `SelectInterfaces`) and `USB2LPT2.A51` (`HandleSUD`, `LongEP0`,
-`EReqInit`), for a helper that talks to the adapter through libusb instead
+`EReqInit`), for a burner that talks to the adapter through libusb instead
 of `USB2LPT.SYS`.
 
 | IOCTL | On the wire | libusb |
@@ -93,12 +93,12 @@ of `USB2LPT.SYS`.
 - **A2h with wIndexL 0** picks the boot EEPROM and its address length
   itself (`EReqInitBoot`). A non-zero wIndexL is another I2C address, with
   wIndexH giving the address length and paging. Not used. EEPROM writes
-  (`EepromWrite`, 40h A2h) stay out of the helper, as out of the tools.
+  (`EepromWrite`, 40h A2h) stay out of the burner, as out of the tools.
 - **On start-up** the driver only reads the device and configuration
   descriptors and selects the configuration with the first interface,
   alternate setting 0; on stop it deconfigures. No vendor request, nothing
   on the bulk pipes. Under Linux the kernel has configured the device
-  already; a helper claims interface 0 and starts.
+  already; a burner claims interface 0 and starts.
 - **OutIn's write-cache flush** sends only bytes that port trapping put in
   the cache. This project never turns trapping on, so it sends nothing.
 - The same code also serves `AnchorDownload` (A0h, the FX2's own firmware
@@ -286,7 +286,7 @@ adapter attached to Linux):
   application runs its whole start-up against the shim (`\\.\WINDRVR`
   twice, DO_LICENSE, WINDRIVER_VERSION, CARD_LOCK of 378h, 3 bytes, port
   writes to 37Ah and 77Ah, KP_OPEN LTKP1 with timeout 20000). The shim
-  finds no adapter (under Wine there is no USB2LPT.SYS; the Linux helper
+  finds no adapter (under Wine there is no USB2LPT.SYS; the Linux burner
   is the planned path) and asks Retry / Ignore; after Ignore the
   application reports its programmer not found and offers Demo Mode. The
   GUI looks right (owner).
@@ -311,11 +311,11 @@ Two traps when starting Wine programs from PowerShell through `wsl`:
   Long runs keep the VM up; start the next one within the minute, or
   attach again.
 
-**The LT48 stress test through the helper** (2026-12-06, `u48usbd` first
-cut, `helper/README.md`; protocol drafts 0.2, 0.3 and 0.4; since 0.4
+**The LT48 stress test through the burner** (2026-12-06, `u48burnerd`, then called `u48usbd`, first
+cut, `burner/README.md`; protocol drafts 0.2, 0.3 and 0.4; since 0.4
 results carry only the fields the transfer wrote, as the core marks them
-in `U48Transfer.written`): `test_shim_stress --helper 48480`
-sends each transfer as MessagePack-RPC over TCP on 127.0.0.1 to the helper,
+in `U48Transfer.written`): `test_shim_stress --burner 48480`
+sends each transfer as MessagePack-RPC over TCP on 127.0.0.1 to the burner,
 which runs the shim's core and session over the libusb transport. Claim,
 then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
 
@@ -333,7 +333,7 @@ then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
   echo38 11.38, vectors 13.78, echo23 305 us. `test_shim` checks the
   core's written marks against the reference model (216,632 transfers,
   0 failures; a mark left out on purpose was found).
-- `test_helper_protocol` (loopback only, Driver Board off), 30 checks,
+- `test_burner_protocol` (loopback only, Driver Board off), 30 checks,
   all pass: a request before hello, a different major (answered, then
   closed), bytes that are not MessagePack (closed), a request of 3
   elements, an unknown method, requests before claim, claim while this

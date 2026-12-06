@@ -657,20 +657,21 @@ can hang until the adapter is unplugged.
   Windows. **DataMan-48 runs under Wine** through its launcher (needs
   `winetricks -q mfc42`): hooks in, whole start-up against the shim, which
   finds no adapter (Retry / Ignore), then Demo Mode; the adapter needs
-  the Linux helper. The launcher now reports a program whose DLLs fail to
+  the Linux burner. The launcher now reports a program whose DLLs fail to
   load (status, e.g. C0000135h). From PowerShell, `wsl -- ...` eats
   backslashes (use `Z:/...`), and `/tmp` is a tmpfs emptied when WSL
   stops the distribution (findings, "The application under Wine").
-- **Linux helper `u48usbd`, first cut** (2026-12-06, `helper/README.md`):
-  helper protocol draft 0.4 (owner: a transfer's result carries only
+- **Linux burner `u48burnerd`, first cut** (2026-12-06, `burner/README.md`):
+  burner RPC protocol draft 0.4 (owner: a transfer's result carries only
   the fields it wrote, marked by the core in `U48Transfer.written` and
   checked by `test_shim`; ReturnData as its byte; no output-only fields in
   requests), MessagePack-RPC on 127.0.0.1:48480
-  (name and port working values), our own codec
+  (name: owner's, 2026-12-06, first `u48usbd`, "the helper"; port a
+  working value), our own codec
   (`tools/common/u48_msgpack.c`), one client and one thread, no
-  notifications or hotplug yet. `test_shim_stress --helper 48480`: 10 min,
+  notifications or hotplug yet. `test_shim_stress --burner 48480`: 10 min,
   38.4 million strobes, no failures (60 s again on 0.4);
-  `test_helper_protocol` 30 checks pass. Next: the shim's remote back end, so Wine reaches the adapter.
+  `test_burner_protocol` 30 checks pass. Next: the shim's remote back end, so Wine reaches the adapter.
   WSL drops the USB/IP attachment when it stops its VM after an idle
   minute: `usbipd attach --wsl --busid 1-3` again.
 
@@ -694,8 +695,8 @@ can hang until the adapter is unplugged.
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).
 4. Other platforms (ideas only, 2026-12-05): ReactOS, a cut-down driver,
-   WinUSB, Wine through a native Linux USB helper (owner's preferred
-   direction), the helper over the network (any OS as client), layers
+   WinUSB, Wine through a native Linux USB burner (owner's preferred
+   direction), the burner over the network (any OS as client), layers
    for native programs and more programmers, a transfer-level RPC first
    (owner wants proof-of-concept tests with MessagePack-RPC, shim <->
    Linux daemon / Windows service),

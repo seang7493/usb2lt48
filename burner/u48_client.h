@@ -1,11 +1,11 @@
 /*
- * u48_client.h - a client of the USB2LT48 helper (docs/specs/USB2LT48 Helper
- * Protocol Specification (draft).md), first cut: one request at a time,
- * notifications skipped, no slicing of large test-vector transfers.
+ * u48_client.h - a client of the USB2LT48 burner (docs/specs/USB2LT48
+ * Burner RPC Protocol Specification (draft).md), first cut: one request at
+ * a time, notifications skipped, no slicing of large test-vector transfers.
  *
  * u48c_transfer takes the same U48Transfer as u48_session_transfer and
  * leaves the same results in it, so a caller can switch between running the
- * session in-process and running it in the helper.
+ * session in-process and running it in the burner.
  *
  * POSIX sockets for now (Linux); a Winsock build for the shim comes later.
  */
@@ -36,8 +36,8 @@ typedef struct {
 int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply *r);
 void u48c_reply_free(U48Reply *r);
 
-/* Runs one transfer type in the helper. Returns dwResult, with the
-   results in x as from u48_session_transfer. If the helper could not run
+/* Runs one transfer type in the burner. Returns dwResult, with the
+   results in x as from u48_session_transfer. If the burner could not run
    it (link failed, an error response), *problem (may be NULL) gets the
    reason and the result is a timeout at the first wait, as the session
    gives when nothing can be sent. */

@@ -1,5 +1,5 @@
 /*
- * u48_msgpack.c - MessagePack, the subset the helper protocol uses. See
+ * u48_msgpack.c - MessagePack, the subset the burner RPC protocol uses. See
  * u48_msgpack.h. Format: https://github.com/msgpack/msgpack/blob/master/spec.md
  */
 #include "u48_msgpack.h"
