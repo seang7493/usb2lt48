@@ -564,6 +564,25 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   until its resynchronisation, as decided (the shim does not resynchronise
   the LT48, the application recovers; the box says to verify). 59,407 of
   59,425 planted failing vectors reported exactly.
+- **The same soak through the burner** (2026-12-06, `u48burnerd` in WSL2,
+  the DLL on Windows with USB2LT48_BURNER=127.0.0.1:48480; DISCON set by
+  a libusb control request to the device, no interface claimed, so it
+  works while the burner holds the adapter): 39 disconnects in 600 s,
+  all recovered without a click. Through the burner the shim asks at
+  once (no quiet search): the Retry / Ignore box opened each time and
+  pressed itself when the burner reported the adapter back, then the
+  "recovered" box; from DISCON to that box 3.7 s on average, at most
+  6.0 s (local USB 0.8 s), most of it usbipd attaching the adapter to
+  WSL again plus the burner's 500 ms settle. Under WSL this needs
+  `usbipd attach --wsl --busid 1-3 --auto-attach`: without it the
+  re-enumerated adapter stays with Windows and the burner never sees it
+  again (WSL only; bare metal or a VM with the device passed through
+  gets it back as Linux does). 70 failures in the stress test (1.8 per
+  disconnect, as local USB), 18,314 of 18,320 planted failing vectors
+  reported exactly. An earlier try stopped at the 7th disconnect: AVG
+  ("IDP.Generic", a behaviour detection) suspended `test_shim_stress.exe`
+  as its "recovered" box opened; a false positive, excepted by the
+  owner.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.
