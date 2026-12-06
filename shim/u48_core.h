@@ -43,7 +43,19 @@ typedef struct {
     u32 check_failed;       /* CheckFailed */
     u8  check_bits_actual;  /* CheckBitsActual */
     u8  check_bits_ignore;  /* CheckBitsIgnore */
+    unsigned written;       /* out: U48_WROTE_... for each result field the
+                               transfer wrote (the others are as they were) */
 } U48Transfer;
+
+/* U48Transfer.written. ReturnData: only the low byte of return_data was
+   replaced (the fixed-length TTs); ResumeData: the whole of it. The helper
+   protocol returns exactly these fields (draft 5.8). buffer_advance is
+   always written. */
+#define U48_WROTE_RETURN_DATA       0x01
+#define U48_WROTE_RESUME_DATA       0x02
+#define U48_WROTE_REQUEST_SIZE      0x04
+#define U48_WROTE_CHECK_FAILED      0x08
+#define U48_WROTE_CHECK_BITS_ACTUAL 0x10
 
 /* One operation for the session to send. */
 #define U48_OP_CONFIG 1

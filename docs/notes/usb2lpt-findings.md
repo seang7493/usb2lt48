@@ -304,6 +304,49 @@ Two traps when starting Wine programs from PowerShell through `wsl`:
 - `/tmp` in this Ubuntu is a tmpfs, and WSL shuts the distribution down a
   few seconds after the last command ends: files there are gone by the
   next command. Write logs under `/mnt/c/...` (`build\` is git-ignored).
+- When WSL stops the Linux VM (an idle minute with no command running),
+  the USB/IP attachment goes with it: the adapter is back on Windows
+  ("Shared", not "Attached") and libusb finds nothing. `usbipd attach
+  --wsl --busid 1-3` again; the extension survives (no power loss).
+  Long runs keep the VM up; start the next one within the minute, or
+  attach again.
+
+**The LT48 stress test through the helper** (2026-12-06, `u48usbd` first
+cut, `helper/README.md`; protocol drafts 0.2, 0.3 and 0.4; since 0.4
+results carry only the fields the transfer wrote, as the core marks them
+in `U48Transfer.written`): `test_shim_stress --helper 48480`
+sends each transfer as MessagePack-RPC over TCP on 127.0.0.1 to the helper,
+which runs the shim's core and session over the libusb transport. Claim,
+then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
+
+- 60 s (draft 0.2): 4.2 million strobes, no failures, 3,819 of 3,819 planted failing
+  vectors reported exactly. Per strobe as in-process (echo38 10.61 against
+  10.62 us, echo23 277 against 275 us): the local RPC adds next to nothing
+  to the usbip round trip.
+- 600 s (draft 0.3, seed 1796494111): 38.4 million strobes, every byte checked, no
+  failures; 34,871 of 34,871 planted failing vectors reported exactly.
+  Per strobe echo38 11.42, vectors 13.95, ver2E/35 54.5, echo23 306 us,
+  7..11 % slower than the in-process 600 s run; a Windows build ran on the
+  PC at the same time, so not a figure for the RPC.
+- Draft 0.4 (seed 1796495489), 60 s: 3.85 million strobes, no failures;
+  3,472 of 3,472 planted failing vectors reported exactly. Per strobe
+  echo38 11.38, vectors 13.78, echo23 305 us. `test_shim` checks the
+  core's written marks against the reference model (216,632 transfers,
+  0 failures; a mark left out on purpose was found).
+- `test_helper_protocol` (loopback only, Driver Board off), 30 checks,
+  all pass: a request before hello, a different major (answered, then
+  closed), bytes that are not MessagePack (closed), a request of 3
+  elements, an unknown method, requests before claim, claim while this
+  test holds the adapter itself (IN_USE: libusb's claim of interface 0
+  answers BUSY), a second claim, the adapter unopenable by others while
+  claimed and free again after release, enter with loopback and
+  reset_lt48 together, reset_lt48 in loopback, TT 2A (the client's own),
+  an undefined TT (1000h), out_data of the wrong length, a loopback TT 2C,
+  abort, status.
+- The MessagePack codec (`tools/common/u48_msgpack.c`, ours):
+  `test_msgpack` 78 checks pass (integer boundaries and the spec's byte
+  encodings, str/bin at every size step, nesting, every prefix of a
+  message incomplete, invalid and unusual input).
 
 ## Firmware microcode (EP2 OUT → EP6 IN)
 

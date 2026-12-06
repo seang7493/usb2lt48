@@ -189,7 +189,7 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     mp_w_str(&w, "protocol");
     mp_w_array(&w, 2);
     mp_w_int(&w, 0);
-    mp_w_int(&w, 3);
+    mp_w_int(&w, 4);
     mp_w_str(&w, "max_message");
     mp_w_int(&w, CLIENT_MAX_MESSAGE);
     mp_w_str(&w, "name");
@@ -219,14 +219,11 @@ void u48c_close(U48Client *c)
 }
 
 /* ---- Transfers ------------------------------------------------------------------------- */
-static int is_vector_tt(int tt)
+/* The resume types of test vectors (both generations): they read
+   ResumeData. */
+static int is_resume_tt(int tt)
 {
-    switch (tt) {
-    case 0x2D: case 0x34: case 0x3F: case 0x41:
-    case 0x11: case 0x18: case 0x23: case 0x25:
-        return 1;
-    }
-    return 0;
+    return tt == 0x3F || tt == 0x41 || tt == 0x23 || tt == 0x25;
 }
 
 /* not_run - the result of a transfer that could not be sent: a timeout at
@@ -252,8 +249,10 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     mp_w_init(&w);
     mp_w_array(&w, 3);
     mp_w_int(&w, tt);
-    mp_w_map(&w, 11);
-    mp_w_str(&w, is_vector_tt(tt) ? "ResumeData" : "ReturnData"); mp_w_int(&w, x->return_data);
+    /* the fields the transfer reads (draft 5.8); ResumeData only for the
+       resume types */
+    mp_w_map(&w, is_resume_tt(tt) ? 10 : 9);
+    if (is_resume_tt(tt)) { mp_w_str(&w, "ResumeData"); mp_w_int(&w, x->return_data); }
     mp_w_str(&w, "PaddingByte"); mp_w_int(&w, x->padding_byte);
     mp_w_str(&w, "OpcodeByte"); mp_w_int(&w, x->opcode_byte);
     mp_w_str(&w, "ParamByte_1"); mp_w_int(&w, x->param[0]);
@@ -263,7 +262,6 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     mp_w_str(&w, "RequestSize"); mp_w_int(&w, x->request_size);
     mp_w_str(&w, "CheckFailed"); mp_w_int(&w, x->check_failed);
     mp_w_str(&w, "CheckBitsIgnore"); mp_w_int(&w, x->check_bits_ignore);
-    mp_w_str(&w, "CheckBitsActual"); mp_w_int(&w, x->check_bits_actual);
     mp_w_bin(&w, x->buffer, extent);
     if (!u48c_call(c, "transfer", &w, &r) || r.code) {
         if (problem) snprintf(problem, (size_t)problem_size, "transfer TT %02X: %s (code %d)", tt, r.text, r.code);
@@ -275,11 +273,28 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
 
     result = (u32)mp_get_int(r.result, "dw_result", 0);
     f = mp_map_get(r.result, "fields");
-    if (mp_map_get(f, "ReturnData")) x->return_data = (u32)mp_get_int(f, "ReturnData", 0);
-    if (mp_map_get(f, "ResumeData")) x->return_data = (u32)mp_get_int(f, "ResumeData", 0);
-    if (mp_map_get(f, "RequestSize")) x->request_size = (u16)mp_get_int(f, "RequestSize", 0);
-    if (mp_map_get(f, "CheckFailed")) x->check_failed = (u32)mp_get_int(f, "CheckFailed", 0);
-    if (mp_map_get(f, "CheckBitsActual")) x->check_bits_actual = (u8)mp_get_int(f, "CheckBitsActual", 0);
+    /* only the fields the transfer wrote; ReturnData is one byte */
+    x->written = 0;
+    if (mp_map_get(f, "ReturnData")) {
+        x->return_data = (x->return_data & 0xFFFFFF00UL) | (u32)(mp_get_int(f, "ReturnData", 0) & 0xFF);
+        x->written |= U48_WROTE_RETURN_DATA;
+    }
+    if (mp_map_get(f, "ResumeData")) {
+        x->return_data = (u32)mp_get_int(f, "ResumeData", 0);
+        x->written |= U48_WROTE_RESUME_DATA;
+    }
+    if (mp_map_get(f, "RequestSize")) {
+        x->request_size = (u16)mp_get_int(f, "RequestSize", 0);
+        x->written |= U48_WROTE_REQUEST_SIZE;
+    }
+    if (mp_map_get(f, "CheckFailed")) {
+        x->check_failed = (u32)mp_get_int(f, "CheckFailed", 0);
+        x->written |= U48_WROTE_CHECK_FAILED;
+    }
+    if (mp_map_get(f, "CheckBitsActual")) {
+        x->check_bits_actual = (u8)mp_get_int(f, "CheckBitsActual", 0);
+        x->written |= U48_WROTE_CHECK_BITS_ACTUAL;
+    }
     x->buffer_advance = (long)mp_get_int(r.result, "buffer_advance", 0);
     in = mp_map_get(r.result, "in_data");
     off = mp_get_int(r.result, "in_offset", 0);

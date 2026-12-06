@@ -4,7 +4,7 @@
  * core and session, over the helper protocol (docs/specs/USB2LT48 Helper
  * Protocol Specification (draft).md: MessagePack-RPC over TCP).
  *
- * This first cut, against draft 0.3:
+ * This first cut, against draft 0.4:
  * - one client at a time (others wait in the listen queue), one thread:
  *   requests are carried out in order, so abort always answers NOT_FOUND
  *   and a running transfer cannot be ended early;
@@ -13,8 +13,8 @@
  * - list_adapters gives extension_version only for the claimed adapter,
  *   and state 0 for every other (an adapter another program holds shows
  *   up when claim fails with IN_USE); no holder map;
- * - transfer starts from the request's fields, ReturnData and
- *   CheckBitsActual included (draft 0.3), and returns those it changed.
+ * - transfer returns exactly the result fields the core marks as
+ *   written (U48Transfer.written; draft 0.4).
  *
  * Name and port are T.B.D. in the draft: u48usbd and 48480 are working
  * values. Listens on 127.0.0.1 only.
@@ -45,7 +45,7 @@
 #include <unistd.h>
 
 #define PROTOCOL_MAJOR 0
-#define PROTOCOL_MINOR 3
+#define PROTOCOL_MINOR 4
 #define HELPER_NAME "u48usbd 0.1 (first cut)"
 #define DEFAULT_PORT 48480              /* T.B.D. in the draft */
 #define FIRST_MESSAGE_MAX 65536         /* until hello is answered (draft 3) */
@@ -366,22 +366,10 @@ static int m_status(Conn *c, uint32_t msgid)
     return ok;
 }
 
-/* The test-vector transfer types (both generations): their
-   ReturnData_ResumeData is ResumeData. */
-static int is_vector_tt(int tt)
-{
-    switch (tt) {
-    case 0x2D: case 0x34: case 0x3F: case 0x41:
-    case 0x11: case 0x18: case 0x23: case 0x25:
-        return 1;
-    }
-    return 0;
-}
-
 static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
 {
     const MpVal *fields, *out;
-    U48Transfer x, before;
+    U48Transfer x;
     MpWriter r;
     unsigned char *buf, *orig;
     u32 extent, result, first, last;
@@ -427,7 +415,7 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
     }
 
     memset(&x, 0, sizeof x);
-    x.return_data = (u32)mp_get_int(fields, is_vector_tt(tt) ? "ResumeData" : "ReturnData", 0);
+    x.return_data = (u32)mp_get_int(fields, "ResumeData", 0);    /* read by the resume types */
     x.padding_byte = (u8)mp_get_int(fields, "PaddingByte", 0);
     x.opcode_byte = (u8)mp_get_int(fields, "OpcodeByte", 0);
     x.param[0] = (u8)mp_get_int(fields, "ParamByte_1", 0);
@@ -437,7 +425,6 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
     x.request_size = (u16)mp_get_int(fields, "RequestSize", 0);
     x.check_failed = (u32)mp_get_int(fields, "CheckFailed", 0);
     x.check_bits_ignore = (u8)mp_get_int(fields, "CheckBitsIgnore", 0);
-    x.check_bits_actual = (u8)mp_get_int(fields, "CheckBitsActual", 0);
     extent = u48_buffer_extent(tt, &x);
     if (out->u.s.len != extent) {
         char text[120];
@@ -462,7 +449,6 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
     if (extent) memcpy(buf, out->u.s.p, extent);
     memcpy(orig, buf, (size_t)extent + 16);
     x.buffer = buf;
-    before = x;
 
     rc_before = c->session.last_rc;
     c->session.last_rc = -1;
@@ -476,19 +462,19 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
         } else {
             c->session.last_rc = rc_before;
         }
-        /* the fields the transfer changed (draft 5.8: the client keeps the others) */
-        n_fields = (x.return_data != before.return_data) + (x.request_size != before.request_size)
-                 + (x.check_failed != before.check_failed) + (x.check_bits_actual != before.check_bits_actual);
+        /* the fields the transfer wrote (draft 5.8: the client keeps the
+           others); ReturnData is the byte returned */
+        n_fields = !!(x.written & U48_WROTE_RETURN_DATA) + !!(x.written & U48_WROTE_RESUME_DATA)
+                 + !!(x.written & U48_WROTE_REQUEST_SIZE) + !!(x.written & U48_WROTE_CHECK_FAILED)
+                 + !!(x.written & U48_WROTE_CHECK_BITS_ACTUAL);
         mp_w_map(&r, 6);
         mp_w_str(&r, "dw_result"); mp_w_int(&r, result);
         mp_w_str(&r, "fields"); mp_w_map(&r, (uint32_t)n_fields);
-        if (x.return_data != before.return_data) {
-            mp_w_str(&r, is_vector_tt(tt) ? "ResumeData" : "ReturnData");
-            mp_w_int(&r, x.return_data);
-        }
-        if (x.request_size != before.request_size) { mp_w_str(&r, "RequestSize"); mp_w_int(&r, x.request_size); }
-        if (x.check_failed != before.check_failed) { mp_w_str(&r, "CheckFailed"); mp_w_int(&r, x.check_failed); }
-        if (x.check_bits_actual != before.check_bits_actual) {
+        if (x.written & U48_WROTE_RETURN_DATA) { mp_w_str(&r, "ReturnData"); mp_w_int(&r, x.return_data & 0xFF); }
+        if (x.written & U48_WROTE_RESUME_DATA) { mp_w_str(&r, "ResumeData"); mp_w_int(&r, x.return_data); }
+        if (x.written & U48_WROTE_REQUEST_SIZE) { mp_w_str(&r, "RequestSize"); mp_w_int(&r, x.request_size); }
+        if (x.written & U48_WROTE_CHECK_FAILED) { mp_w_str(&r, "CheckFailed"); mp_w_int(&r, x.check_failed); }
+        if (x.written & U48_WROTE_CHECK_BITS_ACTUAL) {
             mp_w_str(&r, "CheckBitsActual"); mp_w_int(&r, x.check_bits_actual);
         }
         mp_w_str(&r, "buffer_advance"); mp_w_int(&r, x.buffer_advance);

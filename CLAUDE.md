@@ -661,6 +661,18 @@ can hang until the adapter is unplugged.
   load (status, e.g. C0000135h). From PowerShell, `wsl -- ...` eats
   backslashes (use `Z:/...`), and `/tmp` is a tmpfs emptied when WSL
   stops the distribution (findings, "The application under Wine").
+- **Linux helper `u48usbd`, first cut** (2026-12-06, `helper/README.md`):
+  helper protocol draft 0.4 (owner: a transfer's result carries only
+  the fields it wrote, marked by the core in `U48Transfer.written` and
+  checked by `test_shim`; ReturnData as its byte; no output-only fields in
+  requests), MessagePack-RPC on 127.0.0.1:48480
+  (name and port working values), our own codec
+  (`tools/common/u48_msgpack.c`), one client and one thread, no
+  notifications or hotplug yet. `test_shim_stress --helper 48480`: 10 min,
+  38.4 million strobes, no failures (60 s again on 0.4);
+  `test_helper_protocol` 30 checks pass. Next: the shim's remote back end, so Wine reaches the adapter.
+  WSL drops the USB/IP attachment when it stops its VM after an idle
+  minute: `usbipd attach --wsl --busid 1-3` again.
 
 ## Next steps
 

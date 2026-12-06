@@ -46,6 +46,10 @@ enum { R_NONE, R_BYTE, R_NIBBLE, R_STATUS };
    table): every wait after a strobe has the same code. */
 #define CODE_FIRST_WAIT 2
 
+/* Writes a result field of the transfer and marks it in x->written
+   (U48_WROTE_...): every result field is written through this. */
+#define WROTE(x, field, flag, value) ((x)->field = (value), (x)->written |= (flag))
+
 int u48_max_in_bytes(int schedule, int strobes)
 {
     switch (schedule) {
@@ -186,6 +190,7 @@ void u48_job_start(U48Job *j, int tt, U48Transfer *x, u8 bus_byte)
     u32 off;
 
     memset(j, 0, sizeof *j);
+    x->written = 0;
     j->gen1 = tt < TT_GEN2_FIRST;
     j->tt = gen2(tt);
     j->x = x;
@@ -399,7 +404,7 @@ static void store_read(U48Job *j, const U48Op *op, u32 r, u8 b)
     U48Transfer *x = j->x;
     switch (j->kind) {
     case K_FIXED:
-        x->return_data = (x->return_data & 0xFFFFFF00UL) | returned(j->read_kind, b);
+        WROTE(x, return_data, U48_WROTE_RETURN_DATA, (x->return_data & 0xFFFFFF00UL) | returned(j->read_kind, b));
         break;
     case K_RECV:
     case K_NIBBLES:
@@ -526,21 +531,21 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
     case K_RECV:
     case K_NIBBLES:
         if (ok) {
-            x->request_size = 0xFFFF;
+            WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, 0xFFFF);
             x->buffer_advance = (long)(off + j->n);
             return 1;
         }
-        x->request_size = (u16)(j->n - w);
+        WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(j->n - w));
         x->buffer_advance = (long)(off + w - 1);
         return timed_out(j, code);
 
     case K_RECV_OVERLAPPED:
         if (ok) {
-            x->request_size = 0xFFFF;
+            WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, 0xFFFF);
             x->buffer_advance = (long)j->n;
             return 1;
         }
-        x->request_size = (u16)(j->n - w);
+        WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(j->n - w));
         x->buffer_advance = (long)w;
         return timed_out(j, code);
 
@@ -550,48 +555,48 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
         if (vs == 0) {
             /* No strobes: 2D checks the byte already there N times. */
             if (j->kind == K_VEC_PERIODIC && n > 0 && j->have_tested) {
-                x->check_bits_actual = j->tested;
+                WROTE(x, check_bits_actual, U48_WROTE_CHECK_BITS_ACTUAL, j->tested);
                 if ((u8)(j->tested | x->check_bits_ignore) != 0xFF) {
-                    x->check_failed = 1;
-                    x->request_size = (u16)(n - 1);
+                    WROTE(x, check_failed, U48_WROTE_CHECK_FAILED, 1);
+                    WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(n - 1));
                     return 1;
                 }
             }
-            x->check_failed = 0;
+            WROTE(x, check_failed, U48_WROTE_CHECK_FAILED, 0);
             if (!(j->kind == K_VEC_CONTINUOUS && n == 0 && !j->resume))
-                x->request_size = 0xFFFF;
+                WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, 0xFFFF);
             return 1;
         }
         if (ok) {
-            x->check_failed = 0;
+            WROTE(x, check_failed, U48_WROTE_CHECK_FAILED, 0);
             /* 34 with RequestSize 0 returns at once, leaving it at 0 */
             if (!(j->kind == K_VEC_CONTINUOUS && n == 0 && !j->resume))
-                x->request_size = 0xFFFF;
+                WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, 0xFFFF);
             x->buffer_advance = (long)(off + j->k0 + n * vs);
-            if (j->have_tested) x->check_bits_actual = j->tested;
+            if (j->have_tested) WROTE(x, check_bits_actual, U48_WROTE_CHECK_BITS_ACTUAL, j->tested);
             return 1;
         }
         if (failed) {
-            x->check_failed = 1;
+            WROTE(x, check_failed, U48_WROTE_CHECK_FAILED, 1);
             x->buffer_advance = (long)(off + w);
             if (j->kind == K_VEC_PERIODIC) {
-                x->check_bits_actual = j->errant;
-                x->request_size = (u16)(n - (w - j->k0) / vs);
+                WROTE(x, check_bits_actual, U48_WROTE_CHECK_BITS_ACTUAL, j->errant);
+                WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(n - (w - j->k0) / vs));
             } else {
-                x->request_size = (u16)(w <= j->k0 ? n : n - (w - j->k0 - 1) / vs - 1);
+                WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(w <= j->k0 ? n : n - (w - j->k0 - 1) / vs - 1));
             }
             return 1;
         }
         /* timed out in the wait after strobe w; CheckBitsActual is the
            byte of the last vector that passed, if there was one */
-        if (j->have_tested) x->check_bits_actual = j->tested;
+        if (j->have_tested) WROTE(x, check_bits_actual, U48_WROTE_CHECK_BITS_ACTUAL, j->tested);
         if (w <= j->k0) {
-            x->request_size = (u16)n;
-            x->return_data = j->p0 + w;
+            WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)n);
+            WROTE(x, return_data, U48_WROTE_RESUME_DATA, j->p0 + w);
         } else {
             u32 jj = w - j->k0 - 1;
-            x->request_size = (u16)(n - jj / vs - 1);
-            x->return_data = jj % vs;
+            WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(n - jj / vs - 1));
+            WROTE(x, return_data, U48_WROTE_RESUME_DATA, jj % vs);
         }
         x->buffer_advance = (long)(off + w - 1);
         return timed_out(j, code);

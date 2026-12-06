@@ -360,8 +360,12 @@ round trip.) Draft: `docs/specs/USB2LT48 Helper Protocol Specification
 
 **Wanted (owner, 2026-12-05): proof-of-concept tests of this RPC**
 between the application (the shim) and the helper, both as a Linux
-daemon and as a Windows service. Not started; scope to be set when it
-begins.
+daemon and as a Windows service. Started 2026-12-06: a first Linux
+helper (`helper/README.md`) runs the LT48 stress test through the RPC
+(10 min, 38.4 million strobes, no failures) and passes 30 protocol checks
+(`usb2lpt-findings.md`, "The LT48 stress test through the helper").
+Still to do: the shim's remote back end (Winsock, XP), so the application
+under Wine reaches the adapter; the Windows service.
 
 ## Layers for what comes after
 

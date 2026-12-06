@@ -2,7 +2,7 @@
 
 `u48usbd` is the program next to the USB2LPT adapter that the helper
 protocol talks to (`docs/specs/USB2LT48 Helper Protocol Specification
-(draft).md`, draft 0.3, TENTATIVE). It claims the adapter, checks the stock
+(draft).md`, draft 0.4, TENTATIVE). It claims the adapter, checks the stock
 firmware, loads the extension, and runs its client's transfers through the
 shim's own core and session (`shim/u48_core.c`, `shim/u48_session.c`) over
 libusb (`tools/linux/u48_usb_linux.c`). Background:
@@ -59,14 +59,17 @@ keep logs under `/mnt/c/...`.
   127.0.0.1 only.
 - `adapter_lost` and `strobes` are not in the transfer result.
 
-## Transfer fields: why ReturnData and CheckBitsActual go in the request
+## Transfer fields: only what the transfer wrote
 
-Draft 0.2 sent ResumeData only for the resume types and never sent
-CheckBitsActual. Started from zeros, the helper could not tell a field the
-transfer left alone from one it set, and a field it left alone would have
-come back as 0 instead of the application's value. Since draft 0.3 (owner,
-2026-12-06) the client sends both, the helper starts the transfer from the
-request's values, and returns each field whose value changed; the client
-keeps the others. So the application's LtTransfer_t ends up as the shim
-leaves it in-process (the shim's core, for example, replaces only the low
-byte of ReturnData_ResumeData).
+A request carries only the fields the transfer reads (ResumeData only for
+the resume types 3F/41 and their first-generation numbers); results that
+are only outputs (ReturnData, CheckBitsActual) are never sent to the
+helper. The shim's core marks every result field it writes
+(`U48Transfer.written`, `U48_WROTE_*` in `shim/u48_core.h`), and the
+helper returns exactly those (draft 0.4, owner 2026-12-06: nothing is
+echoed just to have something to say). ReturnData goes as its one byte,
+and the client puts it into the low byte of ReturnData_ResumeData, as the
+core does in-process; the client leaves every unwritten field as it was.
+`test_shim` checks the marks: applying only the written fields to the
+transfer's start values must give the reference model's result
+(a missing mark shows up as a "written:" failure).

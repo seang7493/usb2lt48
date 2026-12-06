@@ -643,6 +643,24 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
        the byte of its last test (extension 0.26) */
     if (rx.check_bits_actual != ux.check_bits_actual)
         fail("CheckBitsActual", tt, seed, rx.check_bits_actual, ux.check_bits_actual);
+    /* The helper protocol (draft 5.8) returns only the fields marked in
+       written, ReturnData as its low byte: a client that applies those to
+       the application's values must end with the old driver's. */
+    {
+        u32 rd = start->return_data;
+        u16 rs = start->request_size;
+        u32 cf = start->check_failed;
+        u8 cba = start->check_bits_actual;
+        if (ux.written & U48_WROTE_RETURN_DATA) rd = (rd & 0xFFFFFF00UL) | (ux.return_data & 0xFF);
+        if (ux.written & U48_WROTE_RESUME_DATA) rd = ux.return_data;
+        if (ux.written & U48_WROTE_REQUEST_SIZE) rs = ux.request_size;
+        if (ux.written & U48_WROTE_CHECK_FAILED) cf = ux.check_failed;
+        if (ux.written & U48_WROTE_CHECK_BITS_ACTUAL) cba = ux.check_bits_actual;
+        if (rd != rx.return_data) fail("written: ReturnData_ResumeData", tt, seed, rx.return_data, rd);
+        if (rs != rx.request_size) fail("written: RequestSize", tt, seed, rx.request_size, rs);
+        if (cf != rx.check_failed) fail("written: CheckFailed", tt, seed, rx.check_failed, cf);
+        if (cba != rx.check_bits_actual) fail("written: CheckBitsActual", tt, seed, rx.check_bits_actual, cba);
+    }
     for (i = 0; i < BUFFER_SIZE; i++)
         if (ref_side.buffer[i] != shim_side.buffer[i]) {
             fail("buffer byte", tt, seed, i, ((u32)ref_side.buffer[i] << 8) | shim_side.buffer[i]);

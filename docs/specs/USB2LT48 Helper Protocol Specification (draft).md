@@ -1,8 +1,10 @@
-# USB2LT48 Helper Protocol Specification (draft 0.3, TENTATIVE)
+# USB2LT48 Helper Protocol Specification (draft 0.4, TENTATIVE)
 USB2LT48 Project. 2026.
 
-**Status: TENTATIVE draft (2026-12-05; 0.3 on 2026-12-06: ReturnData and
-CheckBitsActual in transfer requests, 5.8). Every method, field and value
+**Status: TENTATIVE draft (2026-12-05; 0.4 on 2026-12-06: a transfer's
+result fields are exactly those it wrote, ReturnData as one byte, 5.8; 0.3
+of the same day, which sent ReturnData and CheckBitsActual in requests, is
+withdrawn). Every method, field and value
 here is TENTATIVE until the owner accepts it.** Background and the choices
 behind it: `docs/notes/broader-platform-support.md`. A first helper:
 `helper/README.md`.
@@ -154,7 +156,7 @@ params: `[info]`. result: `info`, the helper's own. info is a map:
 ```plaintext
 | Key         | Type           | Description
 |:------------|:---------------|:------------
-| protocol    | [int, int]     | [major, minor]: [0, 3] for this draft. Majors must be equal; a higher minor only adds things, and the lower one is used.
+| protocol    | [int, int]     | [major, minor]: [0, 4] for this draft. Majors must be equal; a higher minor only adds things, and the lower one is used.
 | max_message | int            | Largest message the sender accepts, in bytes. At least 131072 (T.B.C.): enough for any transfer of bytes (at most 65535) and any single test vector (at most 32767 bytes), with room to spare.
 | name        | string         | Client: a name for people, shown as the holder of an adapter. Helper: its name and version.
 | features    | array of string| Optional features the sender supports; none defined yet.
@@ -305,23 +307,15 @@ params: `[transfer_type, fields, out_data]`.
 
 - **transfer_type** (int): WD_KERNEL_PLUGIN_CALL.dwMessage, of the first
   or second generation.
-- **fields** (map): the LtTransfer_t fields as the application set them,
-  under their names in [1], section 4. A client may leave out the fields
-  its transfer type does not use; they count as 0.
-  - ResumeData: the test-vector transfer types (2D, 34, 3F, 41 and their
-    first-generation numbers); read by the resume types (3F, 41)
-  - ReturnData: every other transfer type. Not read as such, but only its
-    low byte is used for ReturnData ([1], section 4, LtTransfer_t), and a
-    transfer that returns nothing leaves it as it was.
+- **fields** (map): the LtTransfer_t fields the transfer reads, as the
+  application set them, under their names in [1], section 4. A client may
+  leave out the fields its transfer type does not use; they count as 0.
+  Fields that are only results (ReturnData, CheckBitsActual) are not sent.
+  - ResumeData: the resume transfer types of test vectors (3F, 41) only
   - PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3
   - TestVecSize, RequestSize
   - CheckFailed, CheckBitsIgnore
-  - CheckBitsActual: not read, but a transfer may leave it unchanged
   - ConfigTimeout: 0F/2B only
-
-  The helper starts the transfer from these values, so it can return
-  exactly the fields the transfer changed (owner, 2026-12-06: ReturnData
-  and CheckBitsActual added for this in draft 0.3).
 
   Two LtTransfer_t fields of [1] hold two values each, depending on the
   transfer type. Here each value has its own key:
@@ -347,7 +341,7 @@ result: a map.
 | Key             | Type | Description
 |:----------------|:-----|:------------
 | dw_result       | int  | WD_KERNEL_PLUGIN_CALL.dwResult, as from the old driver
-| fields          | map  | ReturnData, ResumeData, RequestSize, CheckFailed, CheckBitsActual after the transfer. Each is present only if its value differs from the one in the request; the client keeps the others. ReturnData or ResumeData by the same rule as in the request.
+| fields          | map  | The result fields the transfer wrote, each present only if it wrote it: ReturnData (one byte, 0..255), ResumeData, RequestSize, CheckFailed, CheckBitsActual. The client leaves the others as they are.
 | buffer_advance  | int  | How far BufferPtr moved (may be negative, T.B.C.). The client adds it to BufferPtr.
 | in_offset       | int  | Where in_data starts, relative to BufferPtr before the call
 | in_data         | bin  | The bytes the transfer wrote into the buffer: one contiguous range. Empty for the transfer types that only read it.
@@ -357,8 +351,11 @@ result: a map.
 ```
 
 The client then:
-1. writes the returned fields into the application's LtTransfer_t
-   (ReturnData or ResumeData into ReturnData_ResumeData);
+1. writes the returned fields into the application's LtTransfer_t:
+   ReturnData into the low byte of ReturnData_ResumeData only ([1],
+   section 4: only that byte is used for ReturnData), ResumeData into the
+   whole field (owner, 2026-12-06: results carry only what the transfer
+   wrote, nothing the client sent is echoed);
 2. copies in_data to BufferPtr + in_offset;
 3. adds buffer_advance to BufferPtr;
 4. returns dw_result.

@@ -109,7 +109,7 @@ static void hello(int fd, int major, Reply *r)
     mp_w_init(&w);
     mp_w_array(&w, 1);
     mp_w_map(&w, 3);
-    mp_w_str(&w, "protocol"); mp_w_array(&w, 2); mp_w_int(&w, major); mp_w_int(&w, 3);
+    mp_w_str(&w, "protocol"); mp_w_array(&w, 2); mp_w_int(&w, major); mp_w_int(&w, 4);
     mp_w_str(&w, "max_message"); mp_w_int(&w, 1 << 20);
     mp_w_str(&w, "name"); mp_w_str(&w, "test_helper_protocol");
     call(fd, "hello", &w, r);
