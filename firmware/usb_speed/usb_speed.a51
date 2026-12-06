@@ -19,15 +19,8 @@
 $INCLUDE (fx2.inc)
 $INCLUDE (usb2lpt_stock.inc)
 
-USBIRQ          XDATA   0E65Dh  ; USB interrupt requests (write 1 to clear)
 CT1             XDATA   0E6FBh  ; chip test/control register 1
 CT1_NO_CHIRP    EQU     02h     ; full speed only
-USBCS_DISCON    EQU     08h     ; 1 = the D+ pull-up is off: disconnected
-
-; The stock firmware's variables (build of 2011-09-22)
-stock_configuration DATA 21h    ; 0 = not configured: then it does not go to sleep
-stock_high_speed BIT    18h     ; which descriptors it gives the PC; set on
-                                ; HSGRANT, not cleared by a USB reset
 
 OPC_RET         EQU     22h     ; the stock main-loop hook
 
@@ -74,8 +67,8 @@ write_ct1:
 
         ; As after power-up: not configured, full speed until HSGRANT, and no
         ; old interrupt requests (the suspend one would put the FX2 to sleep)
-        mov     stock_configuration, #0
-        clr     stock_high_speed
+        mov     STOCK_CONFIGURATION, #0
+        clr     STOCK_HIGH_SPEED
         mov     DPTR, #USBIRQ
         mov     A, #0FFh
         movx    @DPTR, A

@@ -33,4 +33,7 @@ GPIFIDLECTL     XDATA   0E6C2h  ; GPIF idle state of CTL0..5; with GPIFCTLCFG.7
                                 ; (TRICTL) set: bits 2..0 = CTL2..0 levels,
                                 ; bits 6..4 = CTL2..0 output enables
 BIT_HSM         EQU     7       ; USBCS: 1 = high speed
+BIT_DISCON      EQU     3       ; USBCS: 1 = the D+ pull-up is off: disconnected
+USBCS_DISCON    EQU     08h
+USBIRQ          XDATA   0E65Dh  ; USB interrupt requests (write 1 to clear)
 EP6FIFOBUF      XDATA   0F800h  ; endpoint 6 buffer: the bulk reply packet

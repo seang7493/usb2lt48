@@ -698,9 +698,25 @@ can hang until the adapter is unplugged.
   burner's adapter check starved by the box's `status` polls), fixed.
   A bump that is not an unplug (a read error, adapter still there) left
   the IN pipe halted and hung the burner (FX2 replies piled up, 120 s
-  write timeouts): the transport now clears the halt (findings).
+  write timeouts): the transport now clears the halt (findings). The
+  stock firmware's I2C loops wait without a time limit, so the burner
+  reads the boot EEPROM once per adapter place and keeps the image
+  (read again only if the RAM differs from it); Windows not yet.
   WSL drops the USB/IP attachment when it stops its VM after an idle
   minute: `usbipd attach --wsl --busid 1-3` again.
+- **Extension v0.28: recovery from a halted pipe on Windows** (2026-12-06,
+  owner's design): a failed bulk transfer halts Windows' end of the pipe
+  and USB2LPT.SYS cannot reset it (an injected EP6 STALL hung the shim:
+  120 s per send). The FX2's main loop keeps running then (it serves
+  control requests itself, and takes no EP2 packet while EP6 is full), so
+  the main-loop hook now watches DISCON: the shim sets it by an A3h write
+  (only with its own extension 0.28+ hooked in, on the known stock
+  build), the hook waits 100 ms (TENTATIVE; holds the main loop, or the
+  stock firmware would sleep on the suspend request), resets the stock USB
+  state and reconnects; Windows builds new pipes and the shim goes on as
+  after a bump (shim spec 4.4.1 "Reconnecting", 5.8). Injected stall
+  during LT48 stress: back in 0.78 s, one failed transfer. A pipe halted
+  before a process opens the adapter still hangs the extension load.
 
 ## Next steps
 

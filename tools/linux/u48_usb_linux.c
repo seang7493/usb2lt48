@@ -181,6 +181,55 @@ static int check_stock(U48UsbLinux *u, int known_build, int read_eeprom, char *w
     return 0;
 }
 
+/* The boot EEPROM's image, read once per adapter place for the life of
+   the process. The stock firmware reads the EEPROM over I2C in loops that
+   wait without a time limit, so a read that meets a stuck I2C bus hangs
+   the FX2 until it is unplugged; every read avoided is a chance less. */
+static struct {
+    char instance[40];
+    int known_build;
+    U48StockImage stock;
+} kept;
+static int kept_valid;
+
+/* check_stock at a connection, with the kept image if there is one for
+   this place. Another adapter may have been plugged in there, so a RAM
+   that differs from the kept image is compared again with a fresh read of
+   the EEPROM before anything is called damaged. */
+static int check_stock_kept(U48UsbLinux *u, int known_build, char *why, int why_size)
+{
+    const char *here = usb2lpt_linux_instance();
+    char text[300];
+    unsigned differences = 0;
+    int r;
+    if (kept_valid && kept.known_build == known_build && strcmp(kept.instance, here) == 0) {
+        u->stock = kept.stock;
+        u->stock_known = known_build;
+        u->stock_ready = 1;
+        r = u48_stock_compare(u->h, &u->stock, known_build, &differences, text, sizeof text);
+        if (r == 1) {
+            LOG(("u48: stock firmware matches the EEPROM image kept from %s (%u bytes; EEPROM not read)\n",
+                 here, u->stock.bytes));
+            return 1;
+        }
+        if (r == -1) {
+            LOG(("u48: %s\n", text));
+            return 1;
+        }
+        LOG(("u48: the stock firmware differs from the kept EEPROM image (%s); reading the EEPROM again\n",
+             text));
+    }
+    kept_valid = 0;
+    if (!check_stock(u, known_build, 1, why, why_size)) return 0;
+    if (u->stock_ready) {
+        snprintf(kept.instance, sizeof kept.instance, "%s", here);
+        kept.known_build = known_build;
+        kept.stock = u->stock;
+        kept_valid = 1;
+    }
+    return 1;
+}
+
 /* ---- Connecting and losing the adapter --------------------------------------------- */
 /* Opens the adapter at u->instance ("" the first free one), checks its
    firmware, loads the extension unless the same one is there, and posts
@@ -207,7 +256,7 @@ static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
                  "(USB2LPT2 of 2011-09-22).");
         goto fail;
     }
-    if (!check_stock(u, known_build == 1, 1, why, why_size)) {
+    if (!check_stock_kept(u, known_build == 1, why, why_size)) {
         reason = U48L_FIRMWARE_MODIFIED;
         goto fail;
     }

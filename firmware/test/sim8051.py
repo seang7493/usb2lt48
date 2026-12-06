@@ -49,6 +49,9 @@ PIN_BUSY_BIT = 0xB7             # IOD.7
 USBCS = 0xE680
 GPIFIDLECTL = 0xE6C2
 USBCS_HSM = 0x80
+USBCS_DISCON = 0x08
+USBCS_RENUM = 0x02
+USBIRQ = 0xE65D
 EP6FIFOBUF = 0xF800
 RESET_DIAG = 0x3F00          # extension: LT48_RESET diagnostics in XRAM
 RESET_DIAG_LEN = 10
@@ -89,6 +92,9 @@ class CPU:
         self.packet_in = []             # bytes read through XAUTODAT1
         self.xdata = bytearray(0x10000)
         self.high_speed = True
+        self.discon = False             # USBCS.DISCON: off the bus
+        self.usbcs_writes = []          # (cycles, value) of every USBCS write
+        self.usbirq_writes = []         # (cycles, value) of every USBIRQ write
         self.cycles = 0
         self.timer_cycles = 0           # cycles not yet counted by timer 0
         self.hw = None                  # sim_hw.Hardware, if the pins are modelled
@@ -199,13 +205,21 @@ class CPU:
     def movx_read_dptr(self):
         if self.dptr < 0x4000:                     # the FX2's program RAM (16 KB)
             return self.code[self.dptr]
-        if self.dptr == USBCS:
-            return USBCS_HSM if self.high_speed else 0
+        if self.dptr == USBCS:          # RENUM: the stock firmware answers requests
+            return ((USBCS_HSM if self.high_speed else 0) | USBCS_RENUM
+                    | (USBCS_DISCON if self.discon else 0))
         if self.dptr == GPIFIDLECTL and self.hw:
             return self.hw.idlectl
         raise Exception("movx read from %04X" % self.dptr)
 
     def movx_write_dptr(self, v):
+        if self.dptr == USBCS:
+            self.usbcs_writes.append((self.cycles, v))
+            self.discon = bool(v & USBCS_DISCON)
+            return
+        if self.dptr == USBIRQ:
+            self.usbirq_writes.append((self.cycles, v))
+            return
         if self.dptr == GPIFIDLECTL and self.hw:
             self.hw.idlectl = v
             return

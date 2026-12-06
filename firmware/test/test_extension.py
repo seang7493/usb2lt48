@@ -1221,6 +1221,70 @@ check("the board was not power-cycled", (hw.power_ons, hw.power_offs), (1, 0))
 check("diagnostics: 1 attempt", reset_diag()[:2], (1, SUCCESS))
 t("leave", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
 check_stock_pins("after leaving")
+# -----------------------------------------------------------------------------
+# Reconnecting: the PC sets DISCON; the main-loop hook clears it after the hold
+HOLD_US = (sym["RECONNECT_HOLD_STEPS"] - 1) * 64
+
+
+def reconnect_pass():
+    """Set DISCON as the PC does, with the stock firmware configured at high
+    speed, and run one main-loop pass. Returns the microseconds until DISCON
+    was cleared, or None."""
+    cpu.iram[sym["STOCK_CONFIGURATION"]] = 1
+    cpu.set_bit(sym["STOCK_HIGH_SPEED"], 1)
+    cpu.usbcs_writes.clear()
+    cpu.usbirq_writes.clear()
+    cpu.discon = True
+    start = cpu.cycles
+    main_loop_pass(cpu, gap_us=0)
+    if cpu.discon or not cpu.usbcs_writes:
+        return None
+    return (cpu.usbcs_writes[-1][0] - start) / 12
+
+
+def check_reconnected(us):
+    report(us is not None and HOLD_US <= us <= HOLD_US + 200,
+           "connected again after the hold (%d us)" % HOLD_US, "%s us" % us)
+    check("one USBCS write: DISCON cleared, RENUM kept",
+          [v for _, v in cpu.usbcs_writes], [0x82])
+    check("old USB interrupt requests cleared first",
+          ([v for _, v in cpu.usbirq_writes],
+           cpu.usbirq_writes and cpu.usbirq_writes[0][0] <= cpu.usbcs_writes[0][0]), ([0xFF], True))
+    check("stock firmware not configured, full speed until HSGRANT",
+          (cpu.iram[sym["STOCK_CONFIGURATION"]], cpu.bit(sym["STOCK_HIGH_SPEED"])), (0, 0))
+
+
+group("Reconnecting outside the mode")
+main_loop_for(200)
+check("no USBCS write while DISCON is clear", cpu.usbcs_writes, [])
+check_reconnected(reconnect_pass())
+main_loop_for(200)
+check("nothing more on the next passes", (cpu.usbcs_writes[1:], cpu.usbirq_writes[1:]), ([], []))
+t("still answers", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+
+group("Reconnecting in the pin mode with the Driver Board powered", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+checks_before = hw.checks
+check_reconnected(reconnect_pass())
+report(hw.checks - checks_before >= HOLD_US // 1100,
+       "the Driver Board checked about once a millisecond while off the bus",
+       "%d checks" % (hw.checks - checks_before))
+check("still powered, in the mode", (var("mode_flags"), hw.out["power"], hw.power_offs), (ENTER | POWER, 1, 0))
+check_idle_signals("after reconnecting")
+t("a transfer after reconnecting (NOP)", data(opcode(FINAL_WAIT, command=ALL_COMMAND), 2, 1, [0x00]),
+  reply(SUCCESS, 2, 1))
+t("leave", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
+check_stock_pins("after leaving")
+
+group("Reconnecting: the Driver Board goes while off the bus", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+cpu.iram[sym["STOCK_CONFIGURATION"]] = 1
+cpu.discon = True
+hw.board = "absent"
+main_loop_pass(cpu, gap_us=0)
+check("switched off at once, DISCON cleared after the hold",
+      (hw.out["power"], var("mode_flags"), cpu.discon), (0, ENTER, False))
+check_idle_signals("after the board went")
 check_hardware()
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
 sys.exit(0 if failures == 0 else 1)

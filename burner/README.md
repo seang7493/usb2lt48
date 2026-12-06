@@ -75,11 +75,19 @@ looks at it 10 times a second: when it goes, `adapter_gone`; when it is
 back at the same place (not under the lost device's USB address, which
 is forgotten once nothing is listed there, or after 2 s) and has stayed there for
 0.5 s without a gap, the burner opens it again, compares the stock firmware
-with the boot EEPROM, loads the extension if it is not there (a real
+with the boot EEPROM (with the image it kept, below), loads the extension if it is not there (a real
 unplug loses it), and sends `adapter_back`. A request finding it back
 first does the same. The next transfer enters the mode again by itself.
 The shim's remote back end asks Retry / Ignore on NO_ADAPTER and after
 `adapter_lost` (`shim/README.md`, "Two back ends").
+
+The boot EEPROM is read once per adapter place for the life of the
+burner: later claims and reconnections compare the RAM with the image it
+kept (log: "EEPROM not read"). If the RAM differs from it (another adapter
+plugged in at that place, say), the EEPROM is read again before the
+firmware is called damaged. The reason: the stock firmware reads the
+EEPROM over I2C in loops without a time limit, so a read that meets a
+stuck I2C bus hangs the FX2 until it is unplugged (findings).
 
 Under WSL an unplugged adapter is detached from Linux; to have it
 attached again when it is plugged in, keep

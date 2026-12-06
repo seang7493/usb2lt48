@@ -273,6 +273,20 @@ the adapter with an XRAM read; if it has gone:
    boxes come; the adapter is looked for quietly at most once a second and
    picked up when it is plugged in again.
 
+**A halted pipe** (the adapter still there): after a failed bulk transfer
+Windows halts its end of the pipe, and USB2LPT.SYS cannot reset it, so
+every later read or write on it would hang (a send for its 120 s timeout,
+over and over). So when a transfer fails, or a receive times out with a
+reply waiting in the FX2 (EP6CS not empty) that does not come within
+200 ms more, and the adapter still answers XRAM reads, the shim sets
+DISCON in USBCS (`reconnect_halted` in `u48_usb.c`; shim spec 4.4.1,
+"Reconnecting"). The adapter leaves the bus at once; extension 0.28 and
+later connect it again 100 ms later, Windows builds the device again with
+new pipes, and the shim carries on as in step 1 above. Only with its own
+extension (0.28 on) hooked in, on the known stock firmware: without it
+nothing would clear DISCON. Tried with a STALL injected into EP6 during
+the LT48 stress test: back in 0.78 s, one failed transfer.
+
 To the application a USB fault looks like a pulled parallel cable: the
 transfer that hit it ends with the timeout code of the first wait whose
 strobe is not confirmed (RequestSize, BufferPtr and ResumeData as for a

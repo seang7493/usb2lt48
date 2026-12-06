@@ -34,6 +34,16 @@
  * A transfer that finds it still gone looks for it and asks as above, but
  * without saying that anything failed, and runs if it comes back. After a
  * reconnection, prepare tells the session to enter the mode again.
+ *
+ * Halted pipes: after a failed bulk transfer (a STALL, or a transfer
+ * corrupted by a bumped cable) Windows halts its end of the pipe until the
+ * driver resets it, which USB2LPT.SYS never does: every read and write on
+ * it would hang. With the adapter still there, a failed transfer, or a
+ * timeout with a reply waiting in the FX2, is taken for a halted pipe: if
+ * our extension (0.28 or later) is hooked in, the shim sets DISCON and the
+ * extension connects the adapter again 100 ms later (shim spec 4.4.1,
+ * "Reconnecting"). Windows builds the device again with new pipes, and it
+ * goes on as after a bumped cable.
  */
 #include "u48_usb.h"
 #include "usb2lpt_dev.h"
@@ -51,6 +61,16 @@
 #define SEARCH_STEP_MS 250
 #define IGNORED_RETRY_MS 1000       /* after Ignore: look again at most this often */
 #define MAX_ADAPTERS 8
+#define LATE_REPLY_MS 200           /* a reply waiting in the FX2 after a timeout */
+#define GONE_WAIT_MS 3000           /* after setting DISCON: the adapter leaves the bus */
+
+/* FX2 registers, read and written through IOCTL_VLPT_Xram* */
+#define FX2_USBCS 0xE680
+#define USBCS_DISCON 0x08           /* the D+ pull-up off: disconnected */
+#define USBCS_KEEP 0x06             /* NOSYNSOF and RENUM, written back as they are */
+#define FX2_EP6CS 0xE6A5            /* the reply endpoint */
+#define EP6CS_EMPTY 0x04
+#define EXT_RECONNECTS 0x001C       /* the extension version that clears DISCON (0.28) */
 
 #define LOG(args) do { if (u48_log) u48_log args; } while (0)
 
@@ -664,6 +684,48 @@ void u48_usb_idle(U48Usb *u)
     idle_note(u, text);
 }
 
+/* A bulk pipe that Windows has halted (see the top of this file): makes the
+   adapter leave the bus and come back through the extension. Only with our
+   extension hooked in (0.28 on: without it nothing would ever clear DISCON)
+   on the known stock firmware (the extension resets its USB variables).
+   Returns 1 if the adapter has left the bus: lost_adapter's search follows. */
+static int reconnect_halted(U48Usb *u, const char *what)
+{
+    BYTE usbcs, b;
+    DWORD start;
+    if (!stock_known || extension.version < EXT_RECONNECTS || !u48_ext_matches(u->h, &extension)) {
+        LOG(("u48: %s with the adapter still there; the extension cannot reconnect it\n", what));
+        return 0;
+    }
+    if (!usb2lpt_xram_read(u->h, FX2_USBCS, &usbcs, 1)) return 0;
+    LOG(("u48: %s with the adapter still there: a halted pipe; reconnecting the adapter\n", what));
+    usbcs = (BYTE)((usbcs & USBCS_KEEP) | USBCS_DISCON);
+    usb2lpt_xram_write(u->h, FX2_USBCS, &usbcs, 1);     /* may fail: the adapter leaves during it */
+    start = GetTickCount();
+    do {
+        if (!usb2lpt_xram_read(u->h, 0x0006, &b, 1)) return 1;
+        Sleep(20);
+    } while (GetTickCount() - start < GONE_WAIT_MS);
+    LOG(("u48: the adapter did not leave the bus\n"));
+    return 0;
+}
+
+/* After a receive that failed (r < 0) or timed out (r = 0) with the adapter
+   still there: is the IN pipe halted? A failed read halts it; after a
+   timeout it is halted if a reply waits in the FX2 and still does not come.
+   A late reply is returned (1 with the reply). Returns -2 for a halted pipe,
+   else r. */
+static int check_halted_in(U48Usb *u, int r, u8 *reply, int *len)
+{
+    BYTE cs;
+    if (r == 0) {
+        if (!usb2lpt_xram_read(u->h, FX2_EP6CS, &cs, 1) || (cs & EP6CS_EMPTY)) return 0;
+        r = receive_one(u, reply, len, LATE_REPLY_MS);
+        if (r == 1) return 1;
+    }
+    return -2;
+}
+
 /* ---- The transport ------------------------------------------------------------------ */
 static int usb_send(void *ctx, const u8 *packet, int len)
 {
@@ -680,13 +742,14 @@ static int usb_send(void *ctx, const u8 *packet, int len)
         if (WaitForSingleObject(u->write_ov.hEvent, WRITE_TIMEOUT_MS) != WAIT_OBJECT_0) {
             abort_pipe(u, 0);
             WaitForSingleObject(u->write_ov.hEvent, ABORT_WAIT_MS);
-            if (adapter_gone(u, 0)) lost_adapter(u, 0);
+            if (adapter_gone(u, 0) || reconnect_halted(u, "a send timed out")) lost_adapter(u, 0);
             return 0;
         }
         if (GetOverlappedResult(u->h, &u->write_ov, &n, FALSE)) return 1;
         err = GetLastError();
     }
     if (adapter_gone(u, err)) lost_adapter(u, err);
+    else if (reconnect_halted(u, "sending failed")) lost_adapter(u, 0);
     return 0;
 }
 
@@ -698,8 +761,16 @@ static int usb_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
     r = receive_one(u, reply, len, timeout_ms);
     if (r != 1) {
         DWORD err = r < 0 ? GetLastError() : 0;
+        int halted;
         if (adapter_gone(u, err)) {
             lost_adapter(u, err);
+            return -1;
+        }
+        halted = check_halted_in(u, r, reply, len);
+        if (halted == 1) return 1;                              /* a late reply */
+        if (halted == -2
+            && reconnect_halted(u, r < 0 ? "receiving failed" : "no reply, one waiting in the FX2")) {
+            lost_adapter(u, 0);
             return -1;
         }
     }

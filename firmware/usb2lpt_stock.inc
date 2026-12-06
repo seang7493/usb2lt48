@@ -86,6 +86,12 @@ OPC_CLR_BIT     EQU     0C2h
 OPC_CPL_BIT     EQU     0B2h
 OPC_MOV_BIT_C   EQU     92h
 
+; ---- Stock variables a USB reconnection resets (as after power-up) -----------
+STOCK_CONFIGURATION DATA 21h    ; 0 = not configured: then it does not go to
+                                ; sleep on a USB suspend request
+STOCK_HIGH_SPEED BIT    18h     ; which descriptors it gives the PC; set on
+                                ; HSGRANT, not cleared by a USB reset
+
 ; ---- Internal RAM ----------------------------------------------------------------
 ; The stock firmware's variables: 20h..29h (bit-addressable) and 30h..5Fh;
 ; its stack starts at 80h (SP = 7Fh). It clears 01h..7Fh at power-up.

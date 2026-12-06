@@ -84,6 +84,8 @@
 ;             if it made none (version 0.26).
 ;             SequenceNumbers must count up, else SEQUENCE_ERROR; the
 ;             ArrayTest count is one djnz count throughout (version 0.27).
+;             A DISCON written by the PC is cleared again after 100 ms,
+;             as a replug would be (version 0.28).
 ;             In LOOPBACK as in version 0.4. On the pins: NO_DRIVER_BOARD
 ;             unless the Driver Board is powered, LT48_UNPOWERED while the
 ;             LT48 is off; both are also checked while waiting for Busy.
@@ -115,7 +117,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     001Bh   ; version 0.27 (high byte major, low byte minor)
+EXT_VERSION     EQU     001Ch   ; version 0.28 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -431,6 +433,16 @@ POWER_GOOD_CHECKS   EQU SET_POWER_GOOD_CHECKS
 POWER_GOOD_CHECKS   EQU 521
         ENDIF
 
+; Reconnecting (protocol spec, section 4.4.1, "Reconnecting"): after the PC
+; sets DISCON in USBCS, the adapter stays off the bus for at least 100 ms
+; (TENTATIVE), then connects again. The hub sees the detach at once; the time
+; only has to let the PC finish with the old device.
+        IFDEF SET_RECONNECT_HOLD_STEPS  ; for experiments
+RECONNECT_HOLD_STEPS EQU SET_RECONNECT_HOLD_STEPS
+        ELSE
+RECONNECT_HOLD_STEPS EQU 1564   ; timer steps: at least 1563 x 64 us = 100 ms
+        ENDIF
+
 ; LT48 hard reset (ChangeOperatingMode LT48_RESET; parallel interface spec,
 ; section 5.3). nReset may reset the LT48's peripherals without its MCU, so
 ; each attempt is confirmed: a NOP after the pulses must keep Busy high
@@ -687,14 +699,23 @@ special_function:
 
 ; -----------------------------------------------------------------------------
 ; on_main_loop - entry from the stock firmware's main loop, on every pass.
+; If the PC has set DISCON, connects the adapter again after a while
+; (reconnect, second page; protocol spec, section 4.4.1, "Reconnecting").
 ; In the pin mode puts the stock firmware's LED states on the pins, and checks
 ; the powered Driver Board about once a millisecond (protocol spec, section
 ; 4.4.1, "Monitoring while powered").
-; Uses: A, R0
-; Time: 9 cycles plus the return outside the pin mode, 18 more for the LEDs,
+; Uses: A, B, DPTR, R0, R6, R7 (the stock main loop keeps nothing in them
+; from one pass to the next)
+; Time: 18 cycles plus the return outside the pin mode (9 of them for the
+; DISCON check), 18 more for the LEDs,
 ; 13 more while no check is due; a check takes about 5 us.
 ; -----------------------------------------------------------------------------
 on_main_loop:
+        mov     DPTR, #USBCS
+        movx    A, @DPTR
+        jnb     ACC.BIT_DISCON, main_loop_leds
+        ljmp    reconnect               ; in the second page
+main_loop_leds:
         jnb     LEDS_TAKEN, main_loop_board
         lcall   show_leds               ; in the second page
 main_loop_board:
@@ -2991,6 +3012,62 @@ led_address:
         movc    A, @A+DPTR
         mov     DPL, A
         pop     DPH
+        ret
+
+; -----------------------------------------------------------------------------
+; reconnect - the PC has set DISCON in USBCS (the adapter is off the bus):
+; stay off for RECONNECT_HOLD_STEPS, then connect again (protocol spec,
+; section 4.4.1, "Reconnecting"). The PC uses this when its end of a bulk
+; pipe is halted and its driver cannot clear the halt: the PC then builds the
+; device again with new pipes. Everything else stays as it is: the extension,
+; its mode and the pins.
+; Holds the stock main loop while off the bus: with no SOFs the FX2 raises a
+; USB suspend request, and a configured stock firmware would put the 8051 to
+; sleep on it, with nothing left to clear DISCON. Before connecting again the
+; stock firmware's USB state is set as after power-up (as usb_speed.a51
+; does): not configured, full speed until HSGRANT, no old USB interrupt
+; requests. The powered Driver Board is still checked while waiting.
+; In:  entered by ljmp from on_main_loop; returns to the stock main loop
+; Uses: A, B, DPTR, R0, R6, R7
+; -----------------------------------------------------------------------------
+reconnect:
+        lcall   start_timer             ; may run already; the stock firmware
+                                        ; does not use timer 0
+        mov     R7, #LOW(RECONNECT_HOLD_STEPS)
+        mov     R6, #HIGH(RECONNECT_HOLD_STEPS)
+        mov     last_timer_step, TH0
+reconnect_wait:
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, reconnect_time
+        lcall   monitor_if_due
+reconnect_time:
+        mov     A, TH0
+        clr     C
+        subb    A, last_timer_step
+        jz      reconnect_wait          ; no step yet
+        mov     B, A                    ; steps passed
+        add     A, last_timer_step
+        mov     last_timer_step, A
+        clr     C                       ; R6:R7 -= B
+        mov     A, R7
+        subb    A, B
+        mov     R7, A
+        mov     A, R6
+        subb    A, #0
+        mov     R6, A
+        jc      reconnect_now
+        orl     A, R7
+        jnz     reconnect_wait
+reconnect_now:
+        mov     STOCK_CONFIGURATION, #0
+        clr     STOCK_HIGH_SPEED
+        mov     DPTR, #USBIRQ
+        mov     A, #0FFh
+        movx    @DPTR, A
+        mov     DPTR, #USBCS
+        movx    A, @DPTR
+        anl     A, #(0FFh XOR USBCS_DISCON)
+        movx    @DPTR, A
         ret
 
 ; -----------------------------------------------------------------------------

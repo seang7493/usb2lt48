@@ -453,6 +453,61 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   Afterwards the adapter answered as usual (EP6CS 04h: empty, no stall;
   extension still loaded). On a native Linux host the clear should
   succeed without a re-enumeration: not tried.
+- **The stock firmware's I2C loops have no time limit** (read in the
+  USB2LPT sources): the byte routines wait for I2CS DONE and leave only
+  on BERR, and the addressing waits for a STOP to finish. The EEPROM
+  request is answered inside the control request, so an I2C transfer
+  that never finishes (a slave holding SDA low after losing step with
+  the master) hangs the 8051, and every control request after it times
+  out: what was seen after the halt test above (an EEPROM read failing
+  at 0423h, then RAM reads timing out). Not proven; what upset the bus is
+  not known. Its CLEAR_FEATURE(ENDPOINT_HALT) handling is right (EPxCS
+  from the endpoint number, STALL cleared, toggle reset through TOGCTL).
+  So the burner now reads the EEPROM once per adapter place and keeps
+  the image (`burner/README.md`): second and third claims and a
+  reconnection compared with the kept image ("EEPROM not read"). The
+  path that reads it again when the RAM differs from the kept image is
+  not tried. The Windows shim still reads it at every connection.
+- **The same stall on Windows** (2026-12-06, LT48 stress through the
+  DLL over local USB, EP6CS written 01h from a second handle 20 s in):
+  no recovery. The next read gave "no reply", every re-entry of the mode
+  failed, then every send hit the 120 s write timeout: about 4 min per
+  transfer, no Retry / Ignore box (the adapter still answered RAM reads).
+  The run ended after 14.5 min, 29,015 transfers, 11 failed; EP6CS 29h
+  afterwards (STALL, two replies waiting). USB2LPT.SYS has no request
+  that resets a pipe or sends CLEAR_FEATURE (only AbortPipe). Writing
+  00h to EP6CS from the host, as the firmware's CLEAR_FEATURE does,
+  cleared the bit (28h) but a posted read still timed out with both
+  replies left in EP6: the host side's pipe stays halted, so no fix from
+  the FX2 side alone. Only a re-enumeration (replug) recovers it.
+  Why the sends time out (read in the USB2LPT sources): the main loop
+  takes an EP2 packet only while EP6 is not full (EP2468STAT EP2E and
+  EP6F), so with both EP6 buffers waiting it takes none, EP2 fills and
+  the host's OUT transfers are NAKed. The main loop itself keeps running:
+  it polls the setup-data flag and answers control requests (A2h, A3h)
+  in `HandleSUD`, and it calls the 0036h hook every pass.
+- **Recovery by reconnecting** (2026-12-06, extension 0.28, owner's
+  design): the host can set DISCON (USBCS bit 3) with an A3h write, but
+  cannot clear it again (the adapter is off the bus), and the stock
+  firmware touches DISCON only in its start-up code. So the main-loop
+  hook watches DISCON: when set, it holds the main loop for 100 ms
+  (Timer 0, the Driver Board still checked; while off the bus the FX2
+  raises a USB suspend request, and a configured stock firmware would put
+  the 8051 to sleep on it with nothing left to clear DISCON), resets the
+  stock USB state as `usb_speed.a51` does (configuration 0, high-speed
+  flag clear, USBIRQ cleared) and clears DISCON. The shim sets it when a
+  bulk transfer fails, or a reply waits in EP6 and does not come, with
+  the adapter still answering XRAM reads. With a STALL injected into EP6
+  during the LT48 stress test (Windows, local USB, 60 s): "receiving
+  failed" at 20.060 s, the adapter gone at once, back and checked 0.78 s
+  later (EEPROM compared, extension still loaded), the failed transfer
+  returned code 2, the session entered the mode again, and the rest of the
+  run was clean (5,673 planted failing vectors reported exactly; 1
+  failure, the transfer hit). EP6CS 04h afterwards. Nothing left in the
+  endpoints caused trouble (drained on reconnecting). Not covered: a
+  pipe already halted when a process opens the adapter (the extension
+  load's leave request still hangs then, as seen on 2026-12-06 with the
+  adapter left jammed from an earlier run).
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.

@@ -64,6 +64,12 @@ BOOL usb2lpt_xram_read(HANDLE h, WORD addr, BYTE *buf, DWORD len)
     return TRUE;
 }
 
+BOOL usb2lpt_xram_write(HANDLE h, WORD addr, const BYTE *buf, DWORD len)
+{
+    (void)h; (void)addr; (void)buf; (void)len;
+    return FALSE;
+}
+
 int usb2lpt_packet_size(HANDLE h) { (void)h; return packet; }
 void usb2lpt_accept_hwids_from_environment(void) { }
 int usb2lpt_check_firmware(HANDLE h) { (void)h; return 1; }
