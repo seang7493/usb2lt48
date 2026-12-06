@@ -10,3 +10,16 @@
 #endif
 #define U48_FILE_TYPE         VFT_APP
 #include "u48_versioninfo.rci"
+#include "usb2lt48_run_res.h"
+
+#ifdef U48_LAUNCHER_WINDOWED
+/* Shown from the launcher's start until the program's first window
+   appears (usb2lt48_run.c). Dialog units, so it follows the DPI setting. */
+IDD_STARTING DIALOGEX 0, 0, 190, 42
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION
+CAPTION "USB2LT48"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    CTEXT           "Starting ...", IDC_STARTING_TEXT, 8, 16, 174, 10
+END
+#endif

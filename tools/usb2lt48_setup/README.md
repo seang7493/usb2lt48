@@ -67,6 +67,9 @@ installer, ask for elevation and install for the wrong user.
 The launcher is `shim/launcher/usb2lt48_run.c` built without a console.
 Started without arguments it finds `LT48WDR.exe` or `DatamanWDR.exe` in its
 own folder and starts it with the shim, with that folder as working directory.
+From its start until the application's first window appears (the shim's
+questions count; at most 60 s) it shows a small "Starting <Name> ..."
+window, so a slow start, under Wine for example, is not a blank screen.
 Double-clicking `<Name>.exe` in the folder works too; double-clicking the
 original exe starts it without the shim (it then reports that it cannot
 open its driver).

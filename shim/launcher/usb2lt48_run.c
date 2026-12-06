@@ -28,9 +28,14 @@
  *
  * Built twice: as a console program (usb2lt48_run.exe, for development)
  * and as a windowed one without a console (/SUBSYSTEM:WINDOWS
- * /ENTRY:mainCRTStartup; tools\build_setup.cmd), which usb2lt48_setup
- * installs beside the application under the application's name. Errors
- * are shown in a message box in both.
+ * /ENTRY:mainCRTStartup, U48_LAUNCHER_WINDOWED; tools\build_setup.cmd),
+ * which usb2lt48_setup installs beside the application under the
+ * application's name. Errors are shown in a message box in both. The
+ * windowed one shows a small "Starting NAME ..." window from its own start
+ * until the program's first window appears (or the program ends, or after
+ * 60 s), so a slow start is not a blank screen: under Wine, for example.
+ * The console one does not: it often starts console test programs, which
+ * never show a window of their own.
  *
  * Steps: start the program suspended; load usb2lt48.dll (from this
  * launcher's own directory) into it with a remote LoadLibraryA; call the
@@ -43,11 +48,111 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include "usb2lt48_run_res.h"
+
+/* ---- The "Starting ..." window (windowed launcher only) ------------------- */
+#ifdef U48_LAUNCHER_WINDOWED
+#define STARTING_MAX_MS     60000   /* gone by then whatever happens */
+#define STARTING_POLL_MS    100
+
+static HWND starting_window;
+
+static INT_PTR CALLBACK starting_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    (void)window; (void)wparam; (void)lparam;
+    return message == WM_INITDIALOG;    /* nothing to do; no close button */
+}
+
+/* Handles the window's pending messages (painting) */
+static void starting_pump(void)
+{
+    MSG msg;
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+}
+
+/* Shows "Starting NAME ...". NAME: this launcher's own file name (the
+   setup names it after the application), or the program's if the launcher
+   is still called usb2lt48_*; without ".exe". */
+static void starting_show(const char *program)
+{
+    char own[MAX_PATH], name[MAX_PATH], text[MAX_PATH + 40];
+    const char *base, *slash;
+    char *dot;
+    GetModuleFileNameA(NULL, own, sizeof own);
+    slash = strrchr(own, '\\');
+    base = slash ? slash + 1 : own;
+    if (_strnicmp(base, "usb2lt48", 8) == 0) {
+        slash = strrchr(program, '\\');
+        base = slash ? slash + 1 : program;
+    }
+    strncpy(name, base, sizeof name - 1);
+    name[sizeof name - 1] = 0;
+    dot = strrchr(name, '.');
+    if (dot && _stricmp(dot, ".exe") == 0) *dot = 0;
+
+    starting_window = CreateDialogParamA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(IDD_STARTING),
+                                         NULL, starting_proc, 0);
+    if (!starting_window) return;       /* only a nicety */
+    _snprintf(text, sizeof text, "Starting %s ...", name);
+    text[sizeof text - 1] = 0;
+    SetDlgItemTextA(starting_window, IDC_STARTING_TEXT, text);
+    ShowWindow(starting_window, SW_SHOW);
+    UpdateWindow(starting_window);
+    starting_pump();
+}
+
+static void starting_close(void)
+{
+    if (!starting_window) return;
+    DestroyWindow(starting_window);
+    starting_window = NULL;
+    starting_pump();
+}
+
+/* EnumWindows callback: stops at a visible top-level window of the process
+   *(DWORD *)param, and sets that to 0 */
+static BOOL CALLBACK find_visible_window(HWND window, LPARAM param)
+{
+    DWORD owner = 0;
+    GetWindowThreadProcessId(window, &owner);
+    if (owner != *(DWORD *)param || !IsWindowVisible(window)) return TRUE;
+    *(DWORD *)param = 0;
+    return FALSE;
+}
+
+/* Keeps the window until the program shows a window of its own (the
+   shim's questions count), ends, or STARTING_MAX_MS have passed. */
+static void starting_wait(HANDLE process, DWORD process_id)
+{
+    DWORD start = GetTickCount();
+    if (!starting_window) return;
+    AllowSetForegroundWindow(process_id);   /* its window may come to the front */
+    while (GetTickCount() - start < STARTING_MAX_MS) {
+        DWORD look_for = process_id;
+        if (MsgWaitForMultipleObjects(1, &process, FALSE, STARTING_POLL_MS, QS_ALLINPUT) == WAIT_OBJECT_0)
+            break;
+        starting_pump();
+        EnumWindows(find_visible_window, (LPARAM)&look_for);
+        if (look_for == 0) break;
+    }
+    starting_close();
+}
+#else
+static void starting_show(const char *program) { (void)program; }
+static void starting_pump(void) { }
+static void starting_close(void) { }
+static void starting_wait(HANDLE process, DWORD process_id) { (void)process; (void)process_id; }
+#endif
 
 static void fail(const char *what)
 {
     char text[400];
-    _snprintf(text, sizeof text, "%s (Win32 error %lu)", what, (unsigned long)GetLastError());
+    DWORD error = GetLastError();
+    starting_close();
+    _snprintf(text, sizeof text, "%s (Win32 error %lu)", what, (unsigned long)error);
     text[sizeof text - 1] = 0;
     fprintf(stderr, "usb2lt48_run: %s\n", text);
     MessageBoxA(NULL, text, "USB2LT48", MB_OK | MB_ICONERROR);
@@ -138,6 +243,7 @@ int main(int argc, char **argv)
         }
         if (!program) program = "LT48WDR.exe";
     }
+    starting_show(program);
     strcpy(slash, "usb2lt48.dll");
     local_dll = LoadLibraryExA(dll_path, NULL, DONT_RESOLVE_DLL_REFERENCES);
     local_install = local_dll ? GetProcAddress(local_dll, "U48_InstallHooks") : NULL;
@@ -168,6 +274,7 @@ int main(int argc, char **argv)
                               (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleA("kernel32.dll"), "LoadLibraryA"),
                               remote_path);
     VirtualFreeEx(pi.hProcess, remote_path, 0, MEM_RELEASE);
+    starting_pump();
     /* A module base is 64 KB aligned and below 2 GB. Anything else is the
        exit status of a thread that died: under Wine the first thread in a
        new process sets the process up, and if one of the program's own
@@ -208,6 +315,7 @@ int main(int argc, char **argv)
     printf("usb2lt48_run: %lu import entries hooked, starting %s\n", (unsigned long)hooks, program);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
+    starting_wait(pi.hProcess, pi.dwProcessId);
     WaitForSingleObject(pi.hProcess, INFINITE);
     CloseHandle(pi.hProcess);
     return 0;

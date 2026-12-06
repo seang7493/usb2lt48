@@ -172,8 +172,38 @@ static int process_reset_done;  /* the LT48 was reset (or the reset given
 #define CONTROL_NRESET      0x02
 
 static FILE *log_file;
+static ULONGLONG process_created;   /* FILETIME units (100 ns), 0 if unknown */
+static int log_mid_line;            /* the last text written did not end a line */
 
-/* A line for the text log and the capture (a NOTE record) */
+/* Seconds since the process was created, for the text log: shows where a
+   slow start spends its time, Wine's own start-up up to the DLL included. */
+static double log_seconds(void)
+{
+    FILETIME now;
+    ULONGLONG t;
+    if (!process_created) return 0.0;
+    GetSystemTimeAsFileTime(&now);
+    t = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    return t > process_created ? (double)(t - process_created) / 1e7 : 0.0;
+}
+
+/* Text for the log file: every line starts with the time since the
+   process was created, "[  1.234] " */
+static void log_put(const char *text)
+{
+    while (*text) {
+        const char *end = strchr(text, '\n');
+        size_t n = end ? (size_t)(end - text) + 1 : strlen(text);
+        if (!log_mid_line) fprintf(log_file, "[%7.3f] ", log_seconds());
+        fwrite(text, 1, n, log_file);
+        log_mid_line = !end;
+        text += n;
+    }
+    fflush(log_file);
+}
+
+/* A line for the text log and the capture (a NOTE record; capture records
+   carry their own times) */
 static void log_printf(const char *format, ...)
 {
     char line[1024];
@@ -183,10 +213,7 @@ static void log_printf(const char *format, ...)
     _vsnprintf(line, sizeof line - 1, format, ap);
     va_end(ap);
     line[sizeof line - 1] = 0;
-    if (log_file) {
-        fputs(line, log_file);
-        fflush(log_file);
-    }
+    if (log_file) log_put(line);
     u48_capture_note(line);
 }
 
@@ -254,6 +281,11 @@ void u48_driver_if_init(void)
     lock_ready = 1;
     if (GetEnvironmentVariableA("USB2LT48_LOG", path, sizeof path) && path[0])
         log_file = fopen(path, "a");
+    {
+        FILETIME created, unused1, unused2, unused3;
+        if (GetProcessTimes(GetCurrentProcess(), &created, &unused1, &unused2, &unused3))
+            process_created = ((ULONGLONG)created.dwHighDateTime << 32) | created.dwLowDateTime;
+    }
     if (GetEnvironmentVariableA("USB2LT48_PASSTHROUGH", path, sizeof path) && path[0] && strcmp(path, "0")) {
         passthrough = 1;
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
@@ -262,8 +294,13 @@ void u48_driver_if_init(void)
     if (log_file || u48_capture_on()) {
         HANDLE f;
         DWORD size = 0;
+        SYSTEMTIME st;
         u48_log = log_printf;
-        log_printf("---- USB2LT48 shim %s loaded%s\n", U48_VER_FULL, u48_capture_on() ? " (capturing)" : "");
+        GetLocalTime(&st);
+        log_printf("---- USB2LT48 shim %s loaded%s, %04u-%02u-%02u %02u:%02u:%02u "
+                   "(times: seconds since the program started)\n",
+                   U48_VER_FULL, u48_capture_on() ? " (capturing)" : "",
+                   st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         if (passthrough)
             log_printf("Pass-through: %s goes to the real driver, recorded; the USB2LPT adapter is not used\n",
                        passthrough_name);

@@ -50,6 +50,10 @@ description.
 
 Set `USB2LT48_LOG` to a file name to log every IOCTL and transfer type
 with its results, and what the shim does with the adapter and the extension.
+Every line starts with the seconds since the program's process was created
+(`[  0.874]`; the first line also gives the date and time), so a slow start
+shows where it waits: the first line's time is what came before the DLL
+(the program starting, or Wine's own start-up).
 
 ## Capture files
 

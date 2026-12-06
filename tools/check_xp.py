@@ -47,6 +47,7 @@ XP_API = {
         UnhandledExceptionFilter VirtualAllocEx VirtualFreeEx VirtualProtect VirtualQuery WaitForSingleObject
         WideCharToMultiByte WriteConsoleW WriteFile WriteProcessMemory lstrcmpA
         GetModuleHandleExW InitializeSListHead InterlockedFlushSList
+        GetLocalTime GetProcessTimes
         DecodePointer EncodePointer
     """,                        # last line: XP SP2
     "advapi32.dll": """
@@ -64,6 +65,9 @@ XP_API = {
     "user32.dll": """
         CallNextHookEx GetActiveWindow GetClassNameA MessageBoxA PostMessageA SetDlgItemTextA
         SetWindowsHookExA UnhookWindowsHookEx
+        AllowSetForegroundWindow CreateDialogParamA DestroyWindow DispatchMessageA EnumWindows
+        GetWindowThreadProcessId IsWindowVisible MsgWaitForMultipleObjects PeekMessageA
+        ShowWindow TranslateMessage UpdateWindow
     """,
     "version.dll": "GetFileVersionInfoA GetFileVersionInfoSizeA VerQueryValueA",
 }
