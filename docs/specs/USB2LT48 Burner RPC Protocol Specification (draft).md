@@ -541,5 +541,6 @@ T.B.D.:
 - Capture: how the client and the burner record this protocol in pcapng,
   beside the driver interface records. Wireshark has no MessagePack-RPC
   dissector of its own (T.B.C.); our Lua dissector could decode it.
-- The shim's C client: MPack (MIT), its imports to be checked against
-  the XP list (`tools/check_xp.py`).
+- The shim's C client is written (our own MessagePack codec, Winsock
+  functions XP has); how it chooses between a burner and local USB is in
+  `shim/README.md` for now.

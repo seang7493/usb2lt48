@@ -3,22 +3,44 @@
  */
 #include "u48_client.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+/* Winsock 2 (ws2_32.dll): only functions Windows XP has */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET Socket;
+typedef int SockResult;
+#define NO_SOCKET           INVALID_SOCKET
+#define close_socket        closesocket
+#define SEND_FLAGS          0
+#define last_socket_error() WSAGetLastError()
+#define interrupted(e)      ((e) == WSAEINTR)
+#else
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+typedef int Socket;
+typedef ssize_t SockResult;
+#define NO_SOCKET           (-1)
+#define close_socket        close
+#define SEND_FLAGS          MSG_NOSIGNAL    /* a closed link is an error, not SIGPIPE */
+#define last_socket_error() errno
+#define interrupted(e)      ((e) == EINTR)
+#endif
 
 #define CLIENT_MAX_MESSAGE (1u << 20)
 #define FIRST_LIMIT 65536               /* the burner's limit until hello (draft 3) */
 
 struct U48Client {
-    int fd;
+    Socket fd;
+    int link_failed;                    /* sending or receiving failed: give up */
     uint32_t next_msgid;
     uint32_t burner_max;
     unsigned char *buf;                 /* bytes received, not yet taken */
@@ -26,11 +48,12 @@ struct U48Client {
 };
 
 /* ---- Link ----------------------------------------------------------------------- */
-static int send_all(int fd, const unsigned char *p, size_t n)
+static int send_all(Socket fd, const unsigned char *p, size_t n)
 {
     while (n > 0) {
-        ssize_t r = send(fd, p, n, MSG_NOSIGNAL);
-        if (r < 0 && errno == EINTR) continue;
+        int chunk = n > 0x40000000u ? 0x40000000 : (int)n;
+        SockResult r = send(fd, (const char *)p, chunk, SEND_FLAGS);
+        if (r < 0 && interrupted(last_socket_error())) continue;
         if (r <= 0) return 0;
         p += r;
         n -= (size_t)r;
@@ -44,8 +67,8 @@ static int send_all(int fd, const unsigned char *p, size_t n)
 static size_t next_message(U48Client *c)
 {
     for (;;) {
-        size_t n;
-        ssize_t got;
+        size_t n, room;
+        SockResult got;
         int r = mp_measure(c->buf, c->have, &n);
         if (r == 1) return n;
         if (r < 0 || c->have > CLIENT_MAX_MESSAGE) return 0;
@@ -56,8 +79,9 @@ static size_t next_message(U48Client *c)
             c->buf = p;
             c->cap = ncap;
         }
-        got = recv(c->fd, c->buf + c->have, c->cap - c->have, 0);
-        if (got < 0 && errno == EINTR) continue;
+        room = c->cap - c->have;
+        got = recv(c->fd, (char *)c->buf + c->have, room > 0x40000000u ? 0x40000000 : (int)room, 0);
+        if (got < 0 && interrupted(last_socket_error())) continue;
         if (got <= 0) return 0;
         c->have += (size_t)got;
     }
@@ -85,6 +109,10 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
     int ok;
 
     memset(r, 0, sizeof *r);
+    if (c->link_failed) {
+        snprintf(r->text, sizeof r->text, "the link to the burner failed earlier");
+        return 0;
+    }
     mp_w_init(&w);
     mp_w_array(&w, 4);
     mp_w_int(&w, 0);
@@ -100,6 +128,7 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
     ok = send_all(c->fd, w.p, w.len);
     mp_w_free(&w);
     if (!ok) {
+        c->link_failed = 1;
         snprintf(r->text, sizeof r->text, "the link to the burner failed (sending)");
         return 0;
     }
@@ -107,6 +136,7 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
         size_t n = next_message(c);
         MpVal *m;
         if (!n) {
+            c->link_failed = 1;
             snprintf(r->text, sizeof r->text, "the link to the burner failed (receiving)");
             return 0;
         }
@@ -153,11 +183,23 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     U48Client *c;
     MpWriter w;
     U48Reply r;
-    int one = 1;
+    int one = 1, error;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        snprintf(why, (size_t)why_size, "Winsock could not be started");
+        return NULL;
+    }
+#endif
 
     c = calloc(1, sizeof *c);
-    if (!c) return NULL;
-    c->fd = -1;
+    if (!c) {
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return NULL;
+    }
+    c->fd = NO_SOCKET;
     c->burner_max = FIRST_LIMIT;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
@@ -165,23 +207,29 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     snprintf(service, sizeof service, "%d", port);
     if (getaddrinfo(host, service, &hints, &ai) != 0) {
         snprintf(why, (size_t)why_size, "burner address %s not found", host);
-        free(c);
+        u48c_close(c);
         return NULL;
     }
-    for (p = ai; p && c->fd < 0; p = p->ai_next) {
+    error = 0;
+    for (p = ai; p && c->fd == NO_SOCKET; p = p->ai_next) {
         c->fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-        if (c->fd >= 0 && connect(c->fd, p->ai_addr, p->ai_addrlen) != 0) {
-            close(c->fd);
-            c->fd = -1;
+        if (c->fd != NO_SOCKET && connect(c->fd, p->ai_addr, (int)p->ai_addrlen) != 0) {
+            error = last_socket_error();
+            close_socket(c->fd);
+            c->fd = NO_SOCKET;
         }
     }
     freeaddrinfo(ai);
-    if (c->fd < 0) {
-        snprintf(why, (size_t)why_size, "no burner at %s:%d (%s)", host, port, strerror(errno));
-        free(c);
+    if (c->fd == NO_SOCKET) {
+#ifdef _WIN32
+        snprintf(why, (size_t)why_size, "no burner at %s:%d (Winsock error %d)", host, port, error);
+#else
+        snprintf(why, (size_t)why_size, "no burner at %s:%d (%s)", host, port, strerror(error));
+#endif
+        u48c_close(c);
         return NULL;
     }
-    setsockopt(c->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(c->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 
     mp_w_init(&w);
     mp_w_array(&w, 1);
@@ -213,9 +261,36 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
 void u48c_close(U48Client *c)
 {
     if (!c) return;
-    if (c->fd >= 0) close(c->fd);
+    if (c->fd != NO_SOCKET) close_socket(c->fd);
     free(c->buf);
     free(c);
+#ifdef _WIN32
+    WSACleanup();                       /* one for the WSAStartup in u48c_connect */
+#endif
+}
+
+int u48c_link_failed(const U48Client *c)
+{
+    return c->link_failed;
+}
+
+int u48c_set_timeout(U48Client *c, int tt, u32 timeout, char *problem, int problem_size)
+{
+    MpWriter w;
+    U48Reply r;
+    int ok;
+    if (problem && problem_size) problem[0] = 0;
+    mp_w_init(&w);
+    mp_w_array(&w, 3);
+    mp_w_int(&w, tt);
+    mp_w_map(&w, 1);
+    mp_w_str(&w, "ConfigTimeout"); mp_w_int(&w, timeout);
+    mp_w_bin(&w, NULL, 0);
+    ok = u48c_call(c, "transfer", &w, &r) && !r.code;
+    if (!ok && problem) snprintf(problem, (size_t)problem_size, "transfer TT %02X: %s (code %d)", tt, r.text, r.code);
+    mp_w_free(&w);
+    u48c_reply_free(&r);
+    return ok;
 }
 
 /* ---- Transfers ------------------------------------------------------------------------- */

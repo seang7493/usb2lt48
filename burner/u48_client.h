@@ -7,7 +7,8 @@
  * leaves the same results in it, so a caller can switch between running the
  * session in-process and running it in the burner.
  *
- * POSIX sockets for now (Linux); a Winsock build for the shim comes later.
+ * POSIX sockets on Linux, Winsock 2 on Windows (the shim's remote back
+ * end; ws2_32.dll, functions Windows XP has).
  */
 #ifndef U48_CLIENT_H
 #define U48_CLIENT_H
@@ -17,9 +18,20 @@
 
 typedef struct U48Client U48Client;
 
+/* Status codes in an error response (draft, section 4) */
+enum {
+    U48C_BAD_MESSAGE = 1, U48C_UNKNOWN_METHOD, U48C_VERSION_MISMATCH, U48C_BAD_STATE,
+    U48C_NO_ADAPTER, U48C_IN_USE, U48C_FIRMWARE_UNKNOWN, U48C_FIRMWARE_MODIFIED,
+    U48C_EXTENSION_FAILED, U48C_TOO_LARGE, U48C_NOT_FOUND, U48C_INTERNAL, U48C_REFUSED
+};
+
 /* Connects and says hello. NULL on failure, with the reason in why. */
 U48Client *u48c_connect(const char *host, int port, const char *name, char *why, int why_size);
 void u48c_close(U48Client *c);
+
+/* 1 once sending or receiving has failed: every later call fails at once
+   and the client is only good for u48c_close. */
+int u48c_link_failed(const U48Client *c);
 
 /* A response */
 typedef struct {
@@ -42,5 +54,9 @@ void u48c_reply_free(U48Reply *r);
    reason and the result is a timeout at the first wait, as the session
    gives when nothing can be sent. */
 u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int problem_size);
+
+/* TT 0F/2B: the timeout for the transfers that follow. 1 if the burner
+   took it; 0 with *problem (may be NULL) set if not. */
+int u48c_set_timeout(U48Client *c, int tt, u32 timeout, char *problem, int problem_size);
 
 #endif

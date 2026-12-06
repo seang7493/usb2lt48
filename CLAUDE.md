@@ -671,7 +671,17 @@ can hang until the adapter is unplugged.
   (`tools/common/u48_msgpack.c`), one client and one thread, no
   notifications or hotplug yet. `test_shim_stress --burner 48480`: 10 min,
   38.4 million strobes, no failures (60 s again on 0.4);
-  `test_burner_protocol` 30 checks pass. Next: the shim's remote back end, so Wine reaches the adapter.
+  `test_burner_protocol` 30 checks pass.
+- **The shim's remote back end** (2026-12-06, `shim/README.md`, "Two
+  back ends"): the DLL reaches a burner through `burner/u48_client.c`
+  (Winsock, XP imports reviewed: ws2_32 by ordinal). `USB2LT48_BURNER`
+  = HOST[:PORT] or `local` (launcher `--burner`); unset: the burner at
+  127.0.0.1:48480 under Wine, USB otherwise. `test_shim_hw` and 60 s of
+  LT48 stress pass through the burner from Windows and under Wine
+  (echo38 ~14.5 us per strobe); local USB unchanged. Run the burner
+  without `-v` when timing (findings). **DataMan-48 runs under Wine
+  through the burner** with the real LT48 (owner: "worked beautifully";
+  443 transfers, as on Windows).
   WSL drops the USB/IP attachment when it stops its VM after an idle
   minute: `usbipd attach --wsl --busid 1-3` again.
 

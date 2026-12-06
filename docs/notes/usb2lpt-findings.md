@@ -348,6 +348,37 @@ then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
   encodings, str/bin at every size step, nesting, every prefix of a
   message incomplete, invalid and unusual input).
 
+**The shim's remote back end** (2026-12-06, `shim/README.md`, "Two back
+ends"): the DLL reaches the burner through `burner/u48_client.c` built
+with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
+
+| Client | Bare RPC call (abort of nothing, 1000..2000 calls) | LT48 stress, 60 s, per strobe echo38 / vectors / echo23 | |
+|---|---|---|---|
+| native Linux client (`test_shim_stress --burner`) | 82 us | 11.4 / 13.8 / 305 us | no failures |
+| the DLL from Windows, through WSL's localhost relay | 292 us | 14.4 / 17.5 / 439 us | no failures, 2,739 of 2,739 planted failing vectors |
+| the DLL under Wine (Wine's Winsock on the same host) | 658 us | 14.6 / 17.9 / 450 us | no failures, 2,619 of 2,619 |
+| for comparison: the DLL over local USB on Windows (2026-12-01) | | 6.05 / 7.57 / - | |
+
+- `test_shim_hw` passes through the burner from Windows and under Wine:
+  the LT48 reset at the first KP_OPEN (~0.95 s), none on reopening, the
+  nReset write as `reset_lt48` (~0.6 s), a real timeout and its resume.
+  Under Wine the DLL picked the burner by itself (no `USB2LT48_BURNER`).
+  The local USB path on Windows passes unchanged.
+- Wine's Winsock costs about 0.6 ms per call more than a native client;
+  through the DLL that adds about 3 us per strobe to echo38.
+- Measuring trap: `u48burnerd -v` logs two lines per request; with the
+  log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
+  hiding the real figures. Time the burner without `-v`.
+- **DataMan-48 under Wine through the burner** (owner ran it; "worked
+  beautifully"): the shim chose the burner by itself; first KP_OPEN with
+  the LT48 reset (claim 0.28 s, enter 0.61 s), KP_CLOSE, a second KP_OPEN
+  without reset, as on Windows. 443 transfers in 47 s (mostly TT 34, 36,
+  25, 1D, 37, 3D), all returning 1 except two TT 25 that found the LT48
+  still busy right after a TT 25 with parameter 99 (code 2, first wait),
+  each retried at once by the application with success: its own retry, as
+  on Windows. It ended without KP_CLOSE; the DLL closed the session at
+  process exit and the burner released the adapter.
+
 ## Firmware microcode (EP2 OUT → EP6 IN)
 
 | Byte 1 | Byte 2 | Effect | Reply |

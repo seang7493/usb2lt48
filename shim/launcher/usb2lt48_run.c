@@ -4,7 +4,7 @@
  *
  * Usage:
  *   usb2lt48_run [--extension HEXFILE] [--force-firmware] [--log FILE] [--capture FILE]
- *                [--passthrough]
+ *                [--burner HOST[:PORT] | --burner local] [--passthrough]
  *                [PROGRAM [ARGUMENTS...]]
  *     --extension HEXFILE  load this firmware extension into the adapter
  *              instead of the one built into usb2lt48.dll (sets the
@@ -16,6 +16,10 @@
  *              shim does with the adapter, appended to FILE (USB2LT48_LOG)
  *     --capture FILE  write a capture (pcapng) of everything the program
  *              asks the driver and what comes back (USB2LT48_CAPTURE)
+ *     --burner HOST[:PORT]  reach the adapter through a burner (u48burnerd)
+ *              at HOST, port 48480 unless given; --burner local: this PC's
+ *              USB. Default: local, or the burner at 127.0.0.1:48480 under
+ *              Wine (USB2LT48_BURNER)
  *     --passthrough  take nothing over: the program uses the real
  *              WinDriver driver (a PC with the original driver and a
  *              parallel port), and its calls are recorded (with --capture
@@ -214,6 +218,10 @@ int main(int argc, char **argv)
             }
             SetEnvironmentVariableA("USB2LT48_CAPTURE", full);
             printf("usb2lt48_run: capture into %s\n", full);
+            first += 2;
+        } else if (argc > first + 1 && strcmp(argv[first], "--burner") == 0) {
+            SetEnvironmentVariableA("USB2LT48_BURNER", argv[first + 1]);
+            printf("usb2lt48_run: back end %s\n", argv[first + 1]);
             first += 2;
         } else if (argc > first && strcmp(argv[first], "--passthrough") == 0) {
             SetEnvironmentVariableA("USB2LT48_PASSTHROUGH", "1");

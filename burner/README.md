@@ -17,12 +17,18 @@ value.
 | File | What |
 |---|---|
 | `u48burnerd.c` | the burner |
-| `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does |
+| `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does. POSIX sockets on Linux, Winsock on Windows: the shim DLL's remote back end (`shim/README.md`, "Two back ends") |
 | `test/test_msgpack.c` | the MessagePack codec (`tools/common/u48_msgpack.c`, our own: nothing third-party in the repository, and the shim's XP client will need it too) |
 | `test/test_burner_protocol.c` | the burner's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
 
 The LT48 stress test runs through the burner with `test_shim_stress
---burner PORT` (`shim/test/test_shim_stress.c`, Linux build).
+--burner PORT` (`shim/test/test_shim_stress.c`, Linux build). The shim DLL
+is a client too: under Wine it reaches the burner at 127.0.0.1:48480 by
+itself, and on Windows with `USB2LT48_BURNER`.
+
+Run the burner without `-v` for timing: `-v` logs two lines per request,
+which costs milliseconds per call when the log is on a slow file system
+(`/mnt/c` under WSL).
 
 ## Build and run (Ubuntu, from the repository root)
 

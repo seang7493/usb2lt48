@@ -70,6 +70,12 @@ XP_API = {
         ShowWindow TranslateMessage UpdateWindow
     """,
     "version.dll": "GetFileVersionInfoA GetFileVersionInfoSizeA VerQueryValueA",
+    # Winsock 2 (the shim's remote back end). The classic functions are
+    # imported by ordinal, fixed since Windows NT 4 / wsock32: #3 closesocket,
+    # #4 connect, #16 recv, #19 send, #21 setsockopt, #23 socket,
+    # #111 WSAGetLastError, #115 WSAStartup, #116 WSACleanup. getaddrinfo and
+    # freeaddrinfo: Windows XP and later.
+    "ws2_32.dll": "#3 #4 #16 #19 #21 #23 #111 #115 #116 getaddrinfo freeaddrinfo",
 }
 XP_API = {dll: set(names.split()) for dll, names in XP_API.items()}
 
