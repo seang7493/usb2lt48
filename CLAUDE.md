@@ -696,6 +696,9 @@ can hang until the adapter is unplugged.
   detach`/`attach` (stress and idle) and real unplugs under Wine
   (owner); the first real try found Retry never pressing itself (the
   burner's adapter check starved by the box's `status` polls), fixed.
+  A bump that is not an unplug (a read error, adapter still there) left
+  the IN pipe halted and hung the burner (FX2 replies piled up, 120 s
+  write timeouts): the transport now clears the halt (findings).
   WSL drops the USB/IP attachment when it stops its VM after an idle
   minute: `usbipd attach --wsl --busid 1-3` again.
 

@@ -416,6 +416,43 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   EEPROM compare and extension check), mode entered again, no failures
   after it. With a client polling `status` every 250 ms: `adapter_gone`,
   `adapter_back`, `connected` true at once, NOP returned 1.
+- **A bump that is not an unplug hung the burner** (owner, DataMan-48
+  under Wine, bumping the cable during a verify): after one real loss
+  and reconnection, a later bump gave an IN-only read error (libusb
+  transfer status 1, LIBUSB_TRANSFER_ERROR) while the adapter stayed
+  connected (the RAM read that tests for a lost adapter worked, the same
+  USB device). The read was posted again, but the pipe stayed halted on
+  this side and no read completed: the FX2's EP6 filled (EP6CS 28h, two
+  replies), the 8051 waited for room and took no more requests (EP2 full,
+  one 4-byte packet), so every OUT-only write ran into its 120 s timeout,
+  the burner stayed inside one request and the application hung. Read
+  over the control pipe: EP2CS 10h, EP6CS 28h. A process that only read
+  (after the adapter had re-enumerated) got the three waiting replies
+  (sequence numbers 6Bh..6Dh) and the FX2 took the waiting request: the
+  adapter was fine. Fix: after a failed read or write (not a timeout)
+  with the adapter still there, the transport clears the pipe's halt
+  (CLEAR_FEATURE(ENDPOINT_HALT): the stock firmware clears the
+  endpoint's STALL and data toggle) before posting the reads again,
+  also when the idle check finds a failed read. Through usbipd the clear
+  made the adapter re-enumerate, which the reconnection handles. A little
+  later the adapter stopped answering even control requests (an EEPROM
+  read failed at 0423h, then RAM reads timed out) until it was unplugged:
+  cause not known. After the power cycle: self-test, damage test, 60 s
+  LT48 stress and a detach during stress pass.
+- **The fix tried with an injected stall** (2026-12-06): the owner's
+  bumps all dropped the adapter off the bus (the unplug path), so the
+  case was made on purpose: during LT48 stress through the burner, EP6CS
+  (E6A5h) was written 01h over the control pipe (STALL; a RAM register,
+  gone at power-off). The next read failed with transfer status 4
+  (LIBUSB_TRANSFER_STALL), the session resynchronised, the transport
+  cleared the IN pipe's halt (5.1 s after the failure, most of it the
+  posted reads' cancel waits); through usbipd the clear returned
+  LIBUSB_ERROR_OTHER and the adapter re-enumerated, so it went the
+  reconnection way: listed again 0.4 s later, back after the 0.5 s
+  settling, mode entered again, no failures for the rest of the run.
+  Afterwards the adapter answered as usual (EP6CS 04h: empty, no stall;
+  extension still loaded). On a native Linux host the clear should
+  succeed without a re-enumeration: not tried.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.

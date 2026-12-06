@@ -46,6 +46,7 @@ struct U48UsbLinux {
     double lost_at;
     int high_speed;                 /* kept while disconnected */
     int reconnected;                /* connected again since prepare last asked */
+    int in_failed, out_failed;      /* a bulk transfer failed: clear the pipe's halt on reset */
     int lost;                       /* gone since u48_usb_linux_take_lost last asked */
     double next_search;             /* while disconnected: look again from this time */
     double listed_since;            /* listed again without a gap since, 0 if not listed */
@@ -121,7 +122,10 @@ static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms, int 
     if (r->t->status != LIBUSB_TRANSFER_COMPLETED) {
         *status = (int)r->t->status;
         LOG(("u48: IN-only read failed (libusb transfer status %d)\n", *status));
-        post_read(u, r);
+        /* The pipe may now be halted on this side: reads posted to it would
+           never complete, the FX2's IN buffers would fill and it would stop
+           taking requests. usb_reset clears the halt; not posted again here. */
+        u->in_failed = 1;
         return -1;
     }
     *len = r->t->actual_length;
@@ -230,6 +234,7 @@ static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
     u->high_speed = u->transport.max_packet == 512;
     snprintf(u->instance, sizeof u->instance, "%s", usb2lpt_linux_instance());
     u->address = libusb_get_device_address(libusb_get_device(u->h));
+    u->in_failed = u->out_failed = 0;
     post_all(u);
     drain_replies(u);
     return U48L_OK;
@@ -295,6 +300,30 @@ static void lost_adapter(U48UsbLinux *u, const char *how)
 {
     LOG(("u48: the adapter has gone (%s)\n", how));
     disconnect(u);
+}
+
+/* After a failed bulk transfer with the adapter still there (a bumped
+   cable): clears the pipe's halt with CLEAR_FEATURE(ENDPOINT_HALT), which
+   also resets the data toggle on both sides (the stock firmware clears the
+   endpoint's STALL and its toggle, nothing else). The posted reads must be
+   finished first. Returns 0 if the adapter went (closed then). */
+static int clear_halts(U48UsbLinux *u)
+{
+    static const struct { unsigned char ep; const char *name; } pipes[] = {
+        { USB2LPT_EP_IN, "IN" }, { USB2LPT_EP_OUT, "OUT" } };
+    int i, rc;
+    for (i = 0; i < 2; i++) {
+        int *failed = i == 0 ? &u->in_failed : &u->out_failed;
+        if (!*failed) continue;
+        *failed = 0;
+        rc = libusb_clear_halt(u->h, pipes[i].ep);
+        LOG(("u48: clearing the halt of the bulk %s pipe: %s\n", pipes[i].name, libusb_error_name(rc)));
+        if (rc != 0 && adapter_gone(u, rc, -1)) {
+            lost_adapter(u, "while clearing a halt");
+            return 0;
+        }
+    }
+    return 1;
 }
 
 /* While disconnected, at most every SEARCH_STEP_MS: is the adapter back at
@@ -368,6 +397,13 @@ int u48_usb_linux_idle(U48UsbLinux *u)
                 lost_adapter(u, "noticed while idle");
                 return -1;
             }
+            /* A read failed but the adapter is there (a bumped cable): clear
+               the halt now, before the FX2's IN buffers fill. */
+            LOG(("u48: IN-only read failed while idle (libusb transfer status %d)\n", (int)r->t->status));
+            u->in_failed = 1;
+            finish_reads(u);
+            if (!clear_halts(u)) return u->h ? 0 : -1;
+            post_all(u);
             break;
         }
         return 0;
@@ -385,6 +421,7 @@ static int usb_send(void *ctx, const u8 *packet, int len)
     if (rc != 0 || sent != len) {
         LOG(("u48: OUT-only write failed: %s\n", libusb_error_name(rc)));
         if (adapter_gone(u, rc, -1)) lost_adapter(u, libusb_error_name(rc));
+        else if (rc != 0 && rc != LIBUSB_ERROR_TIMEOUT) u->out_failed = 1;   /* may be halted */
         return 0;
     }
     return 1;
@@ -409,6 +446,7 @@ static int usb_reset(void *ctx)
     int ok;
     if (!u48_usb_linux_ready(u)) return 0;
     ok = finish_reads(u);
+    if (!clear_halts(u)) return 0;
     post_all(u);
     drain_replies(u);
     return ok;
