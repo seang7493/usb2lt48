@@ -2,6 +2,11 @@
     // Haftmann's USB2LPT sources are Windows-1252 (German comments)
     "files.autoGuessEncoding": true,
 
+    // Line endings as .gitattributes checks them out: LF, CRLF for batch files
+    // (VS Code reads .editorconfig only with an extension)
+    "files.eol": "\n",
+    "[bat]": { "files.eol": "\r\n" },
+
     // IntelliSense for the probe and the (32-bit) shim DLL
     "C_Cpp.default.intelliSenseMode": "windows-msvc-x86",
     "C_Cpp.default.cStandard": "c11",

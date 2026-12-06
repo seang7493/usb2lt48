@@ -59,8 +59,12 @@ CY7C68013A) and a custom driver board instead of a PC parallel port.
   instance IDs are opaque. Extra IDs via env var `USB2LT48_ACCEPT_HWID`.
 - **Git:** the owner commits and pushes. Use the GitHub noreply e-mail
   address, never a personal one. Remind the owner to commit after
-  significant changes. Line endings: `.gitattributes` keeps CRLF for
-  `.c .h .a51 .cmd` etc.
+  significant changes. Line endings: LF everywhere (owner, 2026-12-06),
+  in the repository and every working tree, set by `.gitattributes`
+  (not core.autocrlf); only `.cmd`/`.bat` are CRLF (cmd.exe misses
+  labels in LF batch files). ASEM-51, MSVC, rc (also the XP SDK's) all
+  read LF. Write new files with LF; `.editorconfig` and
+  `.vscode/settings.json` tell editors the same.
 - Logic family matters, manufacturer names don't (the board uses 74LVC07A
   open-collector drivers and a 74LVC02A latch).
 

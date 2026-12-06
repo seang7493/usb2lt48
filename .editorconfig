@@ -1,0 +1,8 @@
+# Editors write what Git checks out (.gitattributes): LF, except batch files
+root = true
+
+[*]
+end_of_line = lf
+
+[*.{cmd,bat}]
+end_of_line = crlf

@@ -1,19 +1,16 @@
-* text=auto
+# Line endings: LF everywhere, in the repository and in every working tree,
+# whatever core.autocrlf says on the machine. Every tool the project uses
+# reads LF (MSVC, rc, ASEM-51, Python, gcc).
+* text=auto eol=lf
 
-# Windows-centric sources: keep CRLF in the working tree
-*.c    text eol=crlf
-*.h    text eol=crlf
-*.a51  text eol=crlf
-*.A51  text eol=crlf
-*.i51  text eol=crlf
-*.mcu  text eol=crlf
-*.def  text eol=crlf
-*.bat  text eol=crlf
+# cmd.exe can miss labels (goto, call :label) in batch files with LF endings
 *.cmd  text eol=crlf
+*.bat  text eol=crlf
 
-# Specs in binary formats
+# Binary files
 *.pdf  binary
 *.docx binary
 *.odt  binary
 *.jpg  binary
 *.png  binary
+*.zip  binary
