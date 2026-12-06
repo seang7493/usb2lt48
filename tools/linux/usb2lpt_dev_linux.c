@@ -131,6 +131,7 @@ int usb2lpt_linux_list(Usb2lptLinuxAdapter *list, int max)
         if (!hwid_accepted(ids[0]) && !hwid_accepted(ids[1])) continue;
         snprintf(a->hwid, sizeof a->hwid, "%s", ids[0]);
         a->high_speed = libusb_get_device_speed(devs[d]) >= LIBUSB_SPEED_HIGH;
+        a->address = libusb_get_device_address(devs[d]);
         found++;
     }
     if (n >= 0) libusb_free_device_list(devs, 1);

@@ -13,7 +13,8 @@
  * one, or the one asked for), no questions to the user. The extension
  * comes from a HEX file. An unplugged adapter is closed when a call fails
  * (or u48_usb_linux_idle notices it); the next call, or the idle check,
- * opens it again once it is back at the same place (instance ID), checks
+ * opens it again once it is back at the same place (instance ID) and has
+ * stayed there for 0.5 s (a contact being made can come and go), checks
  * its firmware, loads the extension again if it is not there, and prepare
  * then makes the session enter the mode again.
  */
@@ -52,9 +53,10 @@ int u48_usb_linux_high_speed(U48UsbLinux *u);
 
 U48Transport *u48_usb_linux_transport(U48UsbLinux *u);
 
-/* 1 if the adapter is connected; if not, looks for it once at its place
-   (at most twice a second, the first time 0.5 s after it went) and
-   connects again (returns 1 then). */
+/* 1 if the adapter is connected; if not, looks for it at its place (at
+   most every 0.1 s) and connects again once it has been there for 0.5 s
+   without a gap (returns 1 then). A device still listed with the address
+   of the one that went does not count. */
 int u48_usb_linux_ready(U48UsbLinux *u);
 
 /* 1 if the adapter is connected (looks for nothing). */
@@ -63,7 +65,7 @@ int u48_usb_linux_connected(U48UsbLinux *u);
 /* 1 if the adapter has gone since the last call (it may be back). */
 int u48_usb_linux_take_lost(U48UsbLinux *u);
 
-/* For a program waiting between calls, about twice a second: notices an
+/* For a program waiting between calls, about 10 times a second: notices an
    unplug (returns -1, the adapter closed), or, while disconnected, connects
    again as soon as it is back (returns 1); else 0. */
 int u48_usb_linux_idle(U48UsbLinux *u);

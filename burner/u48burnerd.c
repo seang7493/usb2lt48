@@ -11,7 +11,7 @@
  * - an unplugged adapter (draft 5.8.2, 6): a request that needs it
  *   answers NO_ADAPTER while it is missing; one lost during a transfer
  *   gives the timeout result and adapter_lost. While waiting for the
- *   client, the burner watches the claimed adapter twice a second
+ *   client, the burner watches the claimed adapter 10 times a second
  *   (u48_usb_linux_idle): adapter_gone when it goes, and when it is back
  *   at the same place it is opened again, its firmware checked, the
  *   extension loaded again if needed, and adapter_back sent; the next
@@ -60,7 +60,7 @@
 #define MIN_MAX_MESSAGE 131072          /* the least a client may give (draft 5.1) */
 #define DEFAULT_TIMEOUT 20000
 #define MAX_ADAPTERS 8
-#define IDLE_CHECK_MS 500              /* the claimed adapter is watched this often while idle */
+#define IDLE_CHECK_MS 100              /* the claimed adapter is watched this often while idle */
 
 /* Status codes (draft section 4) */
 enum {

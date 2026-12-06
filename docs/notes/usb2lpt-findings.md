@@ -402,9 +402,16 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   RAM read that followed said it had gone), and the search right after
   the loss found the dying device still listed: its RAM read as zeros,
   so it was refused as an unknown firmware (a loud but harmless log),
-  and found properly 4 s later. Fixed: the first search is 0.5 s after
-  the loss, then at most every 0.5 s. Detached during stress again: lost,
-  nothing logged until it was back 2.7 s later, mode entered again.
+  and found properly 4 s later. First fixed with a 0.5 s wait after the
+  loss; then, on the owner's design, a debounce: after a loss the burner
+  looks every 0.1 s, a device still listed with the lost one's USB
+  address does not count (a plugged-in device always gets a new one),
+  and the adapter is opened only after 0.5 s listed without a gap.
+  Detached during stress (auto-attach brought it back): listed again
+  1.9 s after the loss, back 0.8 s after that (0.5 s settling, 0.3 s
+  EEPROM compare and extension check), mode entered again, no failures
+  after it. With a client polling `status` every 250 ms: `adapter_gone`,
+  `adapter_back`, `connected` true at once, NOP returned 1.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.

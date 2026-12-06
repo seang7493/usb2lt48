@@ -688,7 +688,8 @@ can hang until the adapter is unplugged.
   opens it again at the same instance ID (firmware check, extension
   reloaded if gone, `prepare` re-enters the mode); the burner answers
   NO_ADAPTER while it is missing, `adapter_lost` in the transfer result,
-  watches it while idle (poll, twice a second) and sends `adapter_gone` /
+  watches it while idle (poll, 10 times a second; opened again only after
+  0.5 s listed without a gap, with a new USB address) and sends `adapter_gone` /
   `adapter_back`. The shim asks Retry / Ignore on both, Retry pressing
   itself via `status` from the box's watcher thread. Tried with `usbipd
   detach`/`attach` (stress and idle) and real unplugs under Wine

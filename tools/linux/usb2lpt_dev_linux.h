@@ -47,6 +47,7 @@ typedef struct {
     char instance[40];          /* "usb-BUS-PORT.PORT...": opaque to everyone else */
     char hwid[64];              /* USB\VID_xxxx&PID_xxxx&REV_xxxx&MI_00 */
     int high_speed;
+    int address;                /* USB device address: new each time it is plugged in */
 } Usb2lptLinuxAdapter;
 
 /* Lists up to max accepted adapters (opens none). Returns how many. */

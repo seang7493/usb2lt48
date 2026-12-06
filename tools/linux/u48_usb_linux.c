@@ -14,7 +14,9 @@
 #define WRITE_TIMEOUT_MS 120000     /* the FX2 takes a packet once it has room */
 #define CANCEL_WAIT_MS 2000
 #define DRAIN_WAIT_MS 100
-#define SEARCH_STEP_MS 500          /* while disconnected: look for it at most this often */
+#define SEARCH_STEP_MS 100          /* while disconnected: is it listed again? */
+#define SETTLE_MS 500               /* listed this long without a gap before it is opened */
+#define RETRY_MS 1000               /* after it was opened and refused: try again after this */
 #define MIN_EXTENSION 0x001B        /* 0.27: sequence numbers checked */
 #define MAX_ADAPTERS 16
 
@@ -37,10 +39,13 @@ struct U48UsbLinux {
     U48StockImage stock;
     int stock_ready, stock_known;
     char instance[40];              /* the adapter's place: the one connected again */
+    int address;                    /* its USB address while connected: after a loss, a
+                                       device still listed with it is the one that went */
     int high_speed;                 /* kept while disconnected */
     int reconnected;                /* connected again since prepare last asked */
     int lost;                       /* gone since u48_usb_linux_take_lost last asked */
-    double last_search;
+    double next_search;             /* while disconnected: look again from this time */
+    double listed_since;            /* listed again without a gap since, 0 if not listed */
     char note[400];                 /* the last "back, but" line, logged once */
     U48Transport transport;
 };
@@ -221,6 +226,7 @@ static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
     }
     u->high_speed = u->transport.max_packet == 512;
     snprintf(u->instance, sizeof u->instance, "%s", usb2lpt_linux_instance());
+    u->address = libusb_get_device_address(libusb_get_device(u->h));
     post_all(u);
     drain_replies(u);
     return U48L_OK;
@@ -231,13 +237,15 @@ fail:
     return reason;
 }
 
-/* Is the adapter at u->instance plugged in? Opens nothing, prints nothing. */
+/* Is the adapter at u->instance plugged in again? Not if the device there
+   still has the address of the one that went (it is still being removed).
+   Opens nothing, prints nothing. */
 static int adapter_present(U48UsbLinux *u)
 {
     Usb2lptLinuxAdapter list[MAX_ADAPTERS];
     int n = usb2lpt_linux_list(list, MAX_ADAPTERS), i;
     for (i = 0; i < n; i++)
-        if (strcmp(list[i].instance, u->instance) == 0) return 1;
+        if (strcmp(list[i].instance, u->instance) == 0) return list[i].address != u->address;
     return 0;
 }
 
@@ -250,7 +258,8 @@ static void disconnect(U48UsbLinux *u)
     usb2lpt_linux_close(u->h);
     u->h = NULL;
     u->lost = 1;
-    u->last_search = now_ms();
+    u->next_search = now_ms();
+    u->listed_since = 0;
     u->note[0] = 0;
 }
 
@@ -271,15 +280,32 @@ static void lost_adapter(U48UsbLinux *u, const char *how)
     disconnect(u);
 }
 
-/* While disconnected: connects again if the adapter is back at its place.
-   Returns 1 if connected. Quiet unless something is wrong with it. */
+/* While disconnected, at most every SEARCH_STEP_MS: is the adapter back at
+   its place? A contact that is just being made can come and go, so it is
+   opened only once it has been listed for SETTLE_MS without a gap; then
+   its firmware is checked and the extension loaded if needed. Returns 1
+   if connected. Quiet unless something is wrong with it. */
 static int search(U48UsbLinux *u)
 {
     char why[400];
+    double now = now_ms();
     int r;
-    u->last_search = now_ms();
-    if (!adapter_present(u)) return 0;
+    if (now < u->next_search) return 0;
+    u->next_search = now + SEARCH_STEP_MS;
+    if (!adapter_present(u)) {
+        if (u->listed_since != 0)
+            LOG(("u48: the adapter went again after %.0f ms; waiting for it\n", now - u->listed_since));
+        u->listed_since = 0;
+        return 0;
+    }
+    if (u->listed_since == 0) {
+        LOG(("u48: the adapter is listed again at %s; opening it once it has stayed %d ms\n",
+             u->instance, SETTLE_MS));
+        u->listed_since = now;
+    }
+    if (now - u->listed_since < SETTLE_MS) return 0;
     r = connect_adapter(u, why, sizeof why);
+    if (r != U48L_OK) u->next_search = now_ms() + RETRY_MS;
     if (r == U48L_OK) {
         LOG(("u48: the adapter is back at %s; the next transfer enters the mode again\n", u->instance));
         u->reconnected = 1;
@@ -293,14 +319,9 @@ static int search(U48UsbLinux *u)
     return 0;
 }
 
-/* Searches at most every SEARCH_STEP_MS, also right after a loss: a device
-   being unplugged can still be listed for a moment, its RAM reading as
-   zeros. */
 int u48_usb_linux_ready(U48UsbLinux *u)
 {
-    if (u->h) return 1;
-    if (now_ms() - u->last_search < SEARCH_STEP_MS) return 0;
-    return search(u);
+    return u->h != NULL || search(u);
 }
 
 int u48_usb_linux_connected(U48UsbLinux *u)
@@ -334,7 +355,6 @@ int u48_usb_linux_idle(U48UsbLinux *u)
         }
         return 0;
     }
-    if (now_ms() - u->last_search < SEARCH_STEP_MS) return 0;
     return search(u) ? 1 : 0;
 }
 

@@ -71,8 +71,9 @@ The claimed adapter is remembered by its place (instance ID). A request
 that needs it while it is missing answers NO_ADAPTER, with nothing done;
 a transfer during which it went returns its timeout result with
 `adapter_lost` true (draft 5.8.2). While waiting for the client the burner
-looks at it twice a second: when it goes, `adapter_gone`; when it is back
-at the same place, the burner opens it again, compares the stock firmware
+looks at it 10 times a second: when it goes, `adapter_gone`; when it is
+back at the same place (with a new USB address) and has stayed there for
+0.5 s without a gap, the burner opens it again, compares the stock firmware
 with the boot EEPROM, loads the extension if it is not there (a real
 unplug loses it), and sends `adapter_back`. A request finding it back
 first does the same. The next transfer enters the mode again by itself.
