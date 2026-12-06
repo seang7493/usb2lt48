@@ -464,6 +464,7 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
 
     memset(&x, 0, sizeof x);
     x.return_data = (u32)mp_get_int(fields, "ResumeData", 0);    /* read by the resume types */
+    /* the byte fields: only the low byte, as the old driver (protocol 5.8) */
     x.padding_byte = (u8)mp_get_int(fields, "PaddingByte", 0);
     x.opcode_byte = (u8)mp_get_int(fields, "OpcodeByte", 0);
     x.param[0] = (u8)mp_get_int(fields, "ParamByte_1", 0);

@@ -4,7 +4,8 @@ USB2LT48 Project. 2026.
 **Status: TENTATIVE draft (2026-12-05; 0.4 on 2026-12-06: a transfer's
 result fields are exactly those it wrote, ReturnData as one byte, 5.8; 0.3
 of the same day, which sent ReturnData and CheckBitsActual in requests, is
-withdrawn; named Burner RPC Protocol, before Helper Protocol, on 2026-12-06).
+withdrawn; named Burner RPC Protocol, before Helper Protocol, on 2026-12-06;
+the byte fields of a request: only their low byte is used, 5.8).
 Every method, field and value
 here is TENTATIVE until the owner accepts it.** Background and the choices
 behind it: `docs/notes/broader-platform-support.md`. A first burner:
@@ -314,7 +315,10 @@ params: `[transfer_type, fields, out_data]`.
   leave out the fields its transfer type does not use; they count as 0.
   Fields that are only results (ReturnData, CheckBitsActual) are not sent.
   - ResumeData: the resume transfer types of test vectors (3F, 41) only
-  - PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3
+  - PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3:
+    0..255. As on the old driver, which uses only the low byte of these
+    DWORDs ([1], section 4), the burner uses only the low byte of a larger
+    value.
   - TestVecSize, RequestSize
   - CheckFailed, CheckBitsIgnore
   - ConfigTimeout: 0F/2B only
