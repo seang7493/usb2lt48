@@ -364,6 +364,10 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   nReset write as `reset_lt48` (~0.6 s), a real timeout and its resume.
   Under Wine the DLL picked the burner by itself (no `USB2LT48_BURNER`).
   The local USB path on Windows passes unchanged.
+- **10 min under Wine** (2026-12-06, seed 34195): 31.2 million strobes
+  through the DLL and the burner, every byte checked, no failures;
+  28,240 of 28,240 planted failing vectors reported exactly. Per strobe
+  echo38 13.73, vectors 16.81, ver2E/35 71.3, echo23 413 us.
 - Wine's Winsock costs about 0.6 ms per call more than a native client;
   through the DLL that adds about 3 us per strobe to echo38.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the

@@ -678,7 +678,8 @@ can hang until the adapter is unplugged.
   = HOST[:PORT] or `local` (launcher `--burner`); unset: the burner at
   127.0.0.1:48480 under Wine, USB otherwise. `test_shim_hw` and 60 s of
   LT48 stress pass through the burner from Windows and under Wine
-  (echo38 ~14.5 us per strobe); local USB unchanged. Run the burner
+  (echo38 ~14.5 us per strobe); 10 min under Wine: 31.2 million strobes,
+  no failures; local USB unchanged. Run the burner
   without `-v` when timing (findings). **DataMan-48 runs under Wine
   through the burner** with the real LT48 (owner: "worked beautifully";
   443 transfers, as on Windows).
