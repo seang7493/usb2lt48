@@ -3076,7 +3076,7 @@ dropout") came from a strobe at the LT48 that the FX2 never made.
   Owner's DMM at its output: 3.53 V with the Driver Board and LT48
   connected (stock firmware, pull-up transistor on), and 3.53 V with the
   Driver Board unplugged, the pin mode entered without board power
-  (transistor off) and both LEDs on (test build, `SET_LEDS_ON`). On the
+  (transistor off) and both LEDs on (a test build that forced them on). On the
   scope, nStrobe driven high at the FX2 side reads 3.53 V in the pin mode
   with the board on or off and the LT48 on or off: the scope agrees with
   the DMM. In the stock firmware the same pin reads 3.61 V: the pull-up's
