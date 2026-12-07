@@ -3068,3 +3068,53 @@ dropout") came from a strobe at the LT48 that the FX2 never made.
 - **The 3.3 V rail.** With the pull-up transistor off, nStrobe driven high
   at the FX2 side reads 3.44..3.52 V (10x probe), against about 3.6 V with it
   on (above).
+
+## The 3.3 V rail and current fed into it (2026-12-07): keep an eye on it
+
+- **The rail is 3.53 V, set by the regulator alone.** The regulator is a
+  1117 adjustable ("1117SADJ", "1352MX"), so its resistors set the level.
+  Owner's DMM at its output: 3.53 V with the Driver Board and LT48
+  connected (stock firmware, pull-up transistor on), and 3.53 V with the
+  Driver Board unplugged, the pin mode entered without board power
+  (transistor off) and both LEDs on (test build, `SET_LEDS_ON`). On the
+  scope, nStrobe driven high at the FX2 side reads 3.53 V in the pin mode
+  with the board on or off and the LT48 on or off: the scope agrees with
+  the DMM. In the stock firmware the same pin reads 3.61 V: the pull-up's
+  current lifts the pin above the rail through the output driver, while
+  the rail stays where it is. Inside the FX2's 3.0..3.6 V; a builder's
+  matter, not ours.
+- **Current fed into pins driving high still reaches the rail.** While the
+  FX2 runs it draws more than that current, so the rail does not move; in
+  USB suspend it draws far less, so nothing may be fed in then (owner).
+- **In USB suspend nothing is fed in:** the Driver Board is off (v0.29)
+  and the stock sleep makes every port pin an input and tri-states the
+  CTL outputs; with PA6/PA7 inputs the pull-up transistor is off too.
+- **In the pin mode while running, one path is left.** Busy and BackData
+  are driven by the LT48 (HC outputs, 5 V) straight to FX2 inputs, which
+  sit on the adapter's 4.7K common node with the other connector pins.
+  When some of them are high they lift the node above the rail, and
+  current flows through 4.7K into every FX2 pin driving high. Estimated,
+  not measured: a few hundred uA in all (about 30 uA per pin with four
+  LT48 lines high and Busy low). Also when the board is unpowered and
+  the LT48 is on.
+- **The GPIF CTL pins are not 5 V tolerant when tri-stated** (CY7C68013A
+  datasheet, as the owner read it): the port pins are type I/O/Z, and as
+  inputs take up to 5.25 V ("DC input voltage to any input pin"); CTL0..5
+  are type O/Z, and "DC voltage applied to outputs in high Z state" is at
+  most VCC + 0.5 V (about 4.0 V here). In the pin mode PA0/1/3 drive the
+  CTL0..2 nets, so they stay at or below the rail. In USB suspend the
+  stock sleep tri-states them and makes PA0/1/3 inputs, so the nets float
+  at the 4.7K common node, which only the LT48's Busy and BackData drive
+  then: about 1.7..2.0 V in the phantom captures (above), but near 5 V if
+  Busy and every BackData line were high, and then the CTL pins would
+  clamp into the rail of the sleeping FX2 (a few tenths of a mA, through
+  4.7K). The firmware cannot prevent it without patching the stock
+  `HandleUsbSleep`. CLKOUT and IFCLK also sit on the nCommand net
+  (tri-stated: CPUCS.CLKOE and IFCONFIG.IFCLKOE are 0). Owner, from the
+  datasheet: CLKOUT is O/Z (so the same limit, and the same case in
+  suspend), IFCLK is I/O/Z (5 V tolerant as an input), on the
+  CY7C68013A and CY7C68014A; on the CY7C68015A and CY7C68016A these pins
+  are shared with PE1/PE0, with their own rules.
+- **Decided (owner): keep an eye on it.** A small risk; not worth a more
+  complicated Driver Board (which would also draw more from PD1, and put
+  people off building it).
