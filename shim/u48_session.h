@@ -33,6 +33,21 @@ typedef struct {
        again since the last call (the FX2 must be set up again), 0 if not,
        -1 if there is no adapter. NULL if the transport never reconnects. */
     int (*prepare)(void *ctx);
+    /* After send or receive failed: is the adapter connected again (or its
+       pipes working again) with its FX2 still running, as after a dropout
+       without power loss? Then every packet it took has run or will run,
+       and its replies are still to come: replies the transport had already
+       received are kept for receive(). Returns 1 then (and takes back the
+       note for prepare), 0 if not. May wait a few seconds for the adapter.
+       NULL if the transport cannot tell. */
+    int (*resume)(void *ctx);
+    /* After resume: 1 if a request packet waits in the FX2 or is being run
+       (the FX2 frees a request's buffer only after its reply), 0 if not,
+       -1 if it cannot be read. */
+    int (*request_waiting)(void *ctx);
+    /* The transfer went on to its end after resume, nothing lost: the
+       transport need not tell the user that data may have been lost. */
+    void (*resumed)(void *ctx);
 } U48Transport;
 
 typedef struct {
@@ -50,6 +65,7 @@ typedef struct {
     u16 ignore_sent;
     int last_rc;            /* the last ReturnCode other than SUCCESS, or -1 */
     u32 transfers, errors;  /* statistics */
+    u32 resumed;            /* transfers carried on after a dropout */
 } U48Session;
 
 /* Sets up a session; nothing is sent yet. mode is MODE_USB2LT48 plus

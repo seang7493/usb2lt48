@@ -631,6 +631,7 @@ def check_stock_pins(when):
         check(when + ": port %s as before" % name, (cpu.iram[oe], hw.latch[port] & mask),
               (mask, STOCK.latch[port] & mask))
     check(when + ": GPIF idle state as before", hw.idlectl, STOCK.idlectl)
+    check(when + ": missed SOFs made up again (NOSYNSOF clear)", cpu.nosynsof, False)
 
 
 def check_idle_signals(when):
@@ -1285,6 +1286,132 @@ main_loop_pass(cpu, gap_us=0)
 check("switched off at once, DISCON cleared after the hold",
       (hw.out["power"], var("mode_flags"), cpu.discon), (0, ENTER, False))
 check_idle_signals("after the board went")
+# -----------------------------------------------------------------------------
+# USB suspend: the Driver Board off before the stock firmware sleeps (its
+# sleep makes every port pin an input), on again when the bus is back
+NOP = data(opcode(FINAL_WAIT, command=ALL_COMMAND), 2, 1, [0x00])
+
+
+def suspend_off():
+    return cpu.bit(sym["SUSPEND_OFF"])
+
+
+group("USB suspend: switched off on the suspend request, on again at the next SOF",
+      touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+check("the pull-up transistor off: PA6, PA7 inputs", cpu.iram[OEA] & 0xC0, 0)
+main_loop_for(5000)
+check("powered while SOFs come", (hw.out["power"], hw.power_offs, suspend_off()), (1, 0, 0))
+cpu.usbirq_writes.clear()
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_pass(cpu)
+check("one pass: switched off, SUSPEND_OFF set",
+      (hw.out["power"], var("mode_flags"), suspend_off()), (0, ENTER, 1))
+check("the suspend request left for the stock firmware", cpu.usbirq_writes, [])
+check_idle_signals("switched off for the suspend")
+main_loop_for(3000)
+check("stays off while suspended", (hw.out["power"], hw.power_ons), (0, 1))
+cpu.suspend_request = False                     # woken (resume), no SOF yet
+main_loop_for(500)
+check("stays off until a SOF comes", hw.out["power"], 0)
+cpu.start_sofs()
+main_loop_for(1100)
+check("on again after the SOF, with the detection checks",
+      (hw.out["power"], var("mode_flags"), suspend_off(), hw.power_ons), (1, ENTER | POWER, 0, 2))
+t("a transfer after the suspend (NOP)", NOP, reply(SUCCESS, 2, 1))
+t("leave", config(CHANGE_MODE, 3, LEAVE), [SUCCESS, 3])
+check_stock_pins("after leaving (the pull-up transistor on again)")
+
+group("USB suspend: suspended again during the power-up", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_pass(cpu)
+cpu.suspend_request = False                     # a short resume: SOFs come
+
+
+def suspend_again():
+    cpu.stop_sofs()
+    cpu.suspend_request = True
+
+
+cpu.start_sofs()
+cpu.idle(1100)                                  # a SOF has come
+hw.at.append((cpu.cycles / 12 + 1000, suspend_again))  # 1 ms into the power-up
+offs = hw.power_offs
+main_loop_pass(cpu, gap_us=0)                   # the pass that powers up
+check("powered up, then off again in the same pass: the stock firmware finds it off",
+      (hw.power_ons, hw.power_offs - offs, hw.out["power"], suspend_off()), (2, 1, 0, 1))
+
+group("USB suspend: switched off when SOFs stop, before the request", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+main_loop_for(2000)
+check("missed SOFs not made up in the pin mode (NOSYNSOF set)", cpu.nosynsof, True)
+cpu.stop_sofs()
+start = cpu.cycles
+pass_start = start
+while hw.out["power"] and cpu.cycles - start < 6000 * 12:
+    pass_start = cpu.cycles                     # the pass that switches off
+    main_loop_pass(cpu)                         # includes the 2 ms afterwards
+us = (pass_start - start) / 12
+gap = (sym["SOF_GAP_STEPS"] - 1) * 64
+report(not hw.out["power"] and gap - 1000 <= us <= gap + 200,
+       "off %d..%d us after the last SOF (frames 1 ms apart)" % (gap - 1000, gap + 200),
+       "%.0f us" % us)
+check("SUSPEND_OFF set", suspend_off(), 1)
+cpu.start_sofs()
+main_loop_for(1100)
+check("on again when SOFs come back", (hw.out["power"], suspend_off()), (1, 0))
+
+group("USB suspend: a transfer before the first SOF powers the board", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_pass(cpu)
+check("off", (hw.out["power"], suspend_off()), (0, 1))
+cpu.suspend_request = False
+t("NOP: powered again first, then strobed", NOP, reply(SUCCESS, 2, 1))
+check("powered, SUSPEND_OFF clear", (hw.out["power"], suspend_off(), hw.power_ons), (1, 0, 2))
+
+group("USB suspend: the Driver Board gone when the bus is back", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_pass(cpu)
+hw.board = "absent"
+cpu.suspend_request = False
+cpu.start_sofs()
+main_loop_for(1100)
+check("not powered, SUSPEND_OFF clear", (hw.out["power"], var("mode_flags"), suspend_off()),
+      (0, ENTER, 0))
+t("a transfer -> NO_DRIVER_BOARD", NOP, reply(NO_DRIVER_BOARD, 2, 0))
+
+group("USB suspend: leaving the mode while switched off", touches_pins=True)
+t("enter, power up", config(CHANGE_MODE, 1, ENTER | POWER), [SUCCESS, 1])
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_pass(cpu)
+t("leave", config(CHANGE_MODE, 2, LEAVE), [SUCCESS, 2])
+check("SUSPEND_OFF clear", suspend_off(), 0)
+check_stock_pins("after leaving while switched off")
+cpu.suspend_request = False
+cpu.start_sofs()
+main_loop_for(1100)
+check("nothing powered after leaving", (hw.out["power"], hw.power_ons), (0, 1))
+
+group("USB suspend: loopback and the unpowered pin mode are left alone", touches_pins=True)
+t("loopback", config(CHANGE_MODE, 1, ENTER_LOOPBACK), [SUCCESS, 1])
+cpu.stop_sofs()
+cpu.suspend_request = True
+main_loop_for(3000)
+check("loopback: nothing changes", (var("mode_flags"), suspend_off()), (ENTER_LOOPBACK, 0))
+t("pins, unpowered", config(CHANGE_MODE, 2, ENTER), [SUCCESS, 2])
+main_loop_for(3000)
+cpu.suspend_request = False
+cpu.start_sofs()
+main_loop_for(1100)
+check("unpowered: stays unpowered", (hw.out["power"], suspend_off(), hw.power_ons), (0, 0, 0))
 check_hardware()
 print("ALL PASS" if failures == 0 else "%d FAILED" % failures)
 sys.exit(0 if failures == 0 else 1)

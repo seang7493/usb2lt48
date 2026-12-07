@@ -35,5 +35,9 @@ GPIFIDLECTL     XDATA   0E6C2h  ; GPIF idle state of CTL0..5; with GPIFCTLCFG.7
 BIT_HSM         EQU     7       ; USBCS: 1 = high speed
 BIT_DISCON      EQU     3       ; USBCS: 1 = the D+ pull-up is off: disconnected
 USBCS_DISCON    EQU     08h
+BIT_NOSYNSOF    EQU     2       ; USBCS: 1 = no SOF made up for a missed one
+USBCS_NOSYNSOF  EQU     04h     ; (0: the FX2 makes one up, frame number too)
 USBIRQ          XDATA   0E65Dh  ; USB interrupt requests (write 1 to clear)
+BIT_SUSP        EQU     3       ; USBIRQ: the bus has been idle 3 ms (USB suspend)
+USBFRAMEL       XDATA   0E685h  ; USB frame number, low byte: changes on every SOF
 EP6FIFOBUF      XDATA   0F800h  ; endpoint 6 buffer: the bulk reply packet

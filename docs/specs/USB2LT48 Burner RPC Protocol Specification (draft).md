@@ -351,7 +351,7 @@ result: a map.
 | buffer_advance  | int  | How far BufferPtr moved (may be negative, T.B.C.). The client adds it to BufferPtr.
 | in_offset       | int  | Where in_data starts, relative to BufferPtr before the call
 | in_data         | bin  | The bytes the transfer wrote into the buffer: one contiguous range. Empty for the transfer types that only read it.
-| adapter_lost    | bool | The adapter disappeared during the transfer (5.8.2)
+| adapter_lost    | bool | The adapter disappeared during the transfer, and the transfer could not carry on (5.8.2)
 | strobes         | int  | For diagnosis: the strobes this transfer made
 | fx2_return_code | int  | For diagnosis: the last FX2 ReturnCode other than SUCCESS in this transfer, or 0
 ```
@@ -420,14 +420,20 @@ the old driver would see.
 - BUSY_TIMEOUT and ASSERT_FAILED come back as the old driver returns them.
 - Every other FX2 failure (a lost reply, a ReturnCode other than these)
   comes back as a timeout at the wait where the transfer stopped, as a
-  pulled parallel cable would look. The burner enters the mode again
+  pulled parallel cable would look. So does an unrecoverable USB
+  disconnect (shim spec 5.8, "Errors"). The burner enters the mode again
   before the next transfer.
 - **Unplugged before the transfer:** error NO_ADAPTER, and nothing was
   done. The client may ask the user (Retry / Ignore) and send the
   transfer again.
-- **Unplugged during the transfer:** no error, the timeout result, and
-  adapter_lost true. The client may ask the user to plug the adapter in
-  again before it returns to the application.
+- **Dropped out during the transfer and back with its FX2 still
+  running** (no power loss): the burner carries on with the transfer
+  (shim spec 5.8, "Dropouts"), which ends as it would have without the
+  dropout, with adapter_lost false. The burner waits for the adapter up
+  to 3 s (TENTATIVE) within the transfer.
+- **Unplugged during the transfer** (otherwise): no error, the timeout
+  result, and adapter_lost true. The client may ask the user to plug the
+  adapter in again before it returns to the application.
 
 ### 5.9. abort
 

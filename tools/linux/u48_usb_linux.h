@@ -71,6 +71,10 @@ int u48_usb_linux_take_lost(U48UsbLinux *u);
    again as soon as it is back (returns 1); else 0. */
 int u48_usb_linux_idle(U48UsbLinux *u);
 
+/* How long a transfer waits for an adapter that dropped out, to carry on
+   with it (default 3000 ms). */
+void u48_usb_linux_set_resume_wait(U48UsbLinux *u, unsigned ms);
+
 /* Finishes the posted reads and closes the adapter. */
 void u48_usb_linux_close(U48UsbLinux *u);
 

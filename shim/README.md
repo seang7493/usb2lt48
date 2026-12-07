@@ -256,8 +256,15 @@ DLL and ends after the session's reads are finished.
 **During a transfer**, after a failed or timed-out call the shim probes
 the adapter with an XRAM read; if it has gone:
 
-1. The handle is closed and the adapter looked for for 2 s: a bumped
-   cable is usually back within that time. Then a box with only OK says
+1. The handle is closed (replies already received are kept) and the
+   adapter looked for for 2 s: a bumped cable is usually back within that
+   time. If it comes back with the extension still loaded, the FX2 has
+   kept running, and **the transfer carries on** where it was (shim spec
+   5.8, "Dropouts"; `u48_session.c`): the replies are read in order, a
+   packet whose sending failed is sent again only if it never reached the
+   FX2 (no reply, EP2 empty), and nothing is shown, because nothing was
+   lost. If it cannot carry on (a fresh FX2, or replies missing), the
+   transfer fails, and a box with only OK says
    that the link was interrupted and recovered, and that data may have
    been corrupted (verify or program again): the user must learn that
    bumping the cable causes errors. The box has a thread of its own and
@@ -266,9 +273,11 @@ the adapter with an XRAM read; if it has gone:
    is unplugged (findings, "A handle held across a reconnect").
 2. Otherwise a box asks: Retry or Ignore (it says the same about the
    data). It presses Retry by itself when the
-   adapter is plugged in again. Retry reconnects: drains stale replies,
-   loads the extension if it was lost, and the next transfer enters the
-   mode again (CHECK_EXTENSION, Driver Board detection and power). If
+   adapter is plugged in again. Retry reconnects; with the FX2 still
+   running the transfer carries on as in step 1, else the shim drains
+   stale replies, loads the extension if it was lost, and the next
+   transfer enters the mode again (CHECK_EXTENSION, Driver Board detection
+   and power). If the transfer failed and
    Retry was pressed by itself, the OK box of step 1 follows: the user may
    never have seen the Retry box. Only clicking past a box counts as
    having read it.
@@ -290,8 +299,9 @@ extension (0.28 on) hooked in, on the known stock firmware: without it
 nothing would clear DISCON. Tried with a STALL injected into EP6 during
 the LT48 stress test: back in 0.78 s, one failed transfer.
 
-To the application a USB fault looks like a pulled parallel cable: the
-transfer that hit it ends with the timeout code of the first wait whose
+To the application an unrecoverable USB fault looks like a pulled
+parallel cable (a recoverable dropout carries on, below; which is which:
+shim spec 5.8, "Errors"): the transfer that hit it ends with the timeout code of the first wait whose
 strobe is not confirmed (RequestSize, BufferPtr and ResumeData as for a
 Busy that never cleared there), and while the adapter is away every
 transfer times out at its first wait. Strobes in packets still in flight

@@ -583,6 +583,29 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   ("IDP.Generic", a behaviour detection) suspended `test_shim_stress.exe`
   as its "recovered" box opened; a false positive, excepted by the
   owner.
+- **Carrying on with the transfer after a dropout** (2026-12-06, shim
+  spec 5.8 "Dropouts"; same soak, extension 0.28, 1.8 m). Local USB: 30
+  disconnects in 600 s, all 30 transfers carried on (29 had a failed
+  send whose packet had not reached the FX2 and was sent again, 1 a
+  failed receive), back 640..703 ms after DISCON, no duplicate reply, no
+  SEQUENCE_ERROR, no box; the stress test had **no failures** and
+  reported 61,855 of 61,855 planted failing vectors exactly (before:
+  91 failures in 51 disconnects). Through the burner (`--resume-wait
+  10000`, usbipd `--auto-attach`): 29 disconnects, every one carried on
+  by the burner's log (28 resent, nothing lost, every reply's
+  SequenceNumbers matched), adapter back after 1.8..6.5 s; but the
+  stress test saw **10 failures** with result 1, in 8 bursts, each in the
+  first transfers after a disconnect: the version string without its
+  first character ("abTool-48 ..."), echo38 wrong from pair 0, ArrayTest
+  replies whose CheckBitsActual is the vector count (the LT48 one byte
+  out of step); 19,942 of 19,945 planted vectors exact. Since the
+  protocol between the PC and the FX2 checked out, the LT48 took a byte
+  more or less than the FX2 sent. Found: a USB suspend during usbipd's
+  handover makes the LT48 take one byte the FX2 never sent ("The phantom
+  strobe of a USB suspend", below). Linux never suspended the device
+  (power/control "on", runtime_suspended_time 0); the suspend comes on
+  the Windows side of the handover. Locally Windows keeps USB2LPT.SYS,
+  and nothing was lost.
 - Measuring trap: `u48burnerd -v` logs two lines per request; with the
   log on `/mnt/c` under WSL every call took 2.4 ms (and `status` 1.3 ms),
   hiding the real figures. Time the burner without `-v`.
@@ -1044,7 +1067,9 @@ The LT48 stress test through the shim with reconnection
   and an echo of FEh came back 4Ch. The stress test's own resynchronising
   put it right within a round; an application would not. Decided
   (owner): a USB fault is made to look like a pulled parallel cable (a
-  timeout at the first unconfirmed wait) and recovery is left to the
+  timeout at the first unconfirmed wait; since 2026-12-07 only an
+  unrecoverable one, shim spec 5.8 "Errors": a dropout that leaves the
+  FX2's state intact carries on) and recovery is left to the
   application, which has its own mitigations for that. Resynchronising in
   the shim was considered and dropped: the application's soft opcodes make
   the length of a cut command unknowable. A fault during programming most
@@ -2928,3 +2953,118 @@ build\test_fpga_bus.exe toggle 01 00 D0 3000 20
     (1.5 us at Vp 8). Pulled down, wait about 5 us before reading low.
     These waits are needed only for a pin nothing drives.
 - Not tried yet: other pins.
+
+## The phantom strobe of a USB suspend (2026-12-06, extension v0.28)
+
+The burner soak's failures (above, "Carrying on with the transfer after a
+dropout") came from a strobe at the LT48 that the FX2 never made.
+
+- **The byte.** An LT48 test program (`firmware/lt48_test/
+  lt48_ncommand_watch.a51`, sent with LABTOOL_OP_3D) waits for the next
+  strobe and records it. With one usbipd handover (attach to WSL, one
+  DISCON there, detach) between loading it and the next packet, it took a
+  byte **every time** (5 of 5, then 6 of 6 on the scope): the last byte
+  that had been on the bus (22h, the program's own `ret`), before the real
+  next command arrived. nCommand was high at that strobe in some runs
+  and low in others. An Echo Many split across a handover showed the same:
+  one byte more at the LT48. Without a handover, or with a local DISCON
+  on Windows, none. No LT48 reset (its LED copy in internal RAM 1Fh
+  kept its value), and the extension's SequenceNumbers matched, so no
+  packet ran twice.
+- **On the scope** (trigger: Busy rising at the LT48; `phantom_scope.py`
+  in the session's scratchpad). At 100 us/div (200 ns per sample): nStrobe
+  and nReset at the LT48 end low in the same single sample, then the slow
+  pull-up rise; PD1 (the board's supply) unchanged at 3.5 V; Busy high
+  for about 6 us while the test program read the byte. Nothing else in
+  the 2 ms record.
+- **At 500 ns/div with four channels** (4 ns per sample, "The scope's
+  sample interval"; the record covers 40 us): nStrobe and nReset at the
+  FX2 side (DB25 pins 1 and 14) leave their driven 3.6 V together, rise to
+  about 4.8 V for 0.52 us, fall to about 2.0 V and sit there for about
+  1.6 us. Then nStrobe at the LT48 end goes low, with ringing on every
+  line, and 168 ns later the FX2 side snaps back to its driven level; the
+  LT48 end rises on its pull-up. Released to driven again: 2.14 us.
+- **The mechanism** (owner: the pull-up transistor). PA7 driving low
+  switches a transistor that pulls every FX2 connector pin but PD0..PD2
+  to 5V through 4.7K; with PA6 and PA7 inputs the 4.7K resistors only
+  join the pins at a common node (hardware description, section 4,
+  footnote 4). The stock firmware's Feature byte (read opcode 1Fh) is
+  05h: bit 7 clear, so PA7 drives low and the transistor is on, also in
+  the pin mode (extension up to 0.28). On a suspend request the stock
+  `HandleUsbSleep` sets OEA, OEB and OED to 0, sleeps, and pops OED, OEB,
+  OEA on wake. In the capture: OEA = 0 releases PA0/PA1 while the
+  transistor still conducts (4.8 V); 0.52 us later it has turned off
+  and the pins float at the common node (about 2 V, near the 74LVC07A's
+  threshold); `pop OEB` drives the data lines again (22h, mostly low),
+  which pulls the common node and the floating pins below the threshold:
+  the Driver Board pulls nStrobe and nReset low; `pop OEA` two cycles
+  (168 ns) later drives them high again. A 168 ns low is a strobe to the
+  LT48, and nReset that short resets nothing. The 2.14 us include the
+  wake through an interrupt.
+- **Fix, extension v0.29** (owner's choice): in the pin mode the main-loop
+  hook, which runs before the stock firmware reads USBIRQ, switches a
+  powered Driver Board off when the FX2 requests a suspend or when no SOF
+  has come for 2.5 ms, and on again with the detection checks at the
+  first SOF afterwards (or the first data transfer). With the board off
+  its open-collector outputs are off and the LT48 sees its own pull-ups.
+  Also: the pull-up transistor is off in the pin mode (PA6, PA7 inputs),
+  as every line is driven there; leaving restores the stock latch levels
+  of PA6/PA7 with one plain write (a read-modify-write of IOA while they
+  are inputs copies their pin levels into their latches). Shim spec 4.4.1,
+  "USB suspend".
+
+- **Fix tried, and a path left** (2026-12-07). With v0.29 the watcher
+  across one usbipd handover still took a byte in about 1 handover of 6
+  (7Fh, the byte last on the bus). The trace build (`SET_SUSPEND_TRACE`,
+  counters at XRAM 3F20h) counted the same two switch-offs on the
+  suspend request and two power-ups in clean and failing runs, and never
+  a switch-off on the SOF gap.
+- **On the scope** (owner's probes clipped: CH1 nStrobe at the FX2 side,
+  CH2 nStrobe at the LT48 end; ground at the FX2 USB connector shell;
+  5 us/div, CH1 + CH2: 10 ns per sample; single trigger on CH2 falling
+  through 1.4 V, armed after the watcher was loaded, so only a strobe
+  that no packet made can fire it). 6 handovers: the trigger fired in
+  exactly the two that took a byte. Both shots alike: the FX2 side
+  leaves its driven 3.48 V and drifts down to about 1.7 V within 0.2 us
+  (no rise to 4.8 V any more: the pull-up transistor is off), the LT48
+  end goes low about 0.2 us later and stays low about 0.5 us, and the
+  FX2 side is driven again 2.15 us after it was released: the stock
+  `HandleUsbSleep`, with the Driver Board still powered. So a suspend
+  got past the hook.
+- **Why.** USBCS read 82h in the pin mode: NOSYNSOF (bit 2) clear, so the
+  FX2 makes up a SOF for every one missed, and USBFRAMEL kept counting
+  while the bus was idle: the 2.5 ms gap could never show. That left
+  SUSP alone, and SUSP can be set between the hook's read of USBIRQ and
+  the stock firmware's read later in the same pass.
+- **Fix** (in v0.29 before release): `suspend_watch` sets USBCS.NOSYNSOF
+  in the pin mode (on every pass: a USB reset might clear it),
+  `release_pins` clears it (the stock firmware writes USBCS only at
+  start-up and leaves it clear). The emulator now makes up SOFs unless
+  NOSYNSOF is set. On the adapter, same capture: 8 handovers, no
+  trigger, the watcher took only its end byte every time, and every
+  switch-off now came from the SOF gap (7 per handover: the gap also
+  sees the pauses of usbipd's attach), none from SUSP.
+- **The burner soak again** (same setup as above: LT48 stress from
+  Windows through the burner under WSL, DISCON every 5..15 s, 10 min):
+  28 disconnects, 26 carried on, no byte out of step (v0.28: 10). The
+  2 failures were transfers ended with result 2 (the timeout of an
+  unrecoverable disconnect, shim spec 5.8): an OUT write failed with
+  LIBUSB_ERROR_IO, clearing the halt failed 5 s later, the transport
+  then took the adapter as gone and resynchronised instead of carrying
+  on (Linux transport; not the extension). The DLL showed Retry / Ignore
+  for those two, pressed by itself about 1.2 s later.
+- **Why the burner gave up** (same day). DISCON keeps the adapter off the
+  bus for 100 ms; the write failed as it left, but the one-byte control
+  read that checks whether it has gone still succeeded, so the transport
+  took the OUT pipe for halted. Clearing the halt then failed after 5 s
+  (the device had gone by then), and `usb_resume` returned at once
+  instead of waiting for the adapter as after any other loss. Fixed: it
+  now waits (`tools/linux/u48_usb_linux.c`). Soak again: 27 of 27 carried
+  on, no failures (the race did not come up). Forced with a test-only
+  switch (trace build, `U48_TEST_HALT_RACE=1`: every failed write taken
+  for a halt): 8 of 8 went through the failed halt clear and carried on,
+  no failures in 3 min of stress. Such a transfer still pauses about 5 s
+  (the kernel's timeout for the halt clear).
+- **The 3.3 V rail.** With the pull-up transistor off, nStrobe driven high
+  at the FX2 side reads 3.44..3.52 V (10x probe), against about 3.6 V with it
+  on (above).

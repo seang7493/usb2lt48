@@ -727,14 +727,49 @@ can hang until the adapter is unplugged.
   during LT48 stress: back in 0.78 s, one failed transfer. A pipe halted
   before a process opens the adapter still hangs the extension load.
   Replies and requests waiting in EP6/EP2 survive the reconnect and come
-  out complete and in order (experiment, findings): a session could carry
-  on instead of failing the transfer; not done (owner: experiment only).
+  out complete and in order (experiment, findings), so **a transfer
+  carries on after a dropout** when the extension is still loaded
+  (2026-12-06, owner; shim spec 5.8 "Dropouts"): the replies in flight
+  are read as usual, only the packet whose send failed is in doubt (sent
+  again if no reply and EP2CS empty), a duplicate reply is dropped, no
+  box. The DLL searches 2 s, the burner waits up to 3 s (`--resume-wait`).
+  Local soak: 30 of 30 carried on, no stress failures (91 before).
+  Through the burner under WSL: 29 of 29 carried on cleanly by the
+  protocol, but 10 stress failures with the LT48 a byte out of step;
+  found: a phantom strobe from the stock USB suspend (v0.29, below).
   **A handle held across a reconnect leaves USB2LPT.SYS's interface
   disabled until an unplug** (the device still "OK" in Windows): close a
   gone adapter's handle at once. The shim's "recovered" box now has its
   own thread (it held the handle while waiting for OK). Soak test, 10
   min, DISCON every 5..15 s during LT48 stress: 51 of 51 recovered
   quietly, ~0.8 s each (findings).
+- **Extension v0.29: the Driver Board off during USB suspend**
+  (2026-12-06/07, owner's choice; findings, "The phantom strobe of a USB
+  suspend"; shim spec 4.4.1 "USB suspend"). The stock `HandleUsbSleep`
+  makes every port pin an input while it sleeps; the floating lines gave
+  the LT48 one strobe the FX2 never made (a byte out of step). The
+  owner's explanation: **PA7 low switches a transistor that pulls every
+  FX2 connector pin but PD0..PD2 to 5 V through 4.7K** (hardware
+  description, section 4, footnote 4; PA6 bridged to PA7 after rev 2);
+  the stock Feature byte 05h has it on. Now in the pin mode: the pull-up
+  transistor is off (PA6/PA7 inputs, latches restored on leaving: a RMW
+  of IOA copies pin levels), and `suspend_watch` in the main-loop hook
+  switches a powered board off on USBIRQ.SUSP or a 2.5 ms SOF gap
+  (TENTATIVE), on again with detection at the first SOF or data
+  operation, checked again after the power-up. **The gap needs
+  USBCS.NOSYNSOF**: with it clear the FX2 makes up missing SOFs and the
+  frame number never stops (1 handover in 3..6 still slipped through on
+  SUSP alone); set in the pin mode, cleared on leaving. Scope (two
+  clipped probes, trigger on a strobe nobody sent): 8 of 8 handovers
+  clean after the fix. Trace build: `/DEFINE:SET_SUSPEND_TRACE:1`,
+  counters at XRAM 3F20h. A data operation running over the start of a
+  suspend is not covered (FIXME in extension-notes). Rail with the
+  pull-ups off: 3.44..3.52 V (was about 3.6 V). Burner soak under WSL
+  again (10 min, DISCON every 5..15 s): no byte out of step (was 10); 2
+  of 28 disconnects failed with result 2: the Linux transport took an
+  adapter just leaving for a halted pipe, the halt clear failed (5 s)
+  and it did not wait for the adapter. Fixed (it now waits); 27 of 27
+  carried on, and 8 of 8 forced (`U48_TEST_HALT_RACE=1`, trace build).
 
 ## Next steps
 
@@ -745,8 +780,11 @@ can hang until the adapter is unplugged.
    through the shim (owner runs it): programming a device. The XP build
    is made and checked (2026-11-30), not yet run on XP.
 2. USB faults: done and tried with real bumps and unplugs (findings,
-   2026-11-27). Decided: a USB fault looks to the application like a
-   pulled parallel cable (timeout at the first unconfirmed wait); the
+   2026-11-27). Decided: an unrecoverable USB fault looks to the
+   application like a pulled parallel cable (timeout at the first
+   unconfirmed wait; unrecoverable: FX2 state lost, replies not
+   accounting for every packet, or the adapter not back: Ignore in the
+   DLL, 3 s in the burner; owner, 2026-12-07, shim spec 5.8); the
    shim does not resynchronise the LT48 (soft opcodes make cut commands
    unknowable); the application recovers. The idle watcher thread is
    done (2026-11-29): an unplug while idle is noticed and the adapter

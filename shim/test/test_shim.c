@@ -480,6 +480,13 @@ typedef struct {
     u8 log[4096];               /* the last packets sent, for golden tests */
     int log_len;
     int drop;                   /* > 0: the drop-th packet from now gets lost */
+    /* Dropouts (carrying on, u48_session.c) */
+    int send_fail;              /* > 0: the send_fail-th send from now fails */
+    int fail_arrives;           /* ...after its packet reached the FX2 (1) or not (0) */
+    int receive_fail;           /* > 0: the receive_fail-th receive from now fails */
+    int duplicate;              /* after the next resume, the next reply comes twice */
+    int fresh_fx2;              /* resume: the adapter came back with a fresh FX2 */
+    int resumes, resumed;
 } TestTransport;
 
 static int verbose;
@@ -501,6 +508,7 @@ static int tt_send(void *ctx, const u8 *packet, int len)
         t->log_len += len;
     }
     if (t->drop > 0 && --t->drop == 0) return 1;
+    if (t->send_fail > 0 && --t->send_fail == 0 && !t->fail_arrives) return 0;
     fx2_packet(t->fx2, packet, len);
     if (verbose) dump("<", t->fx2->reply, t->fx2->reply_len);
     if (t->fx2->reply_len) {
@@ -509,6 +517,10 @@ static int tt_send(void *ctx, const u8 *packet, int len)
         t->lengths[slot] = t->fx2->reply_len;
         t->count++;
     }
+    if (t->fail_arrives && t->send_fail == 0) {     /* arrived, but the send reports a failure */
+        t->fail_arrives = 0;
+        return 0;
+    }
     return 1;
 }
 
@@ -516,6 +528,7 @@ static int tt_receive(void *ctx, u8 *reply, int *len, u32 timeout_ms)
 {
     TestTransport *t = ctx;
     (void)timeout_ms;
+    if (t->receive_fail > 0 && --t->receive_fail == 0) return -1;
     if (!t->count) return 0;
     memcpy(reply, t->replies[t->head], (size_t)t->lengths[t->head]);
     *len = t->lengths[t->head];
@@ -529,6 +542,35 @@ static int tt_reset(void *ctx)
     TestTransport *t = ctx;
     t->count = 0;
     return 1;
+}
+
+/* The soft FX2 runs every packet at once, so after a dropout its replies
+   are all queued and nothing waits in it. */
+static int tt_resume(void *ctx)
+{
+    TestTransport *t = ctx;
+    t->resumes++;
+    if (t->fresh_fx2) return 0;
+    if (t->duplicate && t->count && t->count < QUEUE) {
+        int slot = (t->head + QUEUE - 1) % QUEUE;   /* the next reply, once more in front */
+        memcpy(t->replies[slot], t->replies[t->head], (size_t)t->lengths[t->head]);
+        t->lengths[slot] = t->lengths[t->head];
+        t->head = slot;
+        t->count++;
+        t->duplicate = 0;
+    }
+    return 1;
+}
+
+static int tt_request_waiting(void *ctx)
+{
+    (void)ctx;
+    return 0;
+}
+
+static void tt_resumed(void *ctx)
+{
+    ((TestTransport *)ctx)->resumed++;
 }
 
 /* ---- Comparing the two paths ------------------------------------------------------ */
@@ -872,6 +914,101 @@ static void lost_packet_test(void)
     lt48_free(&shim_side.lt);
 }
 
+/* A transfer of several packets on a fresh session in loopback, with the
+   given dropout. Returns its dwResult; strobes and bytes as it left them. */
+static u32 dropout_run(int tt, u8 *bytes, u32 size, int send_fail, int arrives, int receive_fail,
+                       int duplicate, int fresh, u32 *strobes)
+{
+    U48Transfer ux;
+    u32 r, before;
+    u32 i;
+    memset(&fx2, 0, sizeof fx2);
+    lt48_init(&shim_side.lt, 5, 0);
+    fx2.lt = &shim_side.lt;
+    fx2.max_packet = tr.max_packet = 512;
+    tr.depth = 3;
+    transport.count = transport.head = 0;
+    u48_session_init(&session, &tr, MODE_USB2LT48 | MODE_LOOPBACK, 20000);
+    for (i = 0; i < size; i++) bytes[i] = (u8)(i * 7 + 3);  /* in loopback the bytes sent come back */
+    memset(&ux, 0, sizeof ux);
+    ux.buffer = bytes;
+    ux.request_size = 3;
+    u48_session_transfer(&session, 0x2C, &ux);          /* enters the mode */
+    transport.send_fail = send_fail;
+    transport.fail_arrives = arrives;
+    transport.receive_fail = receive_fail;
+    transport.duplicate = duplicate;
+    transport.fresh_fx2 = fresh;
+    transport.resumes = transport.resumed = 0;
+    before = shim_side.lt.strobes;
+    memset(&ux, 0, sizeof ux);
+    ux.buffer = bytes;
+    ux.request_size = (u16)size;
+    r = u48_session_transfer(&session, tt, &ux);
+    *strobes = shim_side.lt.strobes - before;
+    transport.send_fail = transport.receive_fail = transport.duplicate = transport.fresh_fx2 = 0;
+    transport.fail_arrives = 0;
+    lt48_free(&shim_side.lt);
+    return r;
+}
+
+/* A dropout without power loss in the middle of a transfer: the transfer
+   carries on and ends exactly as without the dropout (same result, same
+   strobes, same bytes, no SEQUENCE_ERROR). With a fresh FX2 it fails. */
+static void dropout_tests(void)
+{
+    static const struct {
+        const char *what;
+        int send_fail, arrives, receive_fail, duplicate, fresh;
+    } cases[] = {
+        { "sending the 2nd packet fails, it never arrived: sent again", 2, 0, 0, 0, 0 },
+        { "sending the 3rd packet fails after it arrived: not sent again", 3, 1, 0, 0, 0 },
+        { "the 2nd receive fails: read again", 0, 0, 2, 0, 0 },
+        { "sending fails and a reply comes twice: the second dropped", 2, 0, 0, 1, 0 },
+        { "back with a fresh FX2: the transfer fails", 2, 0, 0, 0, 1 },
+    };
+    static const int tts[] = { 0x2C, 0x2E };
+    static u8 base_bytes[1500], bytes[1500];
+    size_t c, k;
+    tr.resume = tt_resume;
+    tr.request_waiting = tt_request_waiting;
+    tr.resumed = tt_resumed;
+    for (k = 0; k < sizeof tts / sizeof tts[0]; k++) {
+        u32 base_strobes, strobes, base, r;
+        base = dropout_run(tts[k], base_bytes, sizeof base_bytes, 0, 0, 0, 0, 0, &base_strobes);
+        for (c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+            int ok;
+            r = dropout_run(tts[k], bytes, sizeof bytes, cases[c].send_fail, cases[c].arrives,
+                            cases[c].receive_fail, cases[c].duplicate, cases[c].fresh, &strobes);
+            runs++;
+            if (cases[c].fresh)
+                ok = r != base && transport.resumes == 1 && transport.resumed == 0;
+            else
+                ok = r == base && strobes == base_strobes && memcmp(bytes, base_bytes, sizeof bytes) == 0
+                     && fx2.sequence_errors == 0 && transport.resumes == 1 && transport.resumed == 1
+                     && session.resumed == 1;
+            if (ok) {
+                printf("PASS TT %02X, %s\n", tts[k], cases[c].what);
+            } else {
+                size_t d = 0;
+                while (d < sizeof bytes && bytes[d] == base_bytes[d]) d++;
+                if (d < sizeof bytes)
+                    printf("  first difference at byte %u: %02X, without the dropout %02X\n",
+                           (unsigned)d, bytes[d], base_bytes[d]);
+                failures++;
+                printf("FAIL TT %02X, %s: result %lX (without %lX), strobes %lu (%lu), bytes %s, "
+                       "sequence errors %d, resumes %d, carried on %d\n", tts[k], cases[c].what,
+                       (unsigned long)r, (unsigned long)base, (unsigned long)strobes,
+                       (unsigned long)base_strobes, memcmp(bytes, base_bytes, sizeof bytes) ? "differ" : "same",
+                       fx2.sequence_errors, transport.resumes, transport.resumed);
+            }
+        }
+    }
+    tr.resume = NULL;
+    tr.request_waiting = NULL;
+    tr.resumed = NULL;
+}
+
 int main(int argc, char **argv)
 {
     u32 iterations = argc > 1 ? (u32)strtoul(argv[1], NULL, 10) : 20000;
@@ -888,6 +1025,7 @@ int main(int argc, char **argv)
     if (!verbose) {
         golden_tests();
         lost_packet_test();
+        dropout_tests();
     }
 
     /* iterations = sequences of 1..20 transfers, each on a fresh session */

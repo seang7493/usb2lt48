@@ -51,7 +51,10 @@ GPIFIDLECTL = 0xE6C2
 USBCS_HSM = 0x80
 USBCS_DISCON = 0x08
 USBCS_RENUM = 0x02
+USBCS_NOSYNSOF = 0x04
 USBIRQ = 0xE65D
+USBIRQ_SUSP = 0x08
+USBFRAMEL = 0xE685
 EP6FIFOBUF = 0xF800
 RESET_DIAG = 0x3F00          # extension: LT48_RESET diagnostics in XRAM
 RESET_DIAG_LEN = 10
@@ -93,8 +96,12 @@ class CPU:
         self.xdata = bytearray(0x10000)
         self.high_speed = True
         self.discon = False             # USBCS.DISCON: off the bus
+        self.nosynsof = False           # USBCS.NOSYNSOF: no SOFs made up for missed ones
         self.usbcs_writes = []          # (cycles, value) of every USBCS write
         self.usbirq_writes = []         # (cycles, value) of every USBIRQ write
+        self.suspend_request = False    # USBIRQ.SUSP: the bus has been idle 3 ms
+        self.sof_stopped_frame = None   # frame number while no SOFs come (bus
+                                        # idle); None: a SOF every millisecond
         self.cycles = 0
         self.timer_cycles = 0           # cycles not yet counted by timer 0
         self.hw = None                  # sim_hw.Hardware, if the pins are modelled
@@ -207,15 +214,36 @@ class CPU:
             return self.code[self.dptr]
         if self.dptr == USBCS:          # RENUM: the stock firmware answers requests
             return ((USBCS_HSM if self.high_speed else 0) | USBCS_RENUM
-                    | (USBCS_DISCON if self.discon else 0))
+                    | (USBCS_DISCON if self.discon else 0)
+                    | (USBCS_NOSYNSOF if self.nosynsof else 0))
         if self.dptr == GPIFIDLECTL and self.hw:
             return self.hw.idlectl
+        if self.dptr == USBIRQ:
+            return USBIRQ_SUSP if self.suspend_request else 0
+        if self.dptr == USBFRAMEL:
+            return self.frame() & 0xFF
         raise Exception("movx read from %04X" % self.dptr)
+
+    def frame(self):
+        """The USB frame number: one more every millisecond while SOFs come.
+        While none come, the FX2 makes them up (frame number too) unless
+        USBCS.NOSYNSOF is set (seen on the adapter: the gap never showed)."""
+        if self.sof_stopped_frame is not None and self.nosynsof:
+            return self.sof_stopped_frame
+        return self.cycles // 12000
+
+    def stop_sofs(self):
+        """The bus goes idle: no more SOFs (the frame number stays)."""
+        self.sof_stopped_frame = self.frame()
+
+    def start_sofs(self):
+        self.sof_stopped_frame = None
 
     def movx_write_dptr(self, v):
         if self.dptr == USBCS:
             self.usbcs_writes.append((self.cycles, v))
             self.discon = bool(v & USBCS_DISCON)
+            self.nosynsof = bool(v & USBCS_NOSYNSOF)
             return
         if self.dptr == USBIRQ:
             self.usbirq_writes.append((self.cycles, v))

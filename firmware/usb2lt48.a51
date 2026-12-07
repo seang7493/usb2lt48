@@ -117,7 +117,7 @@ $INCLUDE (usb2lpt_stock.inc)
 ; Constants
 ; =============================================================================
 
-EXT_VERSION     EQU     001Ch   ; version 0.28 (high byte major, low byte minor)
+EXT_VERSION     EQU     001Dh   ; version 0.29 (high byte major, low byte minor)
 
 ; ReturnCode values (protocol spec, section 4.6)
 RC_SUCCESS      EQU     00h
@@ -241,6 +241,11 @@ OEA_NCOMMAND       EQU  04h     ; PA2
 OEA_LEDS           EQU  30h     ; PA4, PA5: LEDs; off = input, never high
 OEA_LED            EQU  10h     ; PA4: the stock firmware's Led
 OEA_LED2           EQU  20h     ; PA5: its Led2
+OEA_PULLUPS        EQU  0C0h    ; PA6, PA7: the pull-up transistor (PA7 driving
+                                ; low switches 4.7K pull-ups to 5V onto every
+                                ; FX2 connector pin but the simulated grounds;
+                                ; PA6 is bridged to PA7). Both inputs in the
+                                ; pin mode: the transistor off (version 0.29)
 OED_DETECT         EQU  01h     ; PD0
 OED_DRIVER_POWER   EQU  02h     ; PD1
 IDLECTL_LEVELS     EQU  07h     ; GPIFIDLECTL: CTL0..CTL2 high
@@ -421,6 +426,31 @@ MONITOR_SETTLE_LOOPS EQU 12     ; 38 cycles, 3.2 us for PD0 to come back high:
 POWER_SETTLE_STEPS  EQU 33      ; timer steps: at least 32 x 64 us = 2 ms for
                                 ; the supply to settle or discharge
 MONITOR_INTERVAL_STEPS EQU 16   ; check the powered board every 16 x 64 us
+; USB suspend (protocol spec, section 4.4.1, "USB suspend"): the board is
+; switched off before the stock firmware goes to sleep, which makes every
+; port pin an input for a moment and would strobe the LT48. Off when the
+; FX2 requests a suspend (the bus idle 3 ms), or already when no SOF has come
+; for SOF_GAP_STEPS: SOFs come every millisecond, so that is two missed.
+SOF_GAP_STEPS       EQU 40      ; timer steps: at least 39 x 64 us = 2.5 ms
+; Test builds only: SET_SUSPEND_TRACE counts suspend_watch's actions in XRAM
+; at SUSPEND_TRACE (one byte each, wrapping): +0 off on the suspend request,
+; +1 off on the SOF gap, +2 on again in the main loop, +3 on again from a
+; data transfer, +4 power-ups that failed, +5 IOB at the last switch-off.
+SUSPEND_TRACE       EQU 3F20h
+TRACE_COUNT     MACRO   OFFSET          ; count one action (test builds only;
+        IFDEF SET_SUSPEND_TRACE         ; keeps every register)
+        push    ACC
+        push    DPL
+        push    DPH
+        mov     DPTR, #SUSPEND_TRACE + OFFSET
+        movx    A, @DPTR
+        inc     A
+        movx    @DPTR, A
+        pop     DPH
+        pop     DPL
+        pop     ACC
+        ENDIF
+        ENDM
 ; After PD2 comes back high (the LT48 switched on again), the LT48 still
 ; counts as unpowered until PD2 has been high at every check for at least
 ; 500 ms (TENTATIVE; protocol spec 4.4.1): strobes in its first ~40 ms are
@@ -610,6 +640,10 @@ period_reload:      DS  2       ; AssertionCheckPeriod as a djnz count:
 array_test_byte:    DS  1       ; the byte of the last test this operation
                                 ; performed, 00h if none (the reply's one
                                 ; InByte, version 0.26)
+; USB suspend (version 0.29)
+sof_frame:          DS  1       ; USBFRAMEL at the last pass that saw it change
+sof_idle:           DS  1       ; timer steps since then, added up pass by
+                                ; pass (TH0 wraps every 16 ms); stops at 255
 more_variables_end:             ; must stay at or below 80h
         IF more_variables_end > 80h
         $ERROR (variables overflow into the stock firmware's stack)
@@ -626,6 +660,10 @@ LED_SHADOW      BIT     2Fh.0   ; the stock Led level: 0 = on
 LED2_SHADOW     BIT     2Fh.1   ; the stock Led2 level: 0 = on
 LEDS_TAKEN      BIT     2Fh.2   ; 1 = the LED instructions point at the
                                 ; shadow bits and show_leds drives the LEDs
+PASS_STAMP      DATA    2Eh     ; TH0 at the last pass of suspend_watch
+                                ; (2Eh: also unused by the stock firmware)
+SUSPEND_OFF     BIT     2Fh.3   ; 1 = the Driver Board was switched off for a
+                                ; USB suspend: on again when the bus is back
 
 ; =============================================================================
 ; Version block, read by the shim to see whether the extension is loaded
@@ -701,14 +739,17 @@ special_function:
 ; on_main_loop - entry from the stock firmware's main loop, on every pass.
 ; If the PC has set DISCON, connects the adapter again after a while
 ; (reconnect, second page; protocol spec, section 4.4.1, "Reconnecting").
-; In the pin mode puts the stock firmware's LED states on the pins, and checks
-; the powered Driver Board about once a millisecond (protocol spec, section
-; 4.4.1, "Monitoring while powered").
+; In the pin mode puts the stock firmware's LED states on the pins, switches
+; the Driver Board off for a USB suspend and on again after it
+; (suspend_watch, second page), and checks the powered board about once a
+; millisecond (protocol spec, section 4.4.1, "USB suspend" and "Monitoring
+; while powered").
 ; Uses: A, B, DPTR, R0, R6, R7 (the stock main loop keeps nothing in them
 ; from one pass to the next)
 ; Time: 18 cycles plus the return outside the pin mode (9 of them for the
 ; DISCON check), 18 more for the LEDs,
-; 13 more while no check is due; a check takes about 5 us.
+; 13 more while no check is due, plus about 25 for suspend_watch while
+; powered; a check takes about 5 us.
 ; -----------------------------------------------------------------------------
 on_main_loop:
         mov     DPTR, #USBCS
@@ -719,6 +760,11 @@ main_loop_leds:
         jnb     LEDS_TAKEN, main_loop_board
         lcall   show_leds               ; in the second page
 main_loop_board:
+        mov     A, mode_flags
+        jb      ACC.BIT_DRIVER_POWER, main_loop_watch
+        jnb     SUSPEND_OFF, main_loop_done
+main_loop_watch:
+        lcall   suspend_watch           ; in the second page
         mov     A, mode_flags
         jnb     ACC.BIT_DRIVER_POWER, main_loop_done
         ajmp    monitor_if_due
@@ -1022,14 +1068,20 @@ pin_mode_done:
 
 ; -----------------------------------------------------------------------------
 ; start_mode - steps 6 and 7 of entering USB2LT48_MODE: configuration
-; defaults and the expected a; also starts timer 0.
+; defaults and the expected a; also starts timer 0 and the SOF watch.
 ; In:  R7 = opcode, R2 = flags 7..0
-; Uses: A, B
+; Uses: A, B, DPTR
 ; -----------------------------------------------------------------------------
 start_mode:
         acall   set_configuration_defaults      ; step 6
         mov     busy_pending, #0
         acall   start_timer
+        clr     SUSPEND_OFF
+        mov     DPTR, #USBFRAMEL
+        movx    A, @DPTR
+        mov     sof_frame, A
+        mov     sof_idle, #0
+        mov     pass_stamp, TH0
         ; Step 7: expected a = 0, or with RECOVERY_RESYNC this request's a.
         mov     A, R2
         anl     A, #MODE_RECOVERY_RESYNC
@@ -1054,6 +1106,7 @@ leave_mode:
         acall   release_pins
 mode_left:
         mov     mode_flags, #0
+        clr     SUSPEND_OFF
         clr     TR0
         ret
 
@@ -1111,6 +1164,11 @@ take_pins:
         ; emulation would only drive them low).
         orl     OEA, #OEA_NCOMMAND
         mov     OEB, #0FFh
+        ; The pull-up transistor off (PA6, PA7 inputs): every line is driven
+        ; now, and its pull-ups would feed 5V into pins driving high and lift
+        ; the FX2's 3.3V rail (hardware description, section 4, footnote 4).
+        ; The stock setting comes back with saved_oea in release_pins.
+        anl     OEA, #(0FFh XOR OEA_PULLUPS)
         ret
 
 ; -----------------------------------------------------------------------------
@@ -1143,10 +1201,17 @@ release_control_lines:
         mov     A, saved_ioa
         orl     A, #(0FFh XOR OEA_CONTROL_LINES)
         anl     IOA, A
-        lcall   leds_give               ; LED levels as the stock wants them
+        lcall   leds_give               ; LED and PA6/PA7 levels as the stock
+                                        ; wants them
         mov     OEA, saved_oea
         mov     IOD, saved_iod
         mov     OED, saved_oed
+        ; SOFs made up again for missed ones, as the stock firmware has it
+        ; (suspend_watch sets NOSYNSOF in the pin mode).
+        mov     DPTR, #USBCS
+        movx    A, @DPTR
+        anl     A, #(0FFh XOR USBCS_NOSYNSOF)
+        movx    @DPTR, A
         ret
 
 ; -----------------------------------------------------------------------------
@@ -1568,6 +1633,11 @@ out_bytes_ok:
 
         ; On the pins the Driver Board must be powered and the LT48 on.
 data_on_pins:
+        jnb     SUSPEND_OFF, data_power_check
+        TRACE_COUNT 3
+        lcall   power_up_after_suspend  ; a packet: the bus is back (second
+        mov     A, mode_flags           ; page; keeps R0, R1, B)
+data_power_check:
         jnb     ACC.BIT_DRIVER_POWER, data_no_driver_board
         acall   monitor_if_due
         mov     A, mode_flags
@@ -2906,16 +2976,18 @@ leds_take_done:
 ; levels on PA4/PA5, with both pins inputs (release_pins then restores the
 ; stock output enables). If the LEDs were not taken, the levels from when
 ; the pins were taken (saved_ioa): read-modify-writes of IOA in the mode
-; have put the inputs' pin levels into those latches since.
+; have put the inputs' pin levels into those latches since. The same write
+; puts back the latch levels of PA6/PA7 (the pull-up transistor, inputs in
+; the mode) from saved_ioa, for the same reason.
 ; Uses: A, B, DPTR, R0, R1
 ; -----------------------------------------------------------------------------
 leds_give:
         jb      LEDS_TAKEN, leds_give_taken
         mov     A, saved_ioa
-        anl     A, #OEA_LEDS
+        anl     A, #(OEA_LEDS OR OEA_PULLUPS)
         mov     B, A
         mov     A, IOA                  ; outputs read back their own levels
-        anl     A, #(0FFh XOR OEA_LEDS)
+        anl     A, #(0FFh XOR (OEA_LEDS OR OEA_PULLUPS))
         orl     A, B
         mov     IOA, A                  ; one plain write
         ret
@@ -2930,7 +3002,12 @@ leds_give_taken:
 leds_give_levels:
         ; Both levels in one plain write: a bit write is a read-modify-write
         ; and would put the other LED pin's (input) level into its latch.
+        mov     A, saved_ioa
+        anl     A, #OEA_PULLUPS
+        mov     B, A
         mov     A, IOA                  ; outputs read back their own levels
+        anl     A, #(0FFh XOR OEA_PULLUPS)
+        orl     A, B                    ; PA6, PA7 as the stock left them
         mov     C, LED_SHADOW
         mov     ACC.4, C
         mov     C, LED2_SHADOW
@@ -3059,6 +3136,8 @@ reconnect_time:
         orl     A, R7
         jnz     reconnect_wait
 reconnect_now:
+        mov     sof_idle, #0            ; no SOFs while off: time the gap
+        mov     pass_stamp, TH0         ; from the reconnection (suspend_watch)
         mov     STOCK_CONFIGURATION, #0
         clr     STOCK_HIGH_SPEED
         mov     DPTR, #USBIRQ
@@ -3095,6 +3174,117 @@ show_led2:
         orl     A, #OEA_LED2
 show_leds_set:
         mov     OEA, A
+        ret
+
+; -----------------------------------------------------------------------------
+; suspend_watch - the Driver Board and USB suspend (protocol spec, section
+; 4.4.1, "USB suspend"). On a suspend request the stock firmware makes every
+; port pin an input, sleeps, and makes them outputs again: the lines float
+; meanwhile, and on the adapter that strobed the LT48 (findings, "The
+; phantom strobe of a USB suspend"). With the board off its open-collector
+; outputs are off, and the LT48 sees its own pull-ups: idle.
+; Powered: switched off (power_down, 2 ms) if the FX2 requests a suspend
+; (USBIRQ.SUSP, read here before the stock firmware reads and clears it) or
+; no SOF has come for SOF_GAP_STEPS; SUSPEND_OFF is set.
+; Off with SUSPEND_OFF: powered again (power_up, its detection checks) on the
+; first pass that sees a new SOF and no suspend request, and then checked
+; again at once: the power-up takes over 2 ms, during which the host may
+; have suspended the bus again (seen on the adapter). A data transfer
+; operation powers it up as well if it comes first (power_up_after_suspend).
+; In:  called by on_main_loop in the pin mode, while DRIVER_POWER or
+;      SUSPEND_OFF is set; timer 0 running
+; Uses: A, B, DPTR, R0
+; Time: about 25 cycles while powered and nothing changes
+; -----------------------------------------------------------------------------
+suspend_watch:
+        ; NOSYNSOF set, or the FX2 would make up the missing SOFs (and the
+        ; frame numbers) and the gap would never show (seen on the
+        ; adapter). Set here on every pass: a USB reset may clear it.
+        ; Cleared again in release_pins: the stock firmware never sets it.
+        mov     DPTR, #USBCS
+        movx    A, @DPTR
+        jb      ACC.BIT_NOSYNSOF, suspend_sofs_real
+        orl     A, #USBCS_NOSYNSOF
+        movx    @DPTR, A
+suspend_sofs_real:
+        mov     B, TH0                  ; the time since the last pass, added
+        mov     A, B                    ; to the time without a SOF
+        clr     C
+        subb    A, pass_stamp
+        mov     pass_stamp, B
+        add     A, sof_idle
+        jnc     suspend_idle_set
+        mov     A, #0FFh                ; long enough: stays there
+suspend_idle_set:
+        mov     sof_idle, A
+        mov     B, #0                   ; B = 1 if a SOF came since the last pass
+        mov     DPTR, #USBFRAMEL
+        movx    A, @DPTR
+        cjne    A, sof_frame, suspend_sof_seen
+        sjmp    suspend_check
+suspend_sof_seen:
+        mov     sof_frame, A
+        mov     sof_idle, #0
+        inc     B
+suspend_check:
+        mov     DPTR, #USBIRQ
+        movx    A, @DPTR
+        mov     C, ACC.BIT_SUSP         ; C = 1: suspend requested
+        mov     A, mode_flags
+        jnb     ACC.BIT_DRIVER_POWER, suspend_board_off
+        jc      suspend_off_request
+        mov     A, sof_idle
+        add     A, #(256 - SOF_GAP_STEPS)       ; C = 1 if the gap is that long
+        jnc     suspend_done
+        TRACE_COUNT 1
+        sjmp    suspend_power_down
+suspend_off_request:
+        TRACE_COUNT 0
+suspend_power_down:
+        IFDEF SET_SUSPEND_TRACE
+        mov     A, IOB
+        mov     DPTR, #SUSPEND_TRACE + 5
+        movx    @DPTR, A
+        ENDIF
+        lcall   power_down              ; in the first page
+        setb    SUSPEND_OFF
+suspend_done:
+        ret
+suspend_board_off:
+        jc      suspend_done            ; still suspended
+        mov     A, B
+        jz      suspend_done            ; no SOF yet
+        TRACE_COUNT 2
+        acall   power_up_after_suspend
+        ; The power-up takes over 2 ms. The host may have suspended the bus
+        ; again meanwhile, and the stock firmware reads USBIRQ right after
+        ; this hook: look again before returning.
+        ajmp    suspend_watch
+
+; -----------------------------------------------------------------------------
+; power_up_after_suspend - the bus is back after a USB suspend: power the
+; Driver Board again, with the detection checks (power_up). If they fail, the
+; board stays off as after a failed power-up: data transfers get
+; NO_DRIVER_BOARD or LT48_UNPOWERED.
+; In:  SUSPEND_OFF set, pin mode, board off, signals idle
+; Out: SUSPEND_OFF cleared; DRIVER_POWER set in mode_flags if powered
+; Uses: A, DPTR (R0, R1 and B kept: called from the data transfer path)
+; -----------------------------------------------------------------------------
+power_up_after_suspend:
+        clr     SUSPEND_OFF
+        push    B
+        push    AR0
+        push    AR1
+        lcall   set_idle_levels         ; in the first page
+        lcall   power_up                ; in the first page; A = ReturnCode
+        IFDEF SET_SUSPEND_TRACE
+        jz      power_up_traced
+        TRACE_COUNT 4
+power_up_traced:
+        ENDIF
+        pop     AR1
+        pop     AR0
+        pop     B
         ret
 
 ; -----------------------------------------------------------------------------

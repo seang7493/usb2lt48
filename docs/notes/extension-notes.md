@@ -193,10 +193,29 @@ and round-2 reviews and from `usb2lpt-findings.md`.
 - nCommand is set with the data before each strobe. The Driver Board's
   latch holds it while Busy is high, so T_chold needs no extra wait.
 - USB suspend: the stock `HandleUsbSleep` sets OEA, OEB and OED to 0 and
-  restores them on wake. That switches the Driver Board off during
-  suspend and on again afterwards without the detection checks. After a
-  suspend the shim should send ChangeOperatingMode again (FIXME: decide
-  whether the extension should catch this itself).
+  restores them on wake (pops OED, OEB, OEA). PD1 floating does not switch
+  the Driver Board off (its capacitors hold it for the microseconds
+  measured), but the floating control lines strobed the LT48 (findings,
+  "The phantom strobe of a USB suspend"). Since v0.29 `suspend_watch` in
+  the main-loop hook switches the board off first: the hook runs before
+  the stock main loop reads USBIRQ, so it sees SUSP set before the stock
+  firmware acts on it, and it reads USBIRQ without clearing it. SUSP alone
+  is not enough: it can be set between the hook's read and the stock
+  firmware's read later in the same pass, and on the adapter that let 1
+  handover in 3..6 through. The SOF gap (USBFRAMEL unchanged for 2.5 ms,
+  0.5 ms before SUSP) is what catches it, and it needs USBCS.NOSYNSOF:
+  with NOSYNSOF clear the FX2 makes up the missing SOFs, frame numbers
+  included, and the gap never shows (on the adapter: no switch-off by the
+  gap in any handover until NOSYNSOF was set; then every one). The stock
+  firmware writes USBCS only at start-up, so `suspend_watch` sets it on
+  every pass (a USB reset might clear it) and `release_pins` clears it.
+  The time since the last pass is added up from TH0 on every pass
+  (`sof_idle`, saturating), so TH0's wrap every 16.4 ms does not matter.
+  Not covered: a data operation that runs over the start of a suspend
+  ends inside the stock main loop, which reads USBIRQ before the hook
+  runs again. Not seen so far; closing it would mean calling
+  `suspend_watch` at the end of every data operation (FIXME, owner to
+  decide).
 
 ### The byte loop on the pins (v0.7): the critical path
 

@@ -69,8 +69,10 @@ keep logs under `/mnt/c/...`.
 
 The claimed adapter is remembered by its place (instance ID). A request
 that needs it while it is missing answers NO_ADAPTER, with nothing done;
-a transfer during which it went returns its timeout result with
-`adapter_lost` true (draft 5.8.2). While waiting for the client the burner
+a transfer during which it went waits up to 3 s for it (`--resume-wait
+MS`) and carries on if it comes back with its FX2 still running, the
+extension still loaded (shim spec 5.8, "Dropouts"); otherwise it returns
+its timeout result with `adapter_lost` true (draft 5.8.2). While waiting for the client the burner
 looks at it 10 times a second: when it goes, `adapter_gone`; when it is
 back at the same place (not under the lost device's USB address, which
 is forgotten once nothing is listed there, or after 2 s) and has stayed there for

@@ -20,6 +20,8 @@
 #define FORGET_MS 2000              /* the lost device's address is ignored at most this long */
 #define MIN_EXTENSION 0x001B        /* 0.27: sequence numbers checked */
 #define MAX_ADAPTERS 16
+#define KEPT (2 * READS)
+#define RESUME_WAIT_MS 3000         /* during a transfer: wait this long for a dropped adapter */
 
 #define LOG(args) do { if (u48_log) u48_log args; } while (0)
 
@@ -51,6 +53,12 @@ struct U48UsbLinux {
     double next_search;             /* while disconnected: look again from this time */
     double listed_since;            /* listed again without a gap since, 0 if not listed */
     char note[400];                 /* the last "back, but" line, logged once */
+    /* Carrying on after a dropout (shim/u48_session.c) */
+    BYTE kept[KEPT][USB2LPT_MAX_PACKET];    /* replies received before the dropout, not yet taken */
+    int kept_len[KEPT], kept_first, kept_n;
+    int keep_replies;               /* connecting during a transfer: no draining */
+    int fx2_kept;                   /* the last connect found our extension still loaded */
+    u32 resume_wait_ms;
     U48Transport transport;
 };
 
@@ -59,6 +67,12 @@ static double now_ms(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
+static void sleep_ms(int ms)
+{
+    struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    nanosleep(&t, NULL);
 }
 
 /* ---- Reads ---------------------------------------------------------------------- */
@@ -97,7 +111,7 @@ static int wait_read(Read *r, u32 timeout_ms)
 
 /* Cancels every posted read and waits for it. Returns 0 if one would not
    finish. */
-static int finish_reads(U48UsbLinux *u)
+static int cancel_reads(U48UsbLinux *u)
 {
     int i, ok = 1;
     for (i = 0; i < READS; i++)
@@ -105,7 +119,38 @@ static int finish_reads(U48UsbLinux *u)
     for (i = 0; i < READS; i++) {
         if (!u->reads[i].posted) continue;
         if (!wait_read(&u->reads[i], CANCEL_WAIT_MS)) ok = 0;
-        u->reads[i].posted = 0;
+    }
+    return ok;
+}
+
+static int finish_reads(U48UsbLinux *u)
+{
+    int i, ok = cancel_reads(u);
+    for (i = 0; i < READS; i++) u->reads[i].posted = 0;
+    return ok;
+}
+
+/* finish_reads, keeping the replies that had come in, in order from the
+   next read: after a dropout the transfer may carry on (usb_resume). */
+static int finish_reads_keeping(U48UsbLinux *u)
+{
+    int i, keeping = 1, ok = cancel_reads(u);
+    for (i = 0; i < READS; i++) {
+        Read *r = &u->reads[(u->next + i) % READS];
+        if (keeping && r->posted && r->t->status == LIBUSB_TRANSFER_COMPLETED && r->t->actual_length > 0
+            && u->kept_n < KEPT) {
+            int at = (u->kept_first + u->kept_n++) % KEPT;
+            memcpy(u->kept[at], r->buf, (size_t)r->t->actual_length);
+            u->kept_len[at] = r->t->actual_length;
+        } else {
+            keeping = 0;
+        }
+#ifdef U48_TRACE_RESUME
+        LOG(("u48: trace read %d (next %d): posted %d busy %d status %d length %d -> kept %d\n",
+             (u->next + i) % READS, u->next, r->posted, r->busy, (int)r->t->status,
+             r->t->actual_length, u->kept_n));
+#endif
+        r->posted = 0;
     }
     return ok;
 }
@@ -116,6 +161,13 @@ static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms, int 
 {
     Read *r = &u->reads[u->next];
     *status = -1;
+    if (u->kept_n) {                /* received before a dropout */
+        *len = u->kept_len[u->kept_first];
+        memcpy(reply, u->kept[u->kept_first], (size_t)*len);
+        u->kept_first = (u->kept_first + 1) % KEPT;
+        u->kept_n--;
+        return 1;
+    }
     if (!r->posted && !post_read(u, r)) return -1;
     if (!wait_read(r, timeout_ms)) return 0;
     r->posted = 0;
@@ -140,6 +192,7 @@ static int receive_one(U48UsbLinux *u, u8 *reply, int *len, u32 timeout_ms, int 
 static void drain_replies(U48UsbLinux *u)
 {
     int i, status;
+    u->kept_n = 0;
     for (i = 0; i < 4 * READS; i++) {
         u8 b[USB2LPT_MAX_PACKET];
         int n;
@@ -151,7 +204,10 @@ static void post_all(U48UsbLinux *u)
 {
     int i;
     u->next = 0;
-    for (i = 0; i < READS; i++) post_read(u, &u->reads[i]);
+    for (i = 0; i < READS; i++) {
+        u->reads[i].posted = 0;
+        post_read(u, &u->reads[i]);
+    }
 }
 
 /* ---- The stock firmware (as shim/u48_usb.c) ----------------------------------------- */
@@ -260,8 +316,10 @@ static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
         reason = U48L_FIRMWARE_MODIFIED;
         goto fail;
     }
+    u->fx2_kept = 0;
     if (u48_ext_matches(u->h, &u->extension)) {
         LOG(("u48: the extension is already loaded\n"));
+        u->fx2_kept = 1;            /* no power loss: the FX2 has kept running */
     } else {
         char load_why[300];
         if (!u48_ext_load(u->h, &u->extension, load_why, sizeof load_why)) {
@@ -285,7 +343,7 @@ static int connect_adapter(U48UsbLinux *u, char *why, int why_size)
     u->address = libusb_get_device_address(libusb_get_device(u->h));
     u->in_failed = u->out_failed = 0;
     post_all(u);
-    drain_replies(u);
+    if (!u->keep_replies) drain_replies(u);     /* during a transfer they may be its own */
     return U48L_OK;
 
 fail:
@@ -323,7 +381,7 @@ static int adapter_present(U48UsbLinux *u)
 static void disconnect(U48UsbLinux *u)
 {
     if (!u->h) return;
-    finish_reads(u);
+    finish_reads_keeping(u);
     usb2lpt_linux_close(u->h);
     u->h = NULL;
     u->lost = 1;
@@ -402,7 +460,8 @@ static int search(U48UsbLinux *u)
     r = connect_adapter(u, why, sizeof why);
     if (r != U48L_OK) u->next_search = now_ms() + RETRY_MS;
     if (r == U48L_OK) {
-        LOG(("u48: the adapter is back at %s; the next transfer enters the mode again\n", u->instance));
+        if (u->keep_replies) LOG(("u48: the adapter is back at %s\n", u->instance));
+        else LOG(("u48: the adapter is back at %s; the next transfer enters the mode again\n", u->instance));
         u->reconnected = 1;
         u->note[0] = 0;
         return 1;
@@ -469,6 +528,15 @@ static int usb_send(void *ctx, const u8 *packet, int len)
     rc = libusb_bulk_transfer(u->h, USB2LPT_EP_OUT, (unsigned char *)packet, len, &sent, WRITE_TIMEOUT_MS);
     if (rc != 0 || sent != len) {
         LOG(("u48: OUT-only write failed: %s\n", libusb_error_name(rc)));
+#ifdef U48_TRACE_RESUME
+        /* Test only: as if the adapter had still answered the check (the
+           race in usb_resume's comment), so its halt is cleared. */
+        if (getenv("U48_TEST_HALT_RACE") && rc != LIBUSB_ERROR_TIMEOUT) {
+            LOG(("u48: test: taking the failed write for a halted pipe\n"));
+            u->out_failed = 1;
+            return 0;
+        }
+#endif
         if (adapter_gone(u, rc, -1)) lost_adapter(u, libusb_error_name(rc));
         else if (rc != 0 && rc != LIBUSB_ERROR_TIMEOUT) u->out_failed = 1;   /* may be halted */
         return 0;
@@ -499,6 +567,61 @@ static int usb_reset(void *ctx)
     post_all(u);
     drain_replies(u);
     return ok;
+}
+
+/* After a failed send or receive (shim/u48_session.c): can the transfer
+   carry on? If the adapter went, waits up to resume_wait_ms for it to come
+   back at its place; it can if our extension is still loaded there (no
+   power loss: the FX2 kept running). If it is still there, a bulk pipe
+   failed (a bumped cable): the halts are cleared, the replies already in
+   kept. An adapter that is just leaving the bus (DISCON) can still answer
+   the check after the failed transfer and then go while its halt is
+   cleared (seen under usbipd): it is then waited for like any other. */
+static int usb_resume(void *ctx)
+{
+    U48UsbLinux *u = ctx;
+    double deadline;
+    if (u->h) {
+        if (!u->in_failed && !u->out_failed) return 0;
+        finish_reads_keeping(u);
+        if (clear_halts(u)) {
+            post_all(u);
+            LOG(("u48: the bulk pipes work again\n"));
+            return 1;
+        }
+        /* clear_halts closed it: gone after all, so wait for it below */
+    }
+    deadline = now_ms() + (double)u->resume_wait_ms;
+    u->keep_replies = 1;
+    while (!search(u) && now_ms() < deadline) sleep_ms(20);
+    u->keep_replies = 0;
+    if (!u->h || !u->fx2_kept) {
+        if (u->h) drain_replies(u);     /* a fresh FX2: the mode is entered again */
+        return 0;
+    }
+    u->reconnected = 0;             /* nothing to enter again */
+    return 1;
+}
+
+static int usb_request_waiting(void *ctx)
+{
+    U48UsbLinux *u = ctx;
+    BYTE cs;
+    if (!u->h || !usb2lpt_xram_read(u->h, 0xE6A3, &cs, 1)) return -1;    /* EP2CS */
+    return !(cs & 0x04);                                                    /* EMPTY */
+}
+
+/* The transfer carried on to its end: the loss cost nothing, so it is not
+   reported as adapter_lost. */
+static void usb_resumed(void *ctx)
+{
+    U48UsbLinux *u = ctx;
+    u->lost = 0;
+}
+
+void u48_usb_linux_set_resume_wait(U48UsbLinux *u, unsigned ms)
+{
+    u->resume_wait_ms = ms;
 }
 
 /* Before a transfer or a mode entry: 1 if connected again since the last
@@ -571,6 +694,10 @@ U48UsbLinux *u48_usb_linux_open(const char *instance, const char *hex_path, int 
     u->transport.reset = usb_reset;
     u->transport.reload = usb_reload;
     u->transport.prepare = usb_prepare;
+    u->transport.resume = usb_resume;
+    u->transport.request_waiting = usb_request_waiting;
+    u->transport.resumed = usb_resumed;
+    u->resume_wait_ms = RESUME_WAIT_MS;
     *reason = connect_adapter(u, why, why_size);
     if (*reason != U48L_OK) goto fail;
     return u;

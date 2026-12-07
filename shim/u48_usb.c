@@ -23,7 +23,10 @@
  * through ask() (Retry / Ignore). A disconnect recovered without the user
  * clicking past a box (quietly, or by a Retry the box pressed by itself
  * when the adapter came back) is still reported through tell() (OK): the
- * user should know that the link broke and that data may have been lost. After Ignore, every call fails at once,
+ * user should know that the link broke and that data may have been lost.
+ * Not if the transfer carried on: with our extension still loaded the FX2
+ * kept running, and the session picks up where it was (usb_resume,
+ * u48_session.c), so nothing was lost. After Ignore, every call fails at once,
  * and the adapter is looked for again quietly at most once a second, so it
  * is picked up when it is plugged back in. The transfer that hit the fault
  * always fails: how much of it reached the LT48 is not known.
@@ -54,6 +57,7 @@
 #include <string.h>
 
 #define READS 4
+#define KEPT (2 * READS)
 #define WRITE_TIMEOUT_MS 120000     /* the FX2 takes a packet once it has room */
 #define ABORT_WAIT_MS 2000
 #define CANCEL_WAIT_MS 500
@@ -70,6 +74,8 @@
 #define USBCS_KEEP 0x06             /* NOSYNSOF and RENUM, written back as they are */
 #define FX2_EP6CS 0xE6A5            /* the reply endpoint */
 #define EP6CS_EMPTY 0x04
+#define FX2_EP2CS 0xE6A3            /* the request endpoint */
+#define EP2CS_EMPTY 0x04
 #define EXT_RECONNECTS 0x001C       /* the extension version that clears DISCON (0.28) */
 
 #define LOG(args) do { if (u48_log) u48_log args; } while (0)
@@ -93,6 +99,13 @@ struct U48Usb {
     DWORD last_search;              /* GetTickCount of the last quiet search */
     int reconnected;                /* connected again since prepare last asked */
     char idle_note[300];            /* the last reason logged while idle */
+    /* Carrying on after a dropout (u48_session.c) */
+    BYTE kept[KEPT][USB2LPT_MAX_PACKET];    /* replies received before the dropout, not yet taken */
+    int kept_len[KEPT], kept_first, kept_n;
+    int keep_replies;               /* connecting during a transfer: no draining */
+    int fx2_kept;                   /* the last connect found our extension still loaded */
+    int resumable;                  /* connected again after a loss with the FX2 still running */
+    int tell_pending;               /* came back without a click: tell, unless nothing was lost */
 };
 
 /* The extension the shim manages (read once) */
@@ -169,6 +182,14 @@ static int receive_one(U48Usb *u, u8 *reply, int *len, u32 timeout_ms)
 {
     Read *r = &u->reads[u->next];
     DWORD n = 0;
+    if (u->kept_n) {                /* received before a dropout */
+        *len = u->kept_len[u->kept_first];
+        memcpy(reply, u->kept[u->kept_first], (size_t)*len);
+        u48_capture_usb(1, reply, (DWORD)*len, 0);
+        u->kept_first = (u->kept_first + 1) % KEPT;
+        u->kept_n--;
+        return 1;
+    }
     if (!r->posted && !post_read(u, r)) return -1;
     if (WaitForSingleObject(r->ov.hEvent, timeout_ms) != WAIT_OBJECT_0) return 0;
     r->posted = 0;
@@ -192,6 +213,7 @@ static int receive_one(U48Usb *u, u8 *reply, int *len, u32 timeout_ms)
 static void drain_replies(U48Usb *u)
 {
     int i;
+    u->kept_n = 0;
     for (i = 0; i < 4 * READS; i++) {
         u8 b[USB2LPT_MAX_PACKET];
         int n;
@@ -469,8 +491,10 @@ static int connect_to(U48Usb *u, const Usb2lptAdapter *adapter, char *why, int w
         CloseHandle(h);
         return 0;
     }
+    u->fx2_kept = 0;
     if (u48_ext_matches(h, &extension)) {
         LOG(("u48: the extension is already loaded\n"));
+        u->fx2_kept = 1;            /* no power loss: the FX2 has kept running */
     } else {
         char load_why[300];
         if (!u48_ext_load(h, &extension, load_why, sizeof load_why)) {
@@ -493,7 +517,7 @@ static int connect_to(U48Usb *u, const Usb2lptAdapter *adapter, char *why, int w
     u->h = h;
     u->next = 0;
     for (i = 0; i < READS; i++) post_read(u, &u->reads[i]);
-    drain_replies(u);
+    if (!u->keep_replies) drain_replies(u);     /* during a transfer they may be its own */
     u->ignored = 0;
     u->reconnected = 1;
     return 1;
@@ -520,13 +544,26 @@ static int connect(U48Usb *u, char *why, int why_size)
 static void disconnect(U48Usb *u)
 {
     int i;
+    int keeping = 1;
     if (u->h == INVALID_HANDLE_VALUE) return;
     CancelIo(u->h);                 /* the reads were posted by this thread */
+    for (i = 0; i < READS; i++)
+        if (u->reads[i].posted) WaitForSingleObject(u->reads[i].ov.hEvent, CANCEL_WAIT_MS);
+    /* Replies that came in before the loss, in order from the next read,
+       are kept: the transfer may carry on (usb_resume). */
     for (i = 0; i < READS; i++) {
-        if (u->reads[i].posted)
-            WaitForSingleObject(u->reads[i].ov.hEvent, CANCEL_WAIT_MS);
-        u->reads[i].posted = 0;
+        Read *r = &u->reads[(u->next + i) % READS];
+        DWORD n = 0;
+        if (keeping && r->posted && u->kept_n < KEPT && GetOverlappedResult(u->h, &r->ov, &n, FALSE) && n) {
+            int at = (u->kept_first + u->kept_n++) % KEPT;
+            memcpy(u->kept[at], r->buf, n);
+            u->kept_len[at] = (int)n;
+        } else {
+            keeping = 0;
+        }
+        r->posted = 0;
     }
+    u->next = 0;
     CloseHandle(u->h);
     u->h = INVALID_HANDLE_VALUE;
     note_others();                  /* plugged in since connecting */
@@ -597,19 +634,35 @@ static int find_again(U48Usb *u, const char *first_text)
 
 static void lost_adapter(U48Usb *u, DWORD err)
 {
+    int r;
     LOG(("u48: the adapter has gone (Win32 error %lu)\n", (unsigned long)err));
     disconnect(u);
+    u->resumable = 0;
     if (u->ignored) return;
+    /* The replies kept by disconnect, and any still in the FX2, may belong
+       to the transfer, which may carry on (usb_resume): no draining. */
+    u->keep_replies = 1;
+    r = find_again(u, "The USB2LPT adapter was disconnected. The operation in progress "
+                      "may have failed, and data may have been corrupted: if a device was being "
+                      "programmed, verify it or program it again.\n\n"
+                      "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
+                      "Ignore: carry on without it. Transfers fail until it is plugged in again.");
+    u->keep_replies = 0;
+    if (!r) return;
+    u->resumable = u->fx2_kept;
     /* Only a user who clicked past the box is known to have read it: if the
        adapter came back quietly, or Retry was pressed by itself, the user
-       may not know, so say what happened with a box that waits for OK. */
-    if (find_again(u, "The USB2LPT adapter was disconnected. The operation in progress "
-                      "failed, and data may have been corrupted: if a device was being programmed, "
-                      "verify it or program it again.\n\n"
-                      "Reconnect it: the USB2LT48 shim finds it again by itself (Retry).\n"
-                      "Ignore: carry on without it. Transfers fail until it is plugged in again.") == 2
-        && u->tell)
-        u->tell(RECOVERED_TEXT);
+       may not know, so the transfer's failure is told with a box that waits
+       for OK (usb_reset); not if the transfer carried on (usb_resumed). */
+    if (r == 2) u->tell_pending = 1;
+}
+
+/* A pending "recovered" box: the transfer failed after all. */
+static void tell_if_pending(U48Usb *u)
+{
+    if (!u->tell_pending) return;
+    u->tell_pending = 0;
+    if (u->tell) u->tell(RECOVERED_TEXT);
 }
 
 /* Before any call: 1 if the adapter is connected. If it went while nothing
@@ -786,6 +839,8 @@ static int usb_reset(void *ctx)
 {
     U48Usb *u = ctx;
     int i, ok;
+    u->resumable = 0;
+    tell_if_pending(u);
     if (!ready(u)) return 0;
     ok = finish_reads(u);
     u->next = 0;
@@ -794,9 +849,37 @@ static int usb_reset(void *ctx)
     return ok;
 }
 
+/* After a failed send or receive: connected again (by lost_adapter, in
+   that call) with our extension still loaded, so the FX2 has kept running
+   and the transfer can carry on (u48_session.c). */
+static int usb_resume(void *ctx)
+{
+    U48Usb *u = ctx;
+    if (u->h == INVALID_HANDLE_VALUE || !u->resumable) return 0;
+    u->resumable = 0;
+    u->reconnected = 0;             /* nothing to enter again */
+    return 1;
+}
+
+static int usb_request_waiting(void *ctx)
+{
+    U48Usb *u = ctx;
+    BYTE cs;
+    if (u->h == INVALID_HANDLE_VALUE || !usb2lpt_xram_read(u->h, FX2_EP2CS, &cs, 1)) return -1;
+    return !(cs & EP2CS_EMPTY);
+}
+
+static void usb_resumed(void *ctx)
+{
+    U48Usb *u = ctx;
+    if (u->tell_pending) LOG(("u48: the transfer carried on: no box\n"));
+    u->tell_pending = 0;
+}
+
 static int usb_prepare(void *ctx)
 {
     U48Usb *u = ctx;
+    tell_if_pending(u);             /* from a call that neither carried on nor failed */
     if (!ready(u)) return -1;
     if (!u->reconnected) return 0;
     u->reconnected = 0;
@@ -900,6 +983,9 @@ U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *wh
     u->transport.reset = usb_reset;
     u->transport.reload = usb_reload;
     u->transport.prepare = usb_prepare;
+    u->transport.resume = usb_resume;
+    u->transport.request_waiting = usb_request_waiting;
+    u->transport.resumed = usb_resumed;
 
     while ((r = connect(u, why, why_size)) == -1 && ask) {
         char text[600];

@@ -25,7 +25,9 @@
  * The port is T.B.D. in the draft: 48480 is a working value. Listens on
  * 127.0.0.1 only.
  *
- * Usage: u48burnerd [--port N] [--extension HEX] [-v]
+ * Usage: u48burnerd [--port N] [--extension HEX] [--resume-wait MS] [-v]
+ *   --resume-wait: how long a transfer waits for an adapter that dropped
+ *   out, to carry on with it (default 3000 ms; usbipd under WSL is slower)
  * Build (from the repository root, Linux):
  *   gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common
  *       -o /tmp/usb2lt48/u48burnerd burner/u48burnerd.c shim/u48_session.c
@@ -72,6 +74,7 @@ enum {
 static volatile sig_atomic_t stop_requested;
 static int verbose;
 static const char *hex_path = "build/usb2lt48.hex";
+static int resume_wait_ms = -1;         /* --resume-wait: -1 = the transport's default */
 
 /* One client connection: one session (draft 3). */
 typedef struct {
@@ -297,6 +300,7 @@ static int m_claim(Conn *c, uint32_t msgid, const MpVal *params)
         log_line("%s: claim failed: %s\n", c->peer, why);
         return error(c, msgid, codes[reason], why);
     }
+    if (resume_wait_ms >= 0) u48_usb_linux_set_resume_wait(c->usb, (unsigned)resume_wait_ms);
     u48_session_init(&c->session, u48_usb_linux_transport(c->usb), MODE_USB2LT48 | MODE_DRIVER_POWER,
                      DEFAULT_TIMEOUT);
     c->entered = 0;
@@ -700,9 +704,10 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
+        else if (!strcmp(argv[i], "--resume-wait") && i + 1 < argc) resume_wait_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else {
-            fprintf(stderr, "usage: u48burnerd [--port N] [--extension HEX] [-v]\n");
+            fprintf(stderr, "usage: u48burnerd [--port N] [--extension HEX] [--resume-wait MS] [-v]\n");
             return 2;
         }
     }

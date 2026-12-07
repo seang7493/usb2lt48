@@ -291,16 +291,127 @@ int u48_session_leave(U48Session *s)
     return rc;
 }
 
+/* ---- Carrying on after a dropout ----------------------------------------------- */
+/* A dropout without power loss (a bumped cable that only made the adapter
+   leave the bus, or the reconnection for a halted pipe) leaves the FX2
+   running: every packet it took runs to its end, and the replies wait in
+   its buffers until the host reads them, in order. So the transfer can go
+   on where it was: the replies to the packets in flight are read as usual,
+   and only a packet whose sending failed is in doubt; it is sent again if
+   it never reached the FX2. The SequenceNumbers check both sides: a packet
+   lost or run twice gives SEQUENCE_ERROR, a reply read twice does not fit.
+   Without this the transfer would fail with the LT48 left in the middle of
+   a command, and the application's next transfer would be out of step. */
+#define MAX_RESUMES 3               /* dropouts carried on within one transfer */
+#define DOUBT_REPLY_MS 200          /* a reply already on its way */
+
+#ifdef U48_TRACE_RESUME
+/* Test builds only: every packet sent and every reply received, kept in a
+   ring; when a transfer has carried on after a dropout, the ring is logged
+   from the start of the transfer before it. Kinds: B begin transfer (byte
+   0 = TT), S sent, F send failed, A sent again (doubt settled), I reply,
+   T no reply (timeout), E receive failed, D duplicate reply dropped,
+   W request_waiting (byte 0), K resumed. */
+#define TRACE_ENTRIES 256
+static struct { char kind; int len; double ms; u8 b[512]; } trace_ring[TRACE_ENTRIES];
+static unsigned trace_next;
+#include <time.h>
+#include <stdio.h>
+static double trace_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+static void trace(char kind, const u8 *b, int len)
+{
+    unsigned at = trace_next++ % TRACE_ENTRIES;
+    if (len < 0) len = 0;
+    if (len > 512) len = 512;
+    trace_ring[at].kind = kind;
+    trace_ring[at].len = len;
+    trace_ring[at].ms = trace_now();
+    if (len) memcpy(trace_ring[at].b, b, (size_t)len);
+}
+static void trace_byte(char kind, int v)
+{
+    u8 b = (u8)v;
+    trace(kind, &b, 1);
+}
+static void trace_dump(void)
+{
+    unsigned first = trace_next > TRACE_ENTRIES ? trace_next - TRACE_ENTRIES : 0, i, begins = 0;
+    char line[1700];
+    /* from the second-to-last B */
+    for (i = trace_next; i-- > first; )
+        if (trace_ring[i % TRACE_ENTRIES].kind == 'B' && ++begins == 2) { first = i; break; }
+    for (i = first; i < trace_next; i++) {
+        int k, n = 0;
+        n += sprintf(line + n, "u48: trace %+9.1f %c %3d:", trace_ring[i % TRACE_ENTRIES].ms
+                     - trace_ring[first % TRACE_ENTRIES].ms, trace_ring[i % TRACE_ENTRIES].kind,
+                     trace_ring[i % TRACE_ENTRIES].len);
+        for (k = 0; k < trace_ring[i % TRACE_ENTRIES].len; k++)
+            n += sprintf(line + n, " %02X", trace_ring[i % TRACE_ENTRIES].b[k]);
+        LOG(("%s\n", line));
+    }
+}
+#define TRACE(kind, b, len) trace(kind, b, len)
+#define TRACE_BYTE(kind, v) trace_byte(kind, v)
+#define TRACE_DUMP() trace_dump()
+#else
+#define TRACE(kind, b, len) ((void)0)
+#define TRACE_BYTE(kind, v) ((void)0)
+#define TRACE_DUMP() ((void)0)
+#endif
+
+static int try_resume(U48Session *s, int *resumes, const char *what)
+{
+    if (!s->t->resume || *resumes >= MAX_RESUMES) return 0;
+    if (!s->t->resume(s->t->ctx)) return 0;
+    (*resumes)++;
+    TRACE_BYTE('K', *resumes);
+    LOG(("u48: %s; the adapter is back with its FX2 still running: carrying on with the transfer\n", what));
+    return 1;
+}
+
+/* The reply to the packet whose sending failed, if it reached the FX2.
+   Returns 1 with the reply, 2 if it never arrived (sent again now), 0 if
+   that cannot be told, -1 if receiving or sending failed again. */
+static int settle_doubt(U48Session *s, Packet *p, u8 *reply, int *len)
+{
+    int r, waiting;
+    r = s->t->receive(s->t->ctx, reply, len, DOUBT_REPLY_MS);
+    if (r != 0) return r;
+    TRACE('T', NULL, 0);
+    waiting = s->t->request_waiting ? s->t->request_waiting(s->t->ctx) : -1;
+    TRACE_BYTE('W', waiting);
+    if (waiting < 0) return 0;
+    if (waiting) return s->t->receive(s->t->ctx, reply, len, reply_timeout_ms(s, p));
+    /* Not waiting: never arrived, or run to its end just now (its reply on
+       its way, as the FX2 frees the buffer only after the reply). */
+    r = s->t->receive(s->t->ctx, reply, len, DOUBT_REPLY_MS);
+    if (r != 0) return r;
+    TRACE('T', NULL, 0);
+    LOG(("u48: the packet from sequence %02X never reached the FX2: sending it again\n",
+         p->n_ops ? p->ops[0].seq : 0));
+    TRACE('A', p->bytes, p->len);
+    return s->t->send(s->t->ctx, p->bytes, p->len) ? 2 : -1;
+}
+
 /* ---- Transfers ---------------------------------------------------------------- */
 u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
 {
     static Packet sent[MAX_DEPTH];
+    static u8 last_reply[512];
     U48Job job;
     u32 result;
     int depth = s->t->depth < 1 ? 1 : s->t->depth > MAX_DEPTH ? MAX_DEPTH : s->t->depth;
     int oldest = 0, in_flight = 0, emitting = 1, stopped = 0;
+    int doubt = 0;                  /* the newest packet in flight may not have reached the FX2 */
+    int resumes = 0, failed = 0, last_len = 0;
 
     s->transfers++;
+    TRACE_BYTE('B', tt);
     u48_job_start(&job, tt, x, s->bus_byte);
     prepare(s);
     if (s->need_init && u48_session_enter(s) != RC_SUCCESS) {
@@ -309,8 +420,8 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
     }
 
     for (;;) {
-        /* Fill the pipeline */
-        while (emitting && !stopped && in_flight < depth) {
+        /* Fill the pipeline; nothing more while a packet is in doubt */
+        while (emitting && !stopped && !doubt && in_flight < depth) {
             Packet *p = &sent[(oldest + in_flight) % depth];
             memset(p, 0, sizeof *p);
             add_timeout_if_needed(s, p);
@@ -331,9 +442,15 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
             }
             if (p->n_ops == 0) break;
             if (!s->t->send(s->t->ctx, p->bytes, p->len)) {
-                lost_sync(s, "sending failed");
-                job.rc = RC_BUSY_TIMEOUT;
-                return u48_job_finish(&job, &s->bus_byte);
+                TRACE('F', p->bytes, p->len);
+                if (!try_resume(s, &resumes, "sending failed")) {
+                    lost_sync(s, "sending failed");
+                    job.rc = RC_BUSY_TIMEOUT;
+                    return u48_job_finish(&job, &s->bus_byte);
+                }
+                doubt = 1;
+            } else {
+                TRACE('S', p->bytes, p->len);
             }
             in_flight++;
         }
@@ -344,18 +461,46 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
             Packet *p = &sent[oldest];
             u8 reply[512];
             int len = 0, r;
-            r = s->t->receive(s->t->ctx, reply, &len, reply_timeout_ms(s, p));
+            if (doubt && in_flight == 1) {
+                r = settle_doubt(s, p, reply, &len);
+                if (r == 2) {               /* sent again: now in flight as any other */
+                    doubt = 0;
+                    continue;
+                }
+                if (r == 0) {
+                    failed = 1;
+                    lost_sync(s, "a packet sent during a dropout cannot be accounted for");
+                    if (!stopped) job.rc = RC_BUSY_TIMEOUT;
+                    break;
+                }
+            } else {
+                r = s->t->receive(s->t->ctx, reply, &len, reply_timeout_ms(s, p));
+            }
+            if (r == 1) TRACE('I', reply, len);
+            else TRACE(r == 0 ? 'T' : 'E', NULL, 0);
+            if (r < 0 && try_resume(s, &resumes, "receiving failed"))
+                continue;                   /* the same packet's reply again */
             if (r != 1) {
+                failed = 1;
                 lost_sync(s, r == 0 ? "no reply" : "receiving failed");
                 if (!stopped) job.rc = RC_BUSY_TIMEOUT;
                 break;
             }
+            if (resumes && len == last_len && memcmp(reply, last_reply, (size_t)len) == 0) {
+                LOG(("u48: a reply came twice after the dropout; the second is dropped\n"));
+                TRACE('D', NULL, 0);
+                continue;
+            }
             r = take_reply(s, p, reply, len, &job, &stopped);
             if (r < 0) {
+                failed = 1;
                 lost_sync(s, "reply does not match the request");
                 if (!stopped) job.rc = RC_BUSY_TIMEOUT;
                 break;
             }
+            memcpy(last_reply, reply, (size_t)len);
+            last_len = len;
+            if (doubt && in_flight == 1) doubt = 0;
             oldest = (oldest + 1) % depth;
             in_flight--;
             if (r == 0) {
@@ -365,6 +510,12 @@ u32 u48_session_transfer(U48Session *s, int tt, U48Transfer *x)
                 in_flight = 0;
             }
         }
+    }
+    if (resumes && !failed) {
+        s->resumed++;
+        LOG(("u48: carried on after %d dropout%s: nothing lost\n", resumes, resumes > 1 ? "s" : ""));
+        TRACE_DUMP();
+        if (s->t->resumed) s->t->resumed(s->t->ctx);
     }
     result = u48_job_finish(&job, &s->bus_byte);
     if (job.rc != RC_SUCCESS && job.rc != RC_ASSERT_FAILED) s->errors++;
