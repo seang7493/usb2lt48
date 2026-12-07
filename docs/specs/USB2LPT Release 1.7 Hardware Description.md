@@ -51,14 +51,14 @@ The **"Allocated function"** column has the signal label from [1].
 
 | SSOP |  QFN | Name | DB25 | OC |Allocated function
 |-----:|-----:|:-----|-----:|:--:|:------------------
-|  40  |  33  | PA0  |   1  |  Y | nStrobe 
-|  41  |  34  | PA1  |  14  |  Y | nReset
-|  42  |  35  | PA2  |  16  |  Y | nCommand
-|  43  |  36  | PA3  |  17  |  Y | nSelectIn
+|  40  |  33  | PA0  |   1  |  Y | nStrobe (Net not 5V tolerant - See footnote (3))
+|  41  |  34  | PA1  |  14  |  Y | nReset (Net not 5V tolerant - See footnote (3))
+|  42  |  35  | PA2  |  16  |  Y | nCommand (Net not 5V tolerant - See footnote (4)) 
+|  43  |  36  | PA3  |  17  |  Y | nSelectIn (Net not 5V tolerant - See footnote (3))
 |  44  |  37  | PA4  |   -  |  - | [LED-Green. ON when PA4 outputs LOW. OFF when PA4 set as input. See footnotes (1),(2) ]
 |  45  |  38  | PA5  |   -  |  - | [LED-Blue.  ON when PA5 outputs LOW. OFF when PA5 set as input. See footnotes (1),(2) ]
 |  46  |  39  | PA6  |   -  |  - | [Hardware Version Detection, link to PA7 on boards newer than "rev2" ]
-|  47  |  40  | PA7  |   -  |  - | [Pullup Voltage Control. See footnote (4) ]
+|  47  |  40  | PA7  |   -  |  - | [Pullup Voltage Control. See footnote (5) ]
 |  25  |  18  | PB0  |   2  |  Y | Data 1
 |  26  |  19  | PB1  |   3  |  Y | Data 2
 |  27  |  20  | PB2  |   4  |  Y | Data 3
@@ -77,11 +77,11 @@ The **"Allocated function"** column has the signal label from [1].
 |   3  |  52  | PD7  |  11  |  N | Busy
 |   8  |   1  | RDY0 | (11) |  - | [GPIF - unused (Busy)]
 |   9  |   2  | RDY1 | (10) |  - | [GPIF - unused (BackData 4)]
-|  36  |  29  | CTL0 | ( 1) |  - | [GPIF - not used in USB2LT48_MODE (nStrobe), See footnote (3) ]
-|  37  |  30  | CTL1 | (14) |  - | [GPIF - not used in USB2LT48_MODE (nReset), See footnote (3) ]
-|  38  |  31  | CTL2 | (17) |  - | [GPIF - not used in USB2LT48_MODE (nSelectIn), See footnote (3) ]
-|  20  |  13  |IFCLK | (16) |  - | [GPIF - unused (nCommand)]
-|   5  |  54  |CLKOUT| (16) |  - | [GPIF - unused (nCommand)]
+|  36  |  29  | CTL0 | ( 1) |  - | [GPIF - not used in USB2LT48_MODE (nStrobe), Not 5V tolerant - See footnote (3) ]
+|  37  |  30  | CTL1 | (14) |  - | [GPIF - not used in USB2LT48_MODE (nReset), Not 5V tolerant - See footnote (3) ]
+|  38  |  31  | CTL2 | (17) |  - | [GPIF - not used in USB2LT48_MODE (nSelectIn), Not 5V tolerant - See footnote (3) ]
+|  20  |  13  |IFCLK | (16) |  - | [GPIF - unused (nCommand),  (Net not 5V tolerant - See footnote (4)) ]
+|   5  |  54  |CLKOUT| (16) |  - | [GPIF - unused (nCommand),  (Not 5V tolerant - See footnote (4)) ]
 |  22  |  15  | SCL  |   -  |  - | [SCL I2C EEPROM clock]
 |  23  |  16  | SDA  |   -  |  - | [SDA I2C EEPROM data]
 |  11  |  4   |XTALOUT|  -  |  - | [24 MHz Crystal, 22pF loading capacitor]
@@ -89,15 +89,17 @@ The **"Allocated function"** column has the signal label from [1].
 |  15  |  8   |DPLUS |   -  |  - | [USB Data Plus to the PC]
 |  16  |  9   |DMINUS|   -  |  - | [USB Data Minus to the PC]
 
-(1) WARNING - Never output LEDs high. The LEDs are supplied from 5V. If a logic high (3.3 volts from the MCU) is used to turn an LED off, there is still 1.7V across the LED. This extremely close to a typical red / orange / green LED conduction threshold. Under these conditions some LEDs may glow when "off". _Inputs_ on the FX2's ports are 5 volt tolerant (port pins are type I/O/Z in the CY7C68013A datasheet; "DC input voltage to any input pin": 5.25V; the GPIF CTL pins are not, see footnote (3)). If the PA4/PA5 port is set as an input to turn the LED off, any leakage current through the LED will pull the FX2 pin to 5V, reducing the LED voltage to below conduction threshold and the LED will reliably turn off.
+(1) WARNING - Never output LEDs high. The LEDs are supplied from 5V. If a logic high (3.3 volts from the MCU) is used to turn an LED off, there is still 1.7V across the LED. This extremely close to a typical red / orange / green LED conduction threshold. Under these conditions some LEDs may glow when "off". _Inputs_ on the FX2's ports are 5 volt tolerant (port pins are type I/O/Z in the CY7C68013A datasheet; "DC input voltage to any input pin": 5.25V), unless their net also carries an output-only pin: the GPIF CTL pins and CLKOUT are not 5 volt tolerant, and neither are the nets of PA0..PA3 (footnotes (3) and (4)). PA4 and PA5 are on no such net. If the PA4/PA5 port is set as an input to turn the LED off, any leakage current through the LED will pull the FX2 pin to 5V, reducing the LED voltage to below conduction threshold and the LED will reliably turn off.
 
 **CAUTION** An FX2 pin driving high connects it to the FX2's 3.3V supply. Any current flowing into the pin from a higher voltage, such as the LED's 5V supply, then flows into the 3.3V rail. The rail's regulator can only supply current, not sink it, so the injected current lifts the 3.3V rail. The FX2's operating range for VCC is 3.0V to 3.6V (CY7C68013A datasheet, "Operating Range"). This is not the absolute maximum rating, but the rail must not leave it. If the rail rises too far it can damage the FX2. A pin set as an input does not do this: it is 5 volt tolerant and conducts no current into the rail. The same effect from the LT48's pull-up resistors is the reason for the Driver Board (section 5).
 
 (2) The LED colours stated above are as specified on the USB2LPT schematic [2]. All USB2LPT boards on the market today are clones of the original and actual LED colours seem random. 
 
-(3) **DECIDED:** in USB2LT48_MODE, nStrobe, nReset and nSelectIn (BackMux) are driven from **PA0, PA1 and PA3**, not from the GPIF CTL0..2 outputs used by the stock USB2LPT firmware. CTLx and PAx are wired to the same DB25 pins, so they must never drive at the same time: the ChangeOperatingMode command (Shim DLL to USB Protocol Specification, section 4.4.1) disables CTL0..2 before enabling PA0/1/3 as outputs, and puts everything back the way the factory firmware expects when leaving USB2LT48_MODE. CTL0..CTL2 are output-only pins (type O/Z in the CY7C68013A datasheet). Tri-stated they are **not** 5 volt tolerant: "DC voltage applied to outputs in high Z state" is at most VCC + 0.5V, about 4.0V on a 3.53V rail, where a port pin set as an input takes up to 5.25V. In USB2LT48_MODE PA0, PA1 and PA3 drive their nets, which then never go above the rail. While the FX2 sleeps in a USB suspend, the stock firmware makes every port pin an input and tri-states CTL0..CTL2, so these nets float at the common node of footnote (4). The same holds for CLKOUT (also O/Z, tri-stated) on the nCommand net, which PA2 drives in USB2LT48_MODE; IFCLK on the same net is I/O/Z, 5 volt tolerant as an input. (Pin types of the CY7C68013A and CY7C68014A; on the CY7C68015A and CY7C68016A these two pins are shared with PE1 and PE0 and other rules apply.)
+(3) **DECIDED:** in USB2LT48_MODE, nStrobe, nReset and nSelectIn (BackMux) are driven from **PA0, PA1 and PA3**, not from the GPIF CTL0..2 outputs used by the stock USB2LPT firmware. CTLx and PAx are wired to the same DB25 pins, so they must never drive at the same time: the ChangeOperatingMode command (Shim DLL to USB Protocol Specification, section 4.4.1) disables CTL0..2 before enabling PA0/1/3 as outputs, and puts everything back the way the factory firmware expects when leaving USB2LT48_MODE. CTL0..CTL2 are output-only pins (type O/Z in the CY7C68013A datasheet). Tri-stated they are **not** 5 volt tolerant: "DC voltage applied to outputs in high Z state" is at most VCC + 0.5V, about 4.0V on a 3.53V rail, where a port pin set as an input takes up to 5.25V. A net is only as tolerant as its least tolerant pin, so PA0, PA1 and PA3, which share DB25 pins 1, 14 and 17 with CTL0..CTL2, are not 5 volt tolerant either. In USB2LT48_MODE PA0, PA1 and PA3 drive their nets, which then never go above the rail. While the FX2 sleeps in a USB suspend, the stock firmware makes every port pin an input and tri-states CTL0..CTL2, so these nets float at the common node of footnote (5). The nCommand net has the same limit through CLKOUT: see footnote (4).
 
-(4) PA7 controls a transistor that pulls up the pins on the FX2 side connector. Every pin there except the simulated ground pins (PD0..PD2) has a 4.7K resistor to a common node. When PA7 drives low, the transistor connects that node to 5V and pulls all these pins towards 5V. When PA6 and PA7 are inputs, the transistor is off and the common node is not driven: it sits at about the average voltage of all the pins on it, so a pin set as an input is pulled towards the levels of the others through its 4.7K. With the Driver Board powered, an undriven control or data pin can therefore drift through the 74LVC07A's input threshold and reach the LT48 as a level change (findings, "The phantom strobe of a USB suspend"). **DECIDED:** in USB2LT48_MODE the transistor is off (PA6 and PA7 inputs; Shim DLL to USB Protocol Specification, section 4.4.1). Every line is driven there, and with the transistor on each pin driving high would feed current from 5V into the 3.3V rail (see the CAUTION under footnote (1)): about 0.36mA per pin through 4.7K.
+(4) CLKOUT is an output-only pin (type O/Z in the CY7C68013A datasheet). Tri-stated it is **not** 5 volt tolerant: "DC voltage applied to outputs in high Z state" is at most VCC + 0.5V, about 4.0V on a 3.53V rail, where a port pin set as an input takes up to 5.25V. On this adapter CLKOUT stays tri-stated (CPUCS.CLKOE = 0). IFCLK and PA2 share DB25 pin 16 with it; IFCLK is type I/O/Z and PA2 a port pin, each 5 volt tolerant as an input on its own, but the net is only as tolerant as its least tolerant pin, so the whole nCommand net is limited to VCC + 0.5V. In USB2LT48_MODE PA2 drives the net; while the FX2 sleeps in a USB suspend it floats at the common node of footnote (5). (Pin types of the CY7C68013A and CY7C68014A; on the CY7C68015A and CY7C68016A CLKOUT and IFCLK are shared with PE1 and PE0 and other rules apply.)
+
+(5) PA7 controls a transistor that pulls up the pins on the FX2 side connector. Every pin there except the simulated ground pins (PD0..PD2) has a 4.7K resistor to a common node. When PA7 drives low, the transistor connects that node to 5V and pulls all these pins towards 5V. When PA6 and PA7 are inputs, the transistor is off and the common node is not driven: it sits at about the average voltage of all the pins on it, so a pin set as an input is pulled towards the levels of the others through its 4.7K. With the Driver Board powered, an undriven control or data pin can therefore drift through the 74LVC07A's input threshold and reach the LT48 as a level change (findings, "The phantom strobe of a USB suspend"). **DECIDED:** in USB2LT48_MODE the transistor is off (PA6 and PA7 inputs; Shim DLL to USB Protocol Specification, section 4.4.1). Every line is driven there, and with the transistor on each pin driving high would feed current from 5V into the 3.3V rail (see the CAUTION under footnote (1)): about 0.36mA per pin through 4.7K.
 
 Pin allocations have been made such that **PA** has the same bit layout as the traditional PC printer card CONTROL register, but there are no logic inversions from the register to the pin. **PD** has the same bit layout as the traditional PC printer card STATUS register, but there are no logic inversions from the pin to the register bit.
 

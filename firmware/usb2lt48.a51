@@ -1166,7 +1166,7 @@ take_pins:
         mov     OEB, #0FFh
         ; The pull-up transistor off (PA6, PA7 inputs): every line is driven
         ; now, and its pull-ups would feed 5V into pins driving high and lift
-        ; the FX2's 3.3V rail (hardware description, section 4, footnote 4).
+        ; the FX2's 3.3V rail (hardware description, section 4, footnote 5).
         ; The stock setting comes back with saved_oea in release_pins.
         anl     OEA, #(0FFh XOR OEA_PULLUPS)
         ret

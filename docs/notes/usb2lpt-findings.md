@@ -2988,7 +2988,7 @@ dropout") came from a strobe at the LT48 that the FX2 never made.
   switches a transistor that pulls every FX2 connector pin but PD0..PD2
   to 5V through 4.7K; with PA6 and PA7 inputs the 4.7K resistors only
   join the pins at a common node (hardware description, section 4,
-  footnote 4). The stock firmware's Feature byte (read opcode 1Fh) is
+  footnote 5). The stock firmware's Feature byte (read opcode 1Fh) is
   05h: bit 7 clear, so PA7 drives low and the transistor is on, also in
   the pin mode (extension up to 0.28). On a suspend request the stock
   `HandleUsbSleep` sets OEA, OEB and OED to 0, sleeps, and pops OED, OEB,

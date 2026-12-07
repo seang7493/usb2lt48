@@ -750,7 +750,7 @@ can hang until the adapter is unplugged.
   the LT48 one strobe the FX2 never made (a byte out of step). The
   owner's explanation: **PA7 low switches a transistor that pulls every
   FX2 connector pin but PD0..PD2 to 5 V through 4.7K** (hardware
-  description, section 4, footnote 4; PA6 bridged to PA7 after rev 2);
+  description, section 4, footnote 5; PA6 bridged to PA7 after rev 2);
   the stock Feature byte 05h has it on. Now in the pin mode: the pull-up
   transistor is off (PA6/PA7 inputs, latches restored on leaving: a RMW
   of IOA copies pin levels), and `suspend_watch` in the main-loop hook
