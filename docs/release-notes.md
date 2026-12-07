@@ -13,6 +13,14 @@ To update, run the new setup over the installed version.
 - **Several adapters.** Each installed application remembers its adapter and
   uses the same one the next time. An adapter without a USB serial number is
   remembered by its USB port.
+- **Linux, under Wine (experimental).** The Windows application runs under
+  Wine with the shim, and reaches the adapter through `u48burnerd`, a small
+  program on the Linux side that drives the adapter through libusb
+  ([burner/README.md](https://github.com/seang7493/usb2lt48/blob/main/burner/README.md)).
+  Tried with DataMan-48 and the real LT48 (Wine 10.0, Ubuntu under WSL2):
+  it starts, finds the programmer and recovers from unplugging the
+  adapter. Not tried yet on Linux without WSL, with the LabTool-48
+  software, or for programming a device. Setting it up is still by hand.
 
 ### Fixed
 

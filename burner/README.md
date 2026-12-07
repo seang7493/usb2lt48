@@ -50,6 +50,40 @@ gcc $F -o /tmp/usb2lt48/test_burner_protocol burner/test/test_burner_protocol.c 
 a few seconds after the last command: build and run in one session, and
 keep logs under `/mnt/c/...`.
 
+## The application under Wine (experimental)
+
+How DataMan-48 was run with the real LT48 (Wine 10.0, Ubuntu 26.04 under
+WSL2; findings, "The application under Wine"). Not tried yet on Linux
+without WSL, with the LabTool-48 software, or for programming a device.
+
+1. **Access to the adapter without root**: a udev rule, then attach or
+   plug the adapter again. The user must be in the `plugdev` group.
+
+   ```
+   # /etc/udev/rules.d/60-usb2lpt.rules
+   SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="06b3", GROUP="plugdev", MODE="0660"
+   ```
+   `sudo udevadm control --reload` reads it.
+2. **MFC for the application**: Wine does not ship it, and without it
+   the application exits at once (with `WINEDEBUG=err+module`: `MFC42.DLL`
+   not found, status C0000135h). `winetricks -q mfc42` puts it into the
+   Wine prefix.
+3. **The burner**: build and start `u48burnerd` (above), and leave it
+   running. It loads the extension into the adapter.
+4. **The application through its launcher**: the copy installed by
+   `usb2lt48_setup` (on Windows, under `%LOCALAPPDATA%\Programs\USB2LT48\`)
+   was started with `wine` through the launcher named after the
+   application; `usb2lt48_run.exe` from the tools does the same for an
+   unpacked folder. Under Wine the shim uses the burner at
+   127.0.0.1:48480 by itself (`USB2LT48_BURNER` or the launcher's
+   `--burner` choose another). Running `usb2lt48_setup` itself under
+   Wine has not been tried.
+
+Under WSL only: the adapter is attached with `usbipd attach --wsl --busid
+BUSID` (Windows loses it until `usbipd detach`), and the attachment goes
+when WSL stops its VM after an idle minute; attach again (`--auto-attach`
+keeps it).
+
 ## What this first cut does not do yet
 
 - One client at a time: others wait in the listen queue. One thread, so
