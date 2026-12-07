@@ -52,7 +52,8 @@ keep logs under `/mnt/c/...`.
 
 ## The application under Wine (experimental)
 
-How DataMan-48 was run with the real LT48 (Wine 10.0, Ubuntu 26.04 under
+The user's guide, with every step and what is untried:
+`docs/linux.md`. How DataMan-48 was run with the real LT48 (Wine 10.0, Ubuntu 26.04 under
 WSL2; findings, "The application under Wine"). Not tried yet on Linux
 without WSL, with the LabTool-48 software, or for programming a device.
 

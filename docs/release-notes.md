@@ -16,7 +16,7 @@ To update, run the new setup over the installed version.
 - **Linux, under Wine (experimental).** The Windows application runs under
   Wine with the shim, and reaches the adapter through `u48burnerd`, a small
   program on the Linux side that drives the adapter through libusb
-  ([burner/README.md](https://github.com/seang7493/usb2lt48/blob/main/burner/README.md)).
+  ([how to set it up](https://github.com/seang7493/usb2lt48/blob/main/docs/linux.md)).
   Tried with DataMan-48 and the real LT48 (Wine 10.0, Ubuntu under WSL2):
   it starts, finds the programmer and recovers from unplugging the
   adapter. Not tried yet on Linux without WSL, with the LabTool-48

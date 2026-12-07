@@ -173,6 +173,9 @@ the old InstallShield setup). It is not part of this project.
    the shim connects it again, and asks Retry / Ignore only if a transfer
    was running.
 
+**On Linux**, the application runs under Wine with the same shim
+(experimental): [docs/linux.md](docs/linux.md).
+
 To build it yourself, use `tools\build_setup.cmd`, or for Windows XP SP3
 and later `tools\build_xp.cmd` (`build\xp\`). Without the setup, `usb2lt48_run.exe` starts `LT48WDR.exe` (or `DatamanWDR.exe`)
 from an unpacked application folder with the shim (`shim/README.md`).
