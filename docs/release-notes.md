@@ -40,6 +40,9 @@ To update, run the new setup over the installed version.
   Wine named its folder in the entries through a drive letter. Setup now
   puts the plain path into the menu entry and the desktop icon, a moment
   after it closes.
+- **Linux: uninstalling left the menu entry behind.** Uninstall now also
+  removes the menu entry and desktop icon Wine made, and the USB2LT48
+  menu folder once it is empty. Wine's extracted icons stay.
 
 - **USB full speed (12 Mbit/s)**, as on a USB 1.1 port or hub: a reply of
   exactly 64 bytes could get stuck.

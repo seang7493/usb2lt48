@@ -52,7 +52,7 @@ XP_API = {
         DecodePointer EncodePointer
     """,                        # last line: XP SP2
     "advapi32.dll": """
-        RegCloseKey RegCreateKeyExA RegCreateKeyExW RegDeleteKeyA RegDeleteValueA RegDeleteValueW RegOpenKeyExA
+        RegCloseKey RegCreateKeyExA RegCreateKeyExW RegDeleteKeyA RegDeleteValueA RegDeleteValueW RegEnumValueA RegOpenKeyExA
         RegOpenKeyExW RegQueryInfoKeyA RegQueryValueExW RegSetValueExA RegSetValueExW
     """,
     "comdlg32.dll": "GetOpenFileNameA",

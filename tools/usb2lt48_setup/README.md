@@ -143,6 +143,28 @@ If a file cannot be removed (the application still running), nothing else is
 removed and the user is asked to close it and try again. The temporary copy
 deletes itself.
 
+Under Wine it also removes what Wine's `winemenubuilder` made of the
+shortcuts, which Wine itself leaves behind when a `.lnk` goes:
+
+- the menu entry (`<Name>.desktop`) and its `.menu` file under
+  `~/.config/menus/applications-merged/`: Wine records both under
+  `HKCU\Software\Wine\MenuFiles` with the `.lnk` they came from, and
+  setup deletes those files and records (Wine's own `winemenubuilder -r`
+  cleans up every program's stale entries the same way, but in a test its
+  files were still there when its process had ended). The menu entry is
+  also looked for where Wine writes it, in case the record went through a
+  drive letter Wine no longer has;
+- the desktop icon (`<Name>.desktop` in `~/Desktop`), not recorded by
+  Wine: removed if it is Wine's entry (`[Desktop Entry]` with
+  `WINEPREFIX=`);
+- the menu's `USB2LT48` folder and `wine-Programs-USB2LT48.directory`,
+  once no other application of ours is in the folder.
+
+Wine's shared `wine-Programs` / `wine-wine` `.directory` files stay, and so
+do the icons it extracted (`~/.local/share/icons/hicolor/*/apps/
+XXXX_LT48WDR.0.png`): Wine does not record them, and their name, a hash
+and the program's name, may be shared with another entry.
+
 ## Options
 
 | Option | Use |
@@ -169,5 +191,11 @@ deletes itself.
   new, unsigned program that writes into another process (that is how it
   loads the shim), which such scanners look at closely. Code signing would
   likely shorten this; not done.
+- Uninstall under Wine 10.0 (WSL, 2026-12-08), each in a fresh Wine folder,
+  with and without an `e:` link to `/`: `test_wine_entries` (menu and
+  desktop shortcut, repair, removal) and a quiet LabTool-48 install and
+  uninstall left only Wine's shared `.directory` files and the icons. Not
+  yet on the native-Linux PC or with a desktop shortcut from setup itself
+  (`--quiet` makes none).
 - Not yet: Windows XP (Add/Remove Programs entries under HKCU there are
   T.B.C.).

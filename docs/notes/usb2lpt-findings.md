@@ -3387,7 +3387,8 @@ repository; `docs/linux.md` was reordered from them.
   should not be affected; the repair does not depend on the cause.
 - **Uninstall leaves Wine's menu entry** behind (`LabTool-48.desktop`,
   and `~/.config/menus/applications-merged/wine-Programs-USB2LT48-LabTool-48.menu`):
-  Wine does not remove them with the `.lnk` (seen in the same test; open).
+  Wine does not remove them with the `.lnk` (seen in the same test).
+  Fixed the same day, see "Uninstall removes Wine's menu entry" below.
   The uninstall message shows the folder through `dosdevices/e:` when the
   installed copy was started through that letter (cosmetic).
 - **Wine's DPI before setup.** At 96 DPI everything is tiny on the
@@ -3435,3 +3436,37 @@ repository; `docs/linux.md` was reordered from them.
 - The adapter's other interfaces show up on Linux as a printer (`usblp`,
   `udev-configure-printer` fails on every plug) and HID: noise, nothing
   seen to clash.
+
+## Uninstall removes Wine's menu entry (2026-12-08)
+
+Under WSL, Wine 10.0, a fresh Wine folder per run (on disk: two fresh
+Wine folders filled WSL's 1.9 GB `/tmp` tmpfs).
+
+- **What `winemenubuilder` writes** for a menu shortcut
+  `Programs\USB2LT48\<Name>.lnk` and a desktop shortcut:
+  `~/.local/share/applications/wine/Programs/USB2LT48/<Name>.desktop`,
+  `~/.config/menus/applications-merged/wine-Programs-USB2LT48-<Name>.menu`,
+  `~/.local/share/desktop-directories/wine-Programs-USB2LT48.directory`
+  (and the shared `wine-Programs.directory`, `wine-wine.directory`),
+  `~/Desktop/<Name>.desktop`, and for LabTool-48 its icons
+  (`~/.local/share/icons/hicolor/{16x16,32x32}/apps/17F3_LT48WDR.0.png`).
+- **Wine records only the menu entry and the `.menu` file**, under
+  `HKCU\Software\Wine\MenuFiles`: value name the file as an NT path
+  through the drive letter it used (`\\?\Z:\...`, or `\\?\E:\...` with an
+  `e:` link to `/`), data the `.lnk`. The desktop icon, `.directory`
+  files and icons are not recorded.
+- **`winemenubuilder -r`** (Wine's cleanup of entries whose `.lnk` is
+  gone) removed both recorded files when run by hand. Run by setup's
+  uninstall and waited for, the records were gone but the files were
+  still there when the check ran, and later gone (not looked into).
+  Setup does not use it.
+- **Setup's uninstall now** deletes the recorded files of its own `.lnk`
+  files and their records, the menu entry also by its place (in case the
+  recorded letter is gone), a desktop icon that is Wine's entry, and the
+  `USB2LT48` menu folder and its `.directory` file once empty
+  (`tools/usb2lt48_setup/README.md`, "Uninstall"). Tried with and
+  without an `e:` link: `test_wine_entries` (menu and desktop shortcut,
+  repair, removal) passes, and a quiet LabTool-48 install and uninstall
+  leaves only the shared `.directory` files and the icons. Not tried on
+  the native-Linux PC, nor with setup's own desktop shortcut (`--quiet`
+  makes none).

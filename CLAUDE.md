@@ -868,7 +868,10 @@ can hang until the adapter is unplugged.
   unit files; `u48burnerd.service` upgrade note. lt48d stops cleanly on
   SIGHUP. Open: one hang closing the first copy after a second copy's
   Abort (IN pipe errors, not reproduced with `-v`); lt48d idle exit and a
-  bundled extension (ideas); uninstall leaves Wine's menu entry.
+  bundled extension (ideas). Uninstall now removes Wine's menu entry
+  (its `MenuFiles` records, the desktop icon, the empty USB2LT48 menu
+  folder; findings, "Uninstall removes Wine's menu entry"; tried under
+  WSL, not on the native PC).
   **Setup repairs Wine's menu entries** (same day): winemenubuilder
   writes them only after setup ends, through the first drive letter
   reaching the Wine folder; setup's installed copy runs

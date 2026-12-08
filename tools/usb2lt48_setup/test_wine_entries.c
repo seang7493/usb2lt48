@@ -10,7 +10,8 @@
  *   setup does (--fix-wine-entries, which this program takes like setup).
  *   Wine writes the .desktop files once this process has ended; the
  *   second step then repairs them, prints and checks them, and removes the
- *   shortcuts and the .desktop files (--keep leaves them). Its output
+ *   shortcuts and Wine's files as uninstall does (remove_wine_entries),
+ *   checking they are gone (--keep leaves them all). Its output
  *   comes after the first step's; wait for it with "$WINESERVER -w".
  *   To see a bad path made and repaired, give the test Wine folder a
  *   second drive letter for /:  ln -s / "$WINEPREFIX/dosdevices/e:"
@@ -148,11 +149,26 @@ static int repair_and_check(const char *name, int desktop, DWORD parent_pid, int
         printf("FAIL winemenubuilder wrote no entry (menus turned off in Wine?)\n");
         failures++;
     }
-    if (!keep) {
+    if (!keep) {                    /* as uninstall: shortcuts, then Wine's files */
+        char home[MAX_PATH], menu_file[MAX_PATH * 2];
         DeleteFileA(menu_link);
         RemoveDirectoryA(menu_folder);
         DeleteFileA(desktop_link);
-        for (i = 0; i < 3; i++) DeleteFileA(entries[i]);
+        remove_wine_entries(name);
+        if (!wine_home(home)) home[0] = 0;
+        sprintf(menu_file, "%s\\.config\\menus\\applications-merged\\wine-Programs-"
+                VENDOR_FOLDER "-%s.menu", home, name);
+        printf("Wine's files after the uninstall step:\n");
+        for (i = 0; i < 3; i++)
+            if (GetFileAttributesA(entries[i]) != INVALID_FILE_ATTRIBUTES) {
+                printf("FAIL still there: %s\n", entries[i]);
+                failures++;
+            }
+        if (GetFileAttributesA(menu_file) != INVALID_FILE_ATTRIBUTES) {
+            printf("FAIL still there: %s\n", menu_file);
+            failures++;
+        }
+        if (!failures) printf("     menu entry, .menu file and desktop icon removed\n");
     }
     printf(failures ? "repair step: %d FAILED\n" : "repair step: all passed\n", failures);
     return failures != 0;
