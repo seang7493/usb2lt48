@@ -21,7 +21,7 @@ import os
 import subprocess
 import sys
 
-BASE_VERSION = (1, 0)
+BASE_VERSION = (1, 1)
 EXT_VERSION_ADDR = 0x0008
 
 

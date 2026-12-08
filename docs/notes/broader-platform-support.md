@@ -169,6 +169,30 @@ interface of option 3 this costs little more than a remote address.
   - One client at a time (the claim rule across the network).
   - The LT48 server itself refuses EEPROM and feature register writes,
     whatever a client sends.
+  - TLS (discussed 2026-12-08; nothing decided, left until this idea is
+    developed further, owner): the leaning is the plain protocol on
+    127.0.0.1 only, as now, and TLS-only on a separate port for the
+    network, so a release without network support needs nothing. Not
+    null ciphers on loopback (none in standard TLS 1.3, off by default
+    in the libraries, forbidden by NIST SP 800-52, and encryption costs
+    nothing measurable at our data rates). Candidate libraries: OpenSSL
+    from the distribution for lt48d, Mbed TLS linked into the shim (XP's
+    Schannel has only TLS 1.0); TLS behind a small transport interface
+    (connect/accept, send, receive, close), whole implementations
+    pluggable, not primitives.
+  - What the instrument world does (read 2026-12-08): HiSLIP 2.0
+    (IVI-6.1, 4.1) upgrades in-band on port 4880 (AsyncStartTLS, then
+    StartTLS), with a server-chosen "encryption mandatory" mode that
+    closes connections that do not upgrade; the server shows an X.509
+    certificate (CA-signed, or self-signed, as the owner arranges); the
+    client logs in with SASL after TLS. LXI Security Extended Function
+    1.1: TLS versions and cipher suites restrictable to NIST SP 800-52,
+    IEEE 802.1AR device certificates with owner provisioning (CSR or
+    self-signed), SASL ANONYMOUS, PLAIN and SCRAM required, unsecure
+    network protocols switchable off and an "Unsecure Mode" reported.
+    No pre-shared keys in either. For us that suggests per-user SCRAM
+    logins over TLS and a server certificate the client pins, if this
+    is ever built.
 - Finding the server: an address in the registry or an env var first,
   maybe mDNS later. The server reports the adapter's own ID strings; the
   shim compares them whole as before.

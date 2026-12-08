@@ -22,13 +22,26 @@ To update, run the new setup over the installed version.
   program on the Linux side that drives the adapter through libusb
   ([how to set it up](https://github.com/seang7493/usb2lt48/blob/main/docs/linux.md)).
   Tried with the real LT48 and Wine 10.0 on Ubuntu 26.04: LabTool-48
-  read, programmed and verified a flash chip on a PC running Linux, and
-  DataMan-48 under WSL2 starts, finds the programmer and recovers from
-  unplugging the adapter. Setting it up is still by hand;
-  the LT48 server can run as a systemd user service, started when the
-  application connects. Under Wine, setup no
+  and DataMan-48 each read, programmed and verified a flash chip on a PC
+  running Linux, and DataMan-48 under WSL2 starts, finds the programmer
+  and recovers from unplugging the adapter. Setting it up is still by
+  hand; the LT48 server can run as a systemd user service, started when
+  the application connects. Under Wine, setup no
   longer asks for the USB2LPT driver and speaks of Linux paths and the
   applications menu.
+- **The LT48 server without systemd.** `lt48d` can go into the
+  background, write a PID file, log to syslog and run as a given user,
+  and comes with an example SysV init script. It can also take its
+  socket from inetd, end itself when unused, and report when it is ready,
+  so a script for OpenRC, runit, s6 or dinit can be written too
+  (`server/README.md`, "Service managers"). Tried only by the developer,
+  not yet on such a system.
+- **Linux: a readable Wine from the start.** The setup steps now give
+  Wine a starting size from the screen's resolution before anything else
+  runs, so its windows, setup and `winecfg` included, are not tiny on a
+  high-resolution screen; choose your own size in `winecfg` afterwards.
+- **Add/Remove Programs** now shows the publisher and version of an
+  installation.
 - **`usb2lt48_tools.zip`** now also holds `lt48_extract.exe` (takes the
   application's files out of its installer without running it; also under
   Wine) and `usb2lt48.hex`, the firmware extension the LT48 server on Linux loads.
@@ -39,10 +52,11 @@ To update, run the new setup over the installed version.
   drive (a USB stick or external disk):
   Wine named its folder in the entries through a drive letter. Setup now
   puts the plain path into the menu entry and the desktop icon, a moment
-  after it closes.
+  after it closes. The desktop icon works at once; log out and in once
+  before using the menu entry (the menu keeps the entry it read first).
 - **Linux: uninstalling left the menu entry behind.** Uninstall now also
-  removes the menu entry and desktop icon Wine made, and the USB2LT48
-  menu folder once it is empty. Wine's extracted icons stay.
+  removes the menu entry and desktop icon Wine made, its menu file, and
+  the USB2LT48 menu folder once it is empty. Wine's extracted icons stay.
 
 - **USB full speed (12 Mbit/s)**, as on a USB 1.1 port or hub: a reply of
   exactly 64 bytes could get stuck.
@@ -55,6 +69,8 @@ To update, run the new setup over the installed version.
 ### Not tried yet
 
 - Two real adapters on one PC (only simulated ones).
+- Linux: distributions other than Ubuntu 26.04, Wine versions other than
+  10.0, and init systems other than systemd.
 
 ## 1.0
 

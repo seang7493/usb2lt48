@@ -31,7 +31,7 @@ Not tried yet anywhere on Linux:
 - The hardware, as on Windows: a USB2LPT 1.7 adapter with its stock
   firmware, the Driver Board and the LT48 (README, "Getting the hardware").
 - The application's own installer: see step 6.
-- From the release after 1.0: `usb2lt48_setup.exe` and
+- From release 1.1 or later: `usb2lt48_setup.exe` and
   `usb2lt48_tools.zip` (steps 5 and 6). Until it is out, a Windows PC to
   build them (step 5).
 
@@ -171,7 +171,7 @@ unzip usb2lt48_tools.zip -d ~/usb2lt48-run
 That gives `usb2lt48.hex`, and `usb2lt48.dll`, `usb2lt48_run.exe` and
 `lt48_extract.exe` for step 6's other ways.
 
-The 1.0 release has no hex file in its zip. Until the next release, build
+The 1.0 release has no hex file in its zip. Until 1.1 is out, build
 the files from the repository on Windows (README, "Building"):
 
 ```
