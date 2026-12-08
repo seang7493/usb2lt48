@@ -1,4 +1,4 @@
-# USB2LPT Release 1.7 Hardware Description, Specification 1.0
+# USB2LPT Release 1.7 Hardware Description, Specification 1.1
 USB2LT48 project - Sean Gallagher 2026
 
 ## 1. Introduction
@@ -169,3 +169,15 @@ The LT48 timings in [1] (section 5, T_setup, T_strobe, T_send and so on) are spe
 **Cable length.** The parallel cable between the Driver Board and the LT48 must not be longer than 2m. A 1.8m printer cable worked with every firmware delay at its shortest. Longer distances are bridged with the USB cable instead (see `docs/notes/cable-length.md`). A 10m cable does not work, even with every delay made much longer.
 
 **Measured rise times.** nStrobe (open collector, the LT48's pull-up) at the LT48 connector with no cable reaches 3.0V about 205ns after it is released and 5.0V after about 770ns, which fits T_rise in [1]. At the board end of a 1.8m cable it reaches 3.0V after about 400ns and 4.0V after about 700ns. Falling edges take a few nanoseconds in both cases.
+
+## Changes in 1.1 (2026-12-08)
+
+Additions since 1.0 (2026-12-03):
+
+- **5 V tolerance per net** in the pin table: the nets of PA0, PA1, PA2
+  and PA3 are not 5 V tolerant, because CTL0..2, IFCLK and CLKOUT share
+  their DB25 pins; footnote (4) explains CLKOUT (an output-only pin,
+  limited to VCC + 0.5 V when tri-stated).
+- **Footnote (5): PA7 switches a transistor** that pulls every pin on the
+  FX2 side connector except PD0..PD2 towards 5 V through 4.7K; with PA6
+  and PA7 inputs the transistor is off.

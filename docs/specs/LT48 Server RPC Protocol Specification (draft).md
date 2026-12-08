@@ -1,4 +1,4 @@
-# LT48 Server RPC Protocol Specification (draft 0.4, TENTATIVE)
+# LT48 Server RPC Protocol Specification (draft 0.5, TENTATIVE)
 USB2LT48 Project. 2026.
 
 **Status: TENTATIVE draft (2026-12-05; 0.4 on 2026-12-06: a transfer's
@@ -6,7 +6,8 @@ result fields are exactly those it wrote, ReturnData as one byte, 5.8; 0.3
 of the same day, which sent ReturnData and CheckBitsActual in requests, is
 withdrawn; named Burner RPC Protocol, before Helper Protocol, on 2026-12-06,
 and LT48 Server RPC Protocol on 2026-12-08;
-the byte fields of a request: only their low byte is used, 5.8).
+the byte fields of a request: only their low byte is used, 5.8;
+0.5 on 2026-12-08: port 14848, was 48480, section 3).
 Every method, field and value
 here is TENTATIVE until the owner accepts it.** Background and the choices
 behind it: `docs/notes/broader-platform-support.md`. A first LT48 server:
@@ -161,7 +162,7 @@ params: `[info]`. result: `info`, the server's own. info is a map:
 ```plaintext
 | Key         | Type           | Description
 |:------------|:---------------|:------------
-| protocol    | [int, int]     | [major, minor]: [0, 4] for this draft. Majors must be equal; a higher minor only adds things, and the lower one is used.
+| protocol    | [int, int]     | [major, minor]: [0, 5] for this draft. Majors must be equal; a higher minor only adds things, and the lower one is used.
 | max_message | int            | Largest message the sender accepts, in bytes. At least 131072 (T.B.C.): enough for any transfer of bytes (at most 65535) and any single test vector (at most 32767 bytes), with room to spare.
 | name        | string         | Client: a name for people, shown as the holder of an adapter. Server: its name and version.
 | features    | array of string| Optional features the sender supports; none defined yet.

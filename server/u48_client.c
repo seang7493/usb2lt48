@@ -260,7 +260,7 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     mp_w_str(&w, "protocol");
     mp_w_array(&w, 2);
     mp_w_int(&w, 0);
-    mp_w_int(&w, 4);
+    mp_w_int(&w, 5);             /* protocol draft 0.5 */
     mp_w_str(&w, "max_message");
     mp_w_int(&w, CLIENT_MAX_MESSAGE);
     mp_w_str(&w, "name");

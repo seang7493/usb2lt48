@@ -1,4 +1,4 @@
-# USB2LT48 Shim DLL to USB Protocol Specification 1.0
+# USB2LT48 Shim DLL to USB Protocol Specification 1.1
 USB2LT48 Project. Sean Gallagher. 2026.
 
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model numbers.
@@ -693,3 +693,27 @@ If the reset is not confirmed (**LT48_RESET_FAILED**), the DLL tells the user in
 - **Dropouts.** If the adapter leaves the bus during a transfer and comes back with the extension still loaded (no power loss: a bumped cable that only broke the USB link, or the reconnection for a halted pipe), the FX2 has kept running: every packet it took has run, or runs, to its end, and the replies wait in it (section 4.4.1, "Reconnecting"). The transfer then carries on where it was, without entering the mode again: the replies to the packets in flight are read in order, and a packet whose sending failed is sent again only if it never reached the FX2. That is the case when no reply to it comes and the FX2's request endpoint is empty (EP2CS, 0xE6A3, EMPTY set), because the stock firmware frees a request's buffer only after it has run the request and committed its reply. The SequenceNumbers check the result: a packet lost or run twice gives SEQUENCE_ERROR, and the transfer fails as under Errors. A reply that arrives twice (the same bytes as the one before) is dropped. The application sees the transfer complete; the user is not told, because nothing was lost. The shim DLL waits for the adapter as after any loss (2 s, then it asks); the LT48 server on Linux waits up to 3 s (TENTATIVE) during the transfer. If the adapter comes back with a fresh FX2 (the extension had to be loaded again), or the replies do not account for every packet, the transfer fails as under Errors and the LT48 may be left in the middle of a command.
 - **Logging.** With the environment variable `USB2LT48_LOG` set to a file name, the DLL logs every IOCTL and TransferType with its parameters and results. With `USB2LT48_CAPTURE` set to a file name, it also writes a capture in pcapng with the same events, their buffers and the USB packets. Both also record device names other than `\\.\WINDRVR` that the application opens, which go to Windows unchanged, and the IOCTLs sent on them. With `USB2LT48_PASSTHROUGH=1` the DLL takes nothing over: `\\.\WINDRVR` goes to the real driver and its calls are recorded the same way, so that captures from the original driver and from the shim can be compared. The shim loader's `--log` and `--capture` options set these for one start (5.2). Log and capture files are appended to: one header line, or one pcapng section, per process.
 - **Version.** The DLL, the shim loader and usb2lt48_setup carry a Windows version resource: MAJOR.MINOR.BUILD, where BUILD is the number of commits in the project's history, and as text also the commit and the version of the bundled extension, e.g. `1.0.137 (fe64ef8), extension 0.27`. The log's first line gives the same text, so a log or capture names the build that wrote it.
+
+## Changes in 1.1 (2026-12-08)
+
+Since 1.0 (2026-12-03):
+
+- **One program per adapter** (section 2): the shim DLL and the tools
+  claim an adapter with a named semaphore per device instance ID before
+  opening it.
+- **Several adapters** (section 2): how the shim DLL chooses an adapter,
+  remembered per user and program in the registry; adapters without a
+  Driver Board are passed over.
+- **Full speed** (section 2): each IN-only read is exactly one packet, 64
+  bytes at full speed, told by USBCS; replaces the TENTATIVE rule about
+  replies of exactly the packet size.
+- **USB suspend** (section 4.4.1, extension 0.29): in USB2LT48_MODE the
+  pull-up transistor is off, and a powered Driver Board is switched off
+  while the bus is suspended and on again after it, as the undriven lines
+  gave the LT48 a strobe nobody sent.
+- **Reconnecting** (section 4.4.1, extension 0.28): DISCON set by the PC
+  makes the extension reconnect the FX2, the way out of a halted pipe.
+- **Halted pipes, dropouts and unrecoverable faults** (section 5.8): when
+  the shim DLL reconnects, how a transfer carries on after the adapter
+  briefly left the bus, and which faults look to the application like a
+  pulled parallel cable.

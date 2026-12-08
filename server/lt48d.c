@@ -4,7 +4,7 @@
  * core and session, over the LT48 Server RPC Protocol (docs/specs/LT48
  * Server RPC Protocol Specification (draft).md: MessagePack-RPC over TCP).
  *
- * This first cut, against draft 0.4:
+ * This first cut, against draft 0.5:
  * - each connection is served by a process of its own (forked on accept;
  *   up to MAX_CLIENTS at once). The kernel lets one process at a time
  *   claim an adapter's interface, so a second client asking for a held
@@ -107,7 +107,7 @@
 #include <unistd.h>
 
 #define PROTOCOL_MAJOR 0
-#define PROTOCOL_MINOR 4
+#define PROTOCOL_MINOR 5
 #define SERVER_NAME "lt48d 0.2 (first cut)"
 #define DEFAULT_PORT 14848              /* the draft's port */
 #define FIRST_MESSAGE_MAX 65536         /* until hello is answered (draft 3) */

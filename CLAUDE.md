@@ -905,6 +905,13 @@ can hang until the adapter is unplugged.
   SECONDS`, `--ready-fd N`; `server/README.md`, "Service managers",
   maps systemd, SysV, OpenRC, runit, s6, dinit and inetd onto them.
   Tried under WSL with an inetd stand-in and `systemd-socket-activate`.
+- **Release 1.1 prepared** (2026-12-08, owner): BASE_VERSION 1.1, Linux
+  as the headline. Specs with substantive changes since v1.0 are 1.1,
+  each with a "Changes in 1.1" section: Parallel Interface (VHH1A/B
+  swap, section 6), Hardware Description (5 V tolerance, PA7 pull-up),
+  Shim DLL (one program per adapter, several adapters, full speed,
+  suspend, reconnect, dropouts); the Driver Interface spec stays 1.0.
+  The RPC draft is 0.5 (port 14848); lt48d and the client send [0, 5].
 
 ## Next steps
 
