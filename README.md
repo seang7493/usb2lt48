@@ -43,6 +43,27 @@ LT48WDR.exe ──(driver calls)──▶ shim DLL ──IOCTL──▶ USB2LPT.
   current instead of the FX2's ports, which are rated for 10 mA per
   8-pin port (hardware description, section 5).
 
+## Nomenclature
+
+The names used in this project's documents, code and messages:
+
+| Name | Means |
+|---|---|
+| **USB2LT48** | This project. Also the name of its protocol between the shim and the firmware extension (USB2LT48 packets), and of the extension's pin mode (USB2LT48_MODE) |
+| **LT48**, **programmer**, **burner** | The physical IC programmer: the LabTool-48 and the same programmer under other names (DataMan-48, and the others in [Compatible programmers](#compatible-programmers)). "LT48" is used for the whole family |
+| **The application** | The programmer's original Windows software: `LT48WDR.exe` (LabTool-48, AEC) or `DatamanWDR.exe` (DataMan-48). Not part of this project |
+| **The original driver** | The application's kernel-mode parallel-port driver (Jungo WinDriver with the programmer's kernel plug-in, LTKP), which no longer runs on current Windows. "WinDriver" names only Jungo's own product |
+| **The driver interface** | The calls the application makes on the original driver (`\\.\WINDRVR` and its IOCTLs), which the shim takes over |
+| **Transfer** | One call of the application on the kernel plug-in through the driver interface: a transfer type (TT) with its `LtTransfer_t` fields and buffer |
+| **USB2LPT adapter**, **the adapter** | The USB2LPT 1.7 USB-to-parallel adapter (Cypress FX2, CY7C68013A), with its stock firmware and its Windows driver `USB2LPT.SYS`. Third-party |
+| **FX2** | The adapter's USB microcontroller |
+| **Firmware extension**, **the extension** | Our 8051 code, loaded into the FX2's RAM beside the stock firmware at run time; never flashed |
+| **Driver Board** | Our board between the adapter and the LT48 |
+| **Shim**, **shim DLL** | `usb2lt48.dll`: takes the place of the original driver inside the application |
+| **Launcher** | `usb2lt48_run.exe`, or the copy named after the application that setup installs: starts the application with the shim hooked in |
+| **LT48 server** | `lt48d`, the daemon next to the adapter on Linux: owns the adapter and runs the shim's transfers for it, for example for the application under Wine. A Windows build would be the **LT48 service**. Always "LT48 server", never just "server", where another server could be meant |
+| **LT48 Server RPC Protocol** | The MessagePack-RPC protocol between the LT48 server and its clients (the shim, other programs). "RPC" is part of the name: the server may speak other protocols later |
+
 ## Current state
 
 | Part | State |
@@ -158,7 +179,8 @@ the old InstallShield setup). It is not part of this project.
 2. **Run `usb2lt48_setup.exe`** (on Windows XP `usb2lt48_setup_xp.exe`),
    from the [releases page](https://github.com/seang7493/usb2lt48/releases),
    and pick the application's original
-   installer (`SETUP.EXE`) in the file dialog. The installer is not run:
+   installer in the file dialog (for example `wadv467.exe` or
+   `Dataman48SoftwareWindows.exe`). The installer is not run:
    setup takes the application's files out of it and installs them for the
    current user, together with the shim DLL and a launcher, under
    `%LOCALAPPDATA%\Programs\USB2LT48\<Name>\`, with a Start menu shortcut
@@ -174,7 +196,8 @@ the old InstallShield setup). It is not part of this project.
    was running.
 
 **On Linux**, the application runs under Wine with the same shim
-(experimental): [docs/linux.md](docs/linux.md).
+(experimental; LabTool-48 and DataMan-48 tried, a chip read and verified):
+[docs/linux.md](docs/linux.md).
 
 To build it yourself, use `tools\build_setup.cmd`, or for Windows XP SP3
 and later `tools\build_xp.cmd` (`build\xp\`). Without the setup, `usb2lt48_run.exe` starts `LT48WDR.exe` (or `DatamanWDR.exe`)

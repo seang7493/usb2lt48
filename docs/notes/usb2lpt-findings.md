@@ -325,7 +325,7 @@ Two traps when starting Wine programs from PowerShell through `wsl`:
   attach again.
 
 **The LT48 stress test through the burner** (2026-12-06, `u48burnerd`, then called `u48usbd`, first
-cut, `burner/README.md`; protocol drafts 0.2, 0.3 and 0.4; since 0.4
+cut, `server/README.md`; protocol drafts 0.2, 0.3 and 0.4; since 0.4
 results carry only the fields the transfer wrote, as the core marks them
 in `U48Transfer.written`): `test_shim_stress --burner 48480`
 sends each transfer as MessagePack-RPC over TCP on 127.0.0.1 to the burner,
@@ -346,7 +346,7 @@ then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
   echo38 11.38, vectors 13.78, echo23 305 us. `test_shim` checks the
   core's written marks against the reference model (216,632 transfers,
   0 failures; a mark left out on purpose was found).
-- `test_burner_protocol` (loopback only, Driver Board off), 30 checks,
+- `test_server_protocol` (loopback only, Driver Board off), 30 checks,
   all pass: a request before hello, a different major (answered, then
   closed), bytes that are not MessagePack (closed), a request of 3
   elements, an unknown method, requests before claim, claim while this
@@ -362,7 +362,7 @@ then enter with LT48_RESET (flags 003Bh), as KP_OPEN.
   message incomplete, invalid and unusual input).
 
 **The shim's remote back end** (2026-12-06, `shim/README.md`, "Two back
-ends"): the DLL reaches the burner through `burner/u48_client.c` built
+ends"): the DLL reaches the burner through `server/u48_client.c` built
 with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
 
 | Client | Bare RPC call (abort of nothing, 1000..2000 calls) | LT48 stress, 60 s, per strobe echo38 / vectors / echo23 | |
@@ -383,7 +383,7 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   echo38 13.73, vectors 16.81, ver2E/35 71.3, echo23 413 us.
 - Wine's Winsock costs about 0.6 ms per call more than a native client;
   through the DLL that adds about 3 us per strobe to echo38.
-- **The burner and an unplugged adapter** (2026-12-06, `burner/README.md`):
+- **The burner and an unplugged adapter** (2026-12-06, `server/README.md`):
   unplugs simulated by `usbipd detach` (the device vanishes from Linux;
   the FX2 keeps its power, so the extension stays) and `usbipd attach`
   about 20 s later. During `test_shim_stress --burner`: the OUT-only
@@ -476,7 +476,7 @@ with Winsock. Burner in WSL with the adapter (USB/IP), not verbose:
   not known. Its CLEAR_FEATURE(ENDPOINT_HALT) handling is right (EPxCS
   from the endpoint number, STALL cleared, toggle reset through TOGCTL).
   So the burner now reads the EEPROM once per adapter place and keeps
-  the image (`burner/README.md`): second and third claims and a
+  the image (`server/README.md`): second and third claims and a
   reconnection compared with the kept image ("EEPROM not read"). The
   path that reads it again when the RAM differs from the kept image is
   not tried. The Windows shim still reads it at every connection.
@@ -3118,3 +3118,146 @@ dropout") came from a strobe at the LT48 that the FX2 never made.
 - **Decided (owner): keep an eye on it.** A small risk; not worth a more
   complicated Driver Board (which would also draw more from PD1, and put
   people off building it).
+
+### Worked out: the current into the rail in USB suspend (2026-12-08)
+
+Calculated, not measured. In suspend the pull-up transistor is off, so
+the 4.7K common node is driven only by the LT48's Busy and the four
+BackData lines (HC outputs, each through its own 4.7K), and it feeds the
+four O/Z pins (CTL0..2 and CLKOUT, each through its own 4.7K). Those
+pins clamp at the rail plus a diode drop (0.6 V; nearer 0.45 V at these
+currents). The current goes through the clamp diodes into the 3.3 V
+rail, not into an output driver. LT48 high level taken as its supply,
+5.00 or 5.25 V (an upper bound).
+
+**Busy and all four BackData lines high** (the worst case): 4.7K / 5 =
+940 ohm in, 4.7K / 4 = 1175 ohm out, 2115 ohm in all.
+
+| LT48 high | Rail | Pins at | Into the rail | Per pin | Node |
+|---|---|---|---|---|---|
+| 5.00 V | 3.60 V | 4.20 V | 378 uA | 95 uA | 4.64 V |
+| 5.25 V | 3.60 V | 4.20 V | 496 uA | 124 uA | 4.53 V |
+| 5.00 V | 3.53 V | 4.13 V | 411 uA | 103 uA | 4.61 V |
+| 5.25 V | 3.53 V | 4.13 V | 530 uA | 132 uA | 4.50 V |
+
+**Busy low, four BackData lines high**: Busy's 4.7K pulls the node down;
+without clamping it sits at 0.8 x the BackData level (4.00 / 4.20 V).
+With clamping at V_c, the node is 4 (V_H + V_c) / 9.
+
+| LT48 high | Rail | Clamp drop | Node | Into the rail | Per pin |
+|---|---|---|---|---|---|
+| 5.00 V | 3.53 V | 0.6 V | 4.00 V | 0 | 0 |
+| 5.25 V | 3.53 V | 0.6 V | 4.17 V | 33 uA | 8 uA |
+| 5.00 V | 3.53 V | 0.45 V | 3.99 V | 9 uA | 2 uA |
+| 5.25 V | 3.53 V | 0.45 V | 4.10 V | 104 uA | 26 uA |
+
+Busy then sinks 0.85..0.9 mA, easy for an HC output. Fewer BackData
+lines high give less in both cases.
+
+- **Per pin** at most about 0.13 mA: small against CMOS latch-up
+  ratings (whether Cypress gives an injected-current figure is not
+  checked). The pins sit about 0.1 V above the datasheet's VCC + 0.5 V.
+- **Does the rail rise?** The 1117 only sources, so the rail rises only
+  if the injected current exceeds everything the rail draws in suspend.
+  The FX2 (CY7C68013, USB-connected suspend) draws 500 uA typical
+  (datasheet, owner): about equal to the Busy-high worst case, and a
+  typical figure is not a minimum. If the FX2 were the only load, the
+  rail would settle where the two are equal (LT48 at 5.25 V, 0.6 V
+  clamp): 3.59 V at 500 uA, 3.80 V at 400 uA, 4.02 V at 300 uA. With
+  Busy low (at most about 0.1 mA) the rail does not rise.
+- **This adapter** has an adjustable 1117 at 3.53 V, so a feedback
+  divider must be fitted (without one it would put out about 1.25 V);
+  its current, 1.25 V / R1 (OUT to ADJ), is a steady load. R1 below
+  about 2.5 kOhm alone outweighs the worst case. **Found (owner,
+  2026-12-08): R1 = 200 ohm, R2 = 360 ohm** (ADJ to ground; one marking
+  read either 200 or 1K, but only 200 / 360 gives the measured rail:
+  1.25 V x (1 + 360/200) = 3.50 V, 3.52 V with the ADJ current; the
+  others give 1.7..4.7 V). The divider draws 6.25 mA, about 12 times the
+  worst case: **on this adapter the rail stays at 3.53 V in suspend.**
+  Side finding: this alone is well over USB's 2.5 mA suspend limit, and
+  hosts have not minded.
+- **The official schematic** has fixed-output regulators only (two
+  variants as load options, no divider). A fixed 1117's internal
+  divider current is not in its datasheet and can be tens of uA, so on
+  such a build the FX2 may be the only load: the rail could reach
+  3.6..4.0 V in the Busy-high case, only in USB suspend with the LT48
+  powered. Options, not decided: measure the rail in that state on a
+  fixed-regulator adapter; a bleeder from 3.3 V to ground (2.2K, 1.6 mA),
+  a change to the adapter, not the Driver Board. USB's 2.5 mA suspend
+  limit is probably not met by any build anyway: a 1117's own quiescent
+  current is several mA (T.B.C. against its datasheet), and this
+  adapter's divider alone draws 6.25 mA.
+
+## LabTool-48 on native Linux (2026-12-07)
+
+The first run on Linux without WSL: Ubuntu 26.04.1 installed on the
+owner's PC (`systemd-detect-virt` none), Wine 10.0, the adapter on local
+USB. Set up by following `docs/linux.md` as a home user would; the notes
+of that run were kept outside the repository.
+
+- **LabTool-48 (`LT48WDR.exe`, from the AEC/OEM 4.67 package
+  `wadv467.exe`) read a chip and verified it** through its launcher, the
+  shim (1.0.204, `4322177`) and `u48burnerd` 0.1: the first run of the
+  LabTool-48 software through the shim, and the first chip read through
+  the burner. The burner's log: EEPROM check passed, extension 0.29
+  loaded in 13 ms; the application's first open entered the mode with the
+  LT48 reset (flags 3Bh), its second open in the same process without it
+  (1Bh), with the EEPROM image kept and the extension already loaded;
+  every result 0. No timings were measured: this run gives no figures for
+  native Linux against WSL.
+- **The chip.** An old PC BIOS chip marked SST PH29EE010, selected as
+  SST 29EE010. The read is a correct Award BIOS image (LHA header "-lh5-"
+  at 0, the x86 reset jump at 1FFF0h, readable Award strings), and the
+  verify matched it. LabTool-48 also reported an ID mismatch (the ID read
+  gave the array's first two bytes, 25h D9h); the owner pressed Ignore.
+  Owner: a matter of the chip and the application, not of Linux, and
+  most likely outside this project.
+- **`lt48_extract` under Wine**: the XP build unpacked both installers
+  (`wadv467.exe`, `Dataman48SoftwareWindows.exe`; both three InstallShield
+  3 archives, the application in Group1, 35 files), every file to its
+  listed size.
+- **`usb2lt48_setup` 1.0 under Wine** installed LabTool-48 into the Wine
+  folder, with an applications-menu entry and a desktop icon. Its driver
+  check warned that the USB2LPT driver was missing (Linux needs none) and
+  its texts spoke of Windows; setup now detects Wine and words them for
+  Linux (`tools/usb2lt48_setup/README.md`). "Start it now?" started the
+  1.0 DLL, which cannot reach the burner: the application did not find
+  the programmer until the DLL was replaced.
+- **The applications-menu entry did nothing.** Wine wrote it with
+  `WINEPREFIX="/home/<user>/.wine/dosdevices/e:/home/<user>/.wine"`: the
+  Wine folder through drive `E:`, which Wine maps to `/` on a PC with more
+  disks mounted, and whose link in `dosdevices` exists only while Wine
+  has that drive. Without it Wine took the path for a new Wine folder and
+  crashed before any window. Fixed by the plain `WINEPREFIX` in the
+  `Exec=` line, and taking effect only after logging out and in (GNOME
+  Shell kept its old copy). `docs/linux.md`, "If something goes wrong".
+- **Wine's own USB driver** (`wineusb`) lists the USB devices, the adapter
+  included (`fixme:wineusb:add_usb_device` lines). No clash with the
+  burner was seen; keep it in mind if the burner ever finds the adapter
+  busy.
+- **Dialogs at 96 DPI**: on a 3072x1728 panel (about 270 DPI, GNOME on
+  Wayland with XWayland native scaling) Wine's dialogs were tiny until
+  its `LogPixels` was raised to 192.
+- **`winetricks` on Ubuntu 26.04** stops with "wineserver not found":
+  Ubuntu keeps it at `/usr/lib/x86_64-linux-gnu/wine/wineserver`, off the
+  PATH; `WINESERVER` set to it fixes that.
+- **The burner as a systemd user service** (`server/lt48d.service`):
+  a burner started in a terminal ends at logout. As a service it ran with
+  the same command line, had the plugdev group (it opened the adapter),
+  logged to the journal, stopped cleanly on SIGTERM, and LabTool-48
+  worked through it. Its start at the next login was not tried.
+- **A second copy of the application hangs** with no window or message:
+  its hello sits unanswered in the burner's listen queue (one client at a
+  time) and the shim waits for the answer with no time limit. Owner: to
+  be solved with the burner serving several LT48s (`server/README.md`).
+
+## The burner renamed: the LT48 server, `lt48d` (2026-12-08)
+
+Owner's decision: "burner" now means the physical device (as do
+programmer, LabTool-48, DataMan-48 and the other model names). The
+program next to the adapter is the LT48 server, daemon `lt48d`, systemd
+unit `lt48d.service`, in `server/`; its protocol is the LT48 Server RPC
+Protocol; the shim's setting is `USB2LT48_SERVER` (launcher and stress
+test `--server`). Entries above this one keep the old names (`u48burnerd`,
+"the burner", `USB2LT48_BURNER`, `--burner`) as they were at the time;
+file paths in them point to the new places.

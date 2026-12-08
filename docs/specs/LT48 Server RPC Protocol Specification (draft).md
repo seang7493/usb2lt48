@@ -1,20 +1,22 @@
-# USB2LT48 Burner RPC Protocol Specification (draft 0.4, TENTATIVE)
+# LT48 Server RPC Protocol Specification (draft 0.4, TENTATIVE)
 USB2LT48 Project. 2026.
 
 **Status: TENTATIVE draft (2026-12-05; 0.4 on 2026-12-06: a transfer's
 result fields are exactly those it wrote, ReturnData as one byte, 5.8; 0.3
 of the same day, which sent ReturnData and CheckBitsActual in requests, is
-withdrawn; named Burner RPC Protocol, before Helper Protocol, on 2026-12-06;
+withdrawn; named Burner RPC Protocol, before Helper Protocol, on 2026-12-06,
+and LT48 Server RPC Protocol on 2026-12-08;
 the byte fields of a request: only their low byte is used, 5.8).
 Every method, field and value
 here is TENTATIVE until the owner accepts it.** Background and the choices
-behind it: `docs/notes/broader-platform-support.md`. A first burner:
-`burner/README.md`.
+behind it: `docs/notes/broader-platform-support.md`. A first LT48 server:
+`server/README.md`.
 
 ## 1. Introduction
 
-The **burner** is a program next to the USB2LPT adapter (on Linux
-`u48burnerd`, owner 2026-12-06). It
+The **LT48 server** ("the server" in this document) is a program next to
+the USB2LPT adapter (on Linux the daemon `lt48d`, owner 2026-12-08; a
+Windows build would be the LT48 service). It
 owns the adapter and the LT48 session: it finds and claims the adapter,
 checks the stock firmware, loads the firmware extension, and runs the
 application's transfers through the shim's core and session ([2],
@@ -29,11 +31,11 @@ The protocol carries **transfers**: a TransferType of the driver interface
 specification ([1], section 4) with its LtTransfer_t fields, and the bytes
 of the application's buffer. It does not carry USB2LT48 packets. Packing,
 SequenceNumbers, the opcode "a" bit and packets in flight stay in the
-burner, next to the adapter. TCP already delivers every message, in order.
+server, next to the adapter. TCP already delivers every message, in order.
 
 The protocol is **standard MessagePack-RPC** [3] over TCP (owner,
 2026-12-05): MessagePack [4] encoding, string method names. Any
-MessagePack-RPC client library can talk to the burner unchanged. This
+MessagePack-RPC client library can talk to the server unchanged. This
 document defines the methods, their parameters and results, the errors
 and the notifications.
 
@@ -53,8 +55,8 @@ The three messages of [3], each a MessagePack array:
 | Message      | Array                          | Sent by
 |:-------------|:-------------------------------|:--------
 | Request      | [0, msgid, method, params]     | the client only
-| Response     | [1, msgid, error, result]      | the burner only
-| Notification | [2, method, params]            | the burner only
+| Response     | [1, msgid, error, result]      | the server only
+| Notification | [2, method, params]            | the server only
 ```
 
 - **msgid**: an unsigned 32-bit integer chosen by the client, not in use
@@ -82,7 +84,7 @@ Types and encodings:
 
 ## 3. Connection
 
-- TCP. Port T.B.D. The burner listens on 127.0.0.1 only, unless it is
+- TCP. Port T.B.D. The server listens on 127.0.0.1 only, unless it is
   configured to listen on other addresses (`broader-platform-support.md`,
   "Over the network": security).
 - The messages follow one another on the connection with nothing in
@@ -97,10 +99,10 @@ Types and encodings:
 - **Bad input.** A message that is valid MessagePack but not a request of
   this protocol gets error BAD_MESSAGE, if it has a msgid that can be
   read. Bytes that are not valid MessagePack, or a message over the size
-  limit, make the burner close the connection, since it can no longer
+  limit, make the server close the connection, since it can no longer
   find where the next message starts.
 - **When the connection closes** (the client exits or crashes, or the link
-  fails), the burner lets the transfer in progress finish (it cannot be
+  fails), the server lets the transfer in progress finish (it cannot be
   stopped halfway through a USB packet), leaves USB2LT48_MODE (Driver Board
   off) and releases the adapter. Queued requests are dropped. How a
   silently dead link is detected (TCP keepalive, timers) is T.B.D.
@@ -114,16 +116,16 @@ The code in an error array. Code 0 is never sent: success is error nil.
 |-----:|:------------------|:-------------
 |    1 | BAD_MESSAGE       | Not a request of this protocol: wrong array length, a missing or wrong-typed parameter, an out_data length that does not match the transfer.
 |    2 | UNKNOWN_METHOD    | No such method in this protocol version.
-|    3 | VERSION_MISMATCH  | hello: the major protocol versions differ. The burner closes the connection after this response.
+|    3 | VERSION_MISMATCH  | hello: the major protocol versions differ. The server closes the connection after this response.
 |    4 | BAD_STATE         | Not allowed now: no hello yet, a second hello, no adapter claimed, a second claim.
 |    5 | NO_ADAPTER        | No adapter is connected: a claim with none plugged in, or a request while the claimed one is unplugged. Nothing was done.
-|    6 | IN_USE            | claim: the adapter is held by another client of this burner, or by a program on the burner's machine.
+|    6 | IN_USE            | claim: the adapter is held by another client of this server, or by a program on the server's machine.
 |    7 | FIRMWARE_UNKNOWN  | claim: the adapter's stock firmware is not a known build ([2], section 2). claim with force_firmware overrides this.
 |    8 | FIRMWARE_MODIFIED | claim, or a later reload of the extension: the stock firmware in RAM differs from the boot EEPROM. The adapter must be unplugged and plugged in again.
 |    9 | EXTENSION_FAILED  | The firmware extension could not be loaded or verified.
 |   10 | TOO_LARGE         | The response would exceed the client's max_message. Nothing was done.
 |   11 | NOT_FOUND         | abort: no request with that msgid is running or queued.
-|   12 | INTERNAL          | The burner failed in a way not covered above. Its log has the details.
+|   12 | INTERNAL          | The server failed in a way not covered above. Its log has the details.
 |   13 | REFUSED           | transfer: the client's policy does not allow what the transfer would send to the LT48 (section 7). Nothing of it was sent.
 ```
 
@@ -133,7 +135,7 @@ The code in an error array. Code 0 is never sent: success is error nil.
 | Method        | Purpose
 |:--------------|:---------
 | hello         | Protocol versions, message size limits, names
-| list_adapters | The adapters the burner can see, and who holds them
+| list_adapters | The adapters the server can see, and who holds them
 | claim         | Take an adapter for this connection; load the extension
 | release       | Leave the mode and give the adapter up
 | enter         | Enter USB2LT48_MODE (Driver Board on, or loopback)
@@ -144,7 +146,7 @@ The code in an error array. Code 0 is never sent: success is error nil.
 | status        | The session's state, for display and logs
 ```
 
-**Order.** The burner carries out requests in the order they arrive, one
+**Order.** The server carries out requests in the order they arrive, one
 at a time. A client may send several without waiting (pipelining), and
 each gets its own response. abort and status are the exception: they are
 answered at once, even while another request runs, so their responses
@@ -154,14 +156,14 @@ transfer and waits for its response.
 
 ### 5.1. hello
 
-params: `[info]`. result: `info`, the burner's own. info is a map:
+params: `[info]`. result: `info`, the server's own. info is a map:
 
 ```plaintext
 | Key         | Type           | Description
 |:------------|:---------------|:------------
 | protocol    | [int, int]     | [major, minor]: [0, 4] for this draft. Majors must be equal; a higher minor only adds things, and the lower one is used.
 | max_message | int            | Largest message the sender accepts, in bytes. At least 131072 (T.B.C.): enough for any transfer of bytes (at most 65535) and any single test vector (at most 32767 bytes), with room to spare.
-| name        | string         | Client: a name for people, shown as the holder of an adapter. Burner: its name and version.
+| name        | string         | Client: a name for people, shown as the holder of an adapter. Server: its name and version.
 | features    | array of string| Optional features the sender supports; none defined yet.
 | program     | string         | Client, optional: its program file name, e.g. DatamanWDR.exe
 | pid         | int            | Client, optional: its own process ID (under Wine, the Windows one)
@@ -169,7 +171,7 @@ params: `[info]`. result: `info`, the burner's own. info is a map:
 | host        | string         | Client, optional: the name of the machine it runs on
 ```
 
-The client's optional keys only describe it to people (5.2.1). The burner
+The client's optional keys only describe it to people (5.2.1). The server
 does not check them and never acts on them.
 
 ### 5.2. list_adapters
@@ -181,8 +183,8 @@ adapter:
 | Key               | Type            | Description
 |:------------------|:----------------|:------------
 | instance_id       | string          | Opaque. Compared only as a whole string.
-| hardware_ids      | array of string | In the form USB\VID_xxxx&PID_xxxx&REV_xxxx, built by the burner from the device descriptor ([2], section 2). The client compares them whole, like the Windows ones.
-| state             | int             | 0 free; 1 claimed by this connection; 2 claimed by another client of this burner; 3 in use by a program on the burner's machine.
+| hardware_ids      | array of string | In the form USB\VID_xxxx&PID_xxxx&REV_xxxx, built by the server from the device descriptor ([2], section 2). The client compares them whole, like the Windows ones.
+| state             | int             | 0 free; 1 claimed by this connection; 2 claimed by another client of this server; 3 in use by a program on the server's machine.
 | holder            | map             | state 2 or 3: who holds the adapter (5.2.1). Absent in state 0 and 1.
 | high_speed        | bool            | true at high speed, false at full speed
 | extension_version | int             | Version of the extension in the FX2 now, 0 if none
@@ -199,17 +201,17 @@ needs it, to know which program to end.
 Every key is optional. A client must expect any of them to be missing.
 The keys fall into two groups:
 
-- **Seen**: the burner found these out itself, and they can be trusted.
+- **Seen**: the server found these out itself, and they can be trusted.
 - **Declared**: copied from the holder's hello (5.1). The holder chose
   them, so they are information only.
 
 ```plaintext
 | Key        | Group    | Type   | Description
 |:-----------|:---------|:-------|:------------
-| kind       | seen     | int    | 0 a client of this burner (state 2); 1 a program on the burner's machine that opened the adapter directly (state 3)
+| kind       | seen     | int    | 0 a client of this server (state 2); 1 a program on the server's machine that opened the adapter directly (state 3)
 | since      | seen     | int    | When the claim was made: seconds since 1970-01-01 UTC
-| address    | seen     | string | kind 0: the client's address and port as the burner sees them, e.g. 192.168.1.20:51234
-| pid        | seen     | int    | Process ID on the burner's machine: for kind 0 if the client is on the same machine and the burner can find the process that owns the connection (under Wine, the Unix process); for kind 1 if the program published it
+| address    | seen     | string | kind 0: the client's address and port as the server sees them, e.g. 192.168.1.20:51234
+| pid        | seen     | int    | Process ID on the server's machine: for kind 0 if the client is on the same machine and the server can find the process that owns the connection (under Wine, the Unix process); for kind 1 if the program published it
 | program    | seen     | string | kind 1: the program's file name, if it published it
 | name       | declared | string | The holder's hello name
 | client_pid | declared | int    | The pid from its hello
@@ -218,7 +220,7 @@ The keys fall into two groups:
 | host       | declared | string | The host from its hello
 ```
 
-**Programs outside the burner (kind 1).** On the burner's machine, our
+**Programs outside the server (kind 1).** On the server's machine, our
 own programs (the DLL and the tools) claim an adapter with a named
 semaphore per instance ID ([2], section 2). The semaphore does not say
 who holds it. So whoever takes it also publishes its process ID, program
@@ -230,7 +232,7 @@ file name and claim time:
 The details are T.B.D. Any other program shows as kind 1 with no other
 keys: an unknown program.
 
-**How much a remote client sees** is set in the burner's configuration
+**How much a remote client sees** is set in the server's configuration
 (T.B.D., section 8). Address, pid, user and host say a lot about a
 person and their machine.
 
@@ -239,7 +241,7 @@ person and their machine.
 params: `[instance_id, options]`.
 
 - **instance_id**: the adapter to claim, or an empty string, in which case
-  the burner chooses a free one by the hardware ID rule.
+  the server chooses a free one by the hardware ID rule.
 - **options**: a map:
   - **force_firmware** (bool): load the extension even on a stock firmware
     that is not a known build ([2], section 2).
@@ -278,7 +280,7 @@ SUCCESS, NO_DRIVER_BOARD, LT48_UNPOWERED, LT48_RESET_FAILED and so on.
 
 As in the shim ([2], 5.8), a return_code other than SUCCESS does not end
 the session. The client tells the user, and the next transfer tries to
-enter the mode again. After EXTENSION_CORRUPT the burner reloads the
+enter the mode again. After EXTENSION_CORRUPT the server reloads the
 extension itself; if that fails, the error is FIRMWARE_MODIFIED or
 EXTENSION_FAILED.
 
@@ -317,7 +319,7 @@ params: `[transfer_type, fields, out_data]`.
   - ResumeData: the resume transfer types of test vectors (3F, 41) only
   - PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3:
     0..255. As on the old driver, which uses only the low byte of these
-    DWORDs ([1], section 4), the burner uses only the low byte of a larger
+    DWORDs ([1], section 4), the server uses only the low byte of a larger
     value.
   - TestVecSize, RequestSize
   - CheckFailed, CheckBitsIgnore
@@ -337,8 +339,8 @@ params: `[transfer_type, fields, out_data]`.
   `u48_buffer_extent`). Empty for the other transfer types.
 
 The pointers in LtTransfer_t (BufferPtr, VersionInfoPtr) are not sent.
-The burner works out the extent the same way and answers BAD_MESSAGE if
-out_data's length differs. A request that would exceed the burner's
+The server works out the extent the same way and answers BAD_MESSAGE if
+out_data's length differs. A request that would exceed the server's
 max_message is sliced by the client (5.8.1).
 
 result: a map.
@@ -421,15 +423,15 @@ the old driver would see.
 - Every other FX2 failure (a lost reply, a ReturnCode other than these)
   comes back as a timeout at the wait where the transfer stopped, as a
   pulled parallel cable would look. So does an unrecoverable USB
-  disconnect (shim spec 5.8, "Errors"). The burner enters the mode again
+  disconnect (shim spec 5.8, "Errors"). The server enters the mode again
   before the next transfer.
 - **Unplugged before the transfer:** error NO_ADAPTER, and nothing was
   done. The client may ask the user (Retry / Ignore) and send the
   transfer again.
 - **Dropped out during the transfer and back with its FX2 still
-  running** (no power loss): the burner carries on with the transfer
+  running** (no power loss): the server carries on with the transfer
   (shim spec 5.8, "Dropouts"), which ends as it would have without the
-  dropout, with adapter_lost false. The burner waits for the adapter up
+  dropout, with adapter_lost false. The server waits for the adapter up
   to 3 s (TENTATIVE) within the transfer.
 - **Unplugged during the transfer** (otherwise): no error, the timeout
   result, and adapter_lost true. The client may ask the user to plug the
@@ -470,12 +472,12 @@ params: `[]`. result: a map.
 
 ## 6. Notifications
 
-The burner sends these to the client holding the adapter.
+The server sends these to the client holding the adapter.
 
 ```plaintext
 | Method       | params        | Meaning
 |:-------------|:--------------|:---------
-| adapter_gone | [instance_id] | The claimed adapter was unplugged while no transfer ran (the shim's idle watcher, now in the burner)
+| adapter_gone | [instance_id] | The claimed adapter was unplugged while no transfer ran (the shim's idle watcher, now in the server)
 | adapter_back | [instance_id] | It is back: the extension is loaded again, and the next transfer enters the mode again
 ```
 
@@ -483,7 +485,7 @@ A client may ignore any notification, including names it does not know.
 
 ## 7. Protecting the hardware
 
-The burner protects the hardware where it can (owner, 2026-12-05). It
+The server protects the hardware where it can (owner, 2026-12-05). It
 can do this better than any client: it is the only path to the adapter,
 and it sees every byte sent to the LT48, in order, from the LT48's reset
 onwards. There are two levels.
@@ -495,7 +497,7 @@ The protocol has no way to express a breach:
 
 - no method writes the boot EEPROM or the feature register;
 - none sends raw USB2LPT or USB2LT48 packets;
-- none writes FX2 RAM other than the extension the burner loads itself;
+- none writes FX2 RAM other than the extension the server loads itself;
 - none aborts an arbitrary pipe.
 
 The Driver Board is powered only after the detection checks, by the
@@ -503,33 +505,33 @@ extension itself ([2], 4.4.1).
 
 ### 7.2. The LT48 and the part in its socket: by policy, where possible
 
-Transfers carry LT48 commands ([5], sections 7 and 8). The burner can
+Transfers carry LT48 commands ([5], sections 7 and 8). The server can
 follow the command interpreter through the stream it sends and refuse a
 transfer by policy, for example a DAC set above a limit, or a programming
 rail routed to a socket pin. A refused transfer gets error REFUSED, and
 none of it is sent.
 
-What the burner cannot police:
+What the server cannot police:
 
 - **Code run by the LT48.** LABTOOL_OP_39 writes any external memory, and
   LABTOOL_OP_3B, 3C, 3D and the soft opcodes 70h..77h run code ([5],
   9.1). Code can do anything the LT48 can. Soft opcodes also define their
-  own parameters, so after one runs the burner can no longer tell
+  own parameters, so after one runs the server can no longer tell
   commands from parameters.
 - **The FPGA image.** LABTOOL_OP_38 loads a logic-map, which changes
   what every FPGA byte does ([5], sections 6 and 10).
 
 So a policy that has to hold must refuse these too, apart from code and
-images the burner knows: its own soft opcodes, with known parameter
+images the server knows: its own soft opcodes, with known parameter
 counts, and known logic-maps. That is a **restricted** client. An
 unrestricted client may send anything, as the vendor application did
 through the old driver.
 
 T.B.D.:
 - the policies and their limits;
-- which policy each client gets: set in the burner's configuration, by
+- which policy each client gets: set in the server's configuration, by
   where the client connects from, perhaps unrestricted for clients on the
-  burner's machine;
+  server's machine;
 - what follows a refusal in the middle of a command whose first bytes an
   earlier transfer already sent (the LT48 waits for the rest: reset it?).
 
@@ -538,19 +540,19 @@ T.B.D.:
 - The TCP port.
 - Whether a failed transfer should drop the requests queued behind it
   (pipelining clients).
-- Detecting a dead link, and how long the burner keeps the LT48 powered
+- Detecting a dead link, and how long the server keeps the LT48 powered
   for a client that does not come back.
 - Authentication when listening beyond 127.0.0.1: TLS, a shared key, or
   SSH forwarding only.
 - Which holder keys (5.2.1) a remote client may see. A likely default:
-  all of them for clients on the burner's machine; only kind and since
+  all of them for clients on the server's machine; only kind and since
   for the others.
-- How our programs publish themselves as holders outside the burner
+- How our programs publish themselves as holders outside the server
   (5.2.1): names, layout, and cleanup after a crash.
 - The LT48 policies (7.2).
-- Capture: how the client and the burner record this protocol in pcapng,
+- Capture: how the client and the server record this protocol in pcapng,
   beside the driver interface records. Wireshark has no MessagePack-RPC
   dissector of its own (T.B.C.); our Lua dissector could decode it.
 - The shim's C client is written (our own MessagePack codec, Winsock
-  functions XP has); how it chooses between a burner and local USB is in
+  functions XP has); how it chooses between a server and local USB is in
   `shim/README.md` for now.

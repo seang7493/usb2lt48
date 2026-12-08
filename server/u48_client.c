@@ -1,5 +1,5 @@
 /*
- * u48_client.c - a client of the USB2LT48 burner. See u48_client.h.
+ * u48_client.c - a client of the LT48 server. See u48_client.h.
  */
 #include "u48_client.h"
 
@@ -36,7 +36,7 @@ typedef ssize_t SockResult;
 #endif
 
 #define CLIENT_MAX_MESSAGE (1u << 20)
-#define FIRST_LIMIT 65536               /* the burner's limit until hello (draft 3) */
+#define FIRST_LIMIT 65536               /* the LT48 server's limit until hello (draft 3) */
 
 struct U48Client {
     Socket fd;
@@ -44,7 +44,7 @@ struct U48Client {
     int last_code;                      /* the last transfer's error status code, 0 if none */
     int adapter_lost;                   /* the last transfer's adapter_lost */
     uint32_t next_msgid;
-    uint32_t burner_max;
+    uint32_t server_max;
     unsigned char *buf;                 /* bytes received, not yet taken */
     size_t have, cap;
 };
@@ -112,7 +112,7 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
 
     memset(r, 0, sizeof *r);
     if (c->link_failed) {
-        snprintf(r->text, sizeof r->text, "the link to the burner failed earlier");
+        snprintf(r->text, sizeof r->text, "the link to the LT48 server failed earlier");
         return 0;
     }
     mp_w_init(&w);
@@ -122,8 +122,8 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
     mp_w_str(&w, method);
     if (params && params->len) mp_w_raw(&w, params->p, params->len);
     else mp_w_array(&w, 0);
-    if (w.failed || w.len > c->burner_max) {
-        snprintf(r->text, sizeof r->text, w.failed ? "out of memory" : "request larger than the burner takes");
+    if (w.failed || w.len > c->server_max) {
+        snprintf(r->text, sizeof r->text, w.failed ? "out of memory" : "request larger than the LT48 server takes");
         mp_w_free(&w);
         return 0;
     }
@@ -131,7 +131,7 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
     mp_w_free(&w);
     if (!ok) {
         c->link_failed = 1;
-        snprintf(r->text, sizeof r->text, "the link to the burner failed (sending)");
+        snprintf(r->text, sizeof r->text, "the link to the LT48 server failed (sending)");
         return 0;
     }
     for (;;) {
@@ -139,7 +139,7 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
         MpVal *m;
         if (!n) {
             c->link_failed = 1;
-            snprintf(r->text, sizeof r->text, "the link to the burner failed (receiving)");
+            snprintf(r->text, sizeof r->text, "the link to the LT48 server failed (receiving)");
             return 0;
         }
         /* keep the bytes: str and bin values point into them */
@@ -202,13 +202,13 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
         return NULL;
     }
     c->fd = NO_SOCKET;
-    c->burner_max = FIRST_LIMIT;
+    c->server_max = FIRST_LIMIT;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     snprintf(service, sizeof service, "%d", port);
     if (getaddrinfo(host, service, &hints, &ai) != 0) {
-        snprintf(why, (size_t)why_size, "burner address %s not found", host);
+        snprintf(why, (size_t)why_size, "LT48 server address %s not found", host);
         u48c_close(c);
         return NULL;
     }
@@ -224,9 +224,9 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     freeaddrinfo(ai);
     if (c->fd == NO_SOCKET) {
 #ifdef _WIN32
-        snprintf(why, (size_t)why_size, "no burner at %s:%d (Winsock error %d)", host, port, error);
+        snprintf(why, (size_t)why_size, "no LT48 server at %s:%d (Winsock error %d)", host, port, error);
 #else
-        snprintf(why, (size_t)why_size, "no burner at %s:%d (%s)", host, port, strerror(error));
+        snprintf(why, (size_t)why_size, "no LT48 server at %s:%d (%s)", host, port, strerror(error));
 #endif
         u48c_close(c);
         return NULL;
@@ -254,7 +254,7 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     mp_w_free(&w);
     {
         int64_t max = mp_get_int(r.result, "max_message", FIRST_LIMIT);
-        c->burner_max = max > 0xFFFFFFFFLL ? 0xFFFFFFFFu : (uint32_t)max;
+        c->server_max = max > 0xFFFFFFFFLL ? 0xFFFFFFFFu : (uint32_t)max;
     }
     u48c_reply_free(&r);
     return c;

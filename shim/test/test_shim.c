@@ -685,7 +685,7 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
        the byte of its last test (extension 0.26) */
     if (rx.check_bits_actual != ux.check_bits_actual)
         fail("CheckBitsActual", tt, seed, rx.check_bits_actual, ux.check_bits_actual);
-    /* The burner RPC protocol (draft 5.8) returns only the fields marked in
+    /* The LT48 Server RPC Protocol (draft 5.8) returns only the fields marked in
        written, ReturnData as its low byte: a client that applies those to
        the application's values must end with the old driver's. */
     {

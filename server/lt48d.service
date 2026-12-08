@@ -1,0 +1,26 @@
+# systemd user service: starts the LT48 server when you log in.
+#
+# Install (docs/linux.md, "Running it", step 2):
+#   mkdir -p ~/.config/systemd/user
+#   cp server/lt48d.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now lt48d
+#
+# It expects the LT48 server and the extension where docs/linux.md puts them
+# (~/usb2lt48-run/); %h is your home folder. Edit ExecStart if yours are
+# elsewhere, then run daemon-reload and restart.
+#
+# Its log:  journalctl --user -u lt48d -f
+# Stop it before a tool that opens the adapter itself (the loader, the
+# stress tests):  systemctl --user stop lt48d
+
+[Unit]
+Description=LT48 server (lt48d) for the LT48 under Wine
+
+[Service]
+ExecStart=%h/usb2lt48-run/lt48d --extension %h/usb2lt48-run/usb2lt48.hex
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

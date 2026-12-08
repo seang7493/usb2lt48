@@ -101,7 +101,7 @@ static LARGE_INTEGER freq;
 #else
 static U48UsbLinux *usb;
 static U48Session session;
-static U48Client *burner;           /* --burner: the session runs in u48burnerd */
+static U48Client *server;           /* --server: the session runs in lt48d */
 static volatile sig_atomic_t stop_requested;
 #endif
 static DWORD rng = 1;
@@ -190,10 +190,10 @@ static DWORD kp_call(DWORD tt, LtTransfer_t *t)
     x.check_failed = t->CheckFailed;
     x.check_bits_actual = t->CheckBitsActual;
     x.check_bits_ignore = t->CheckBitsIgnore;
-    if (burner) {
+    if (server) {
         char problem[400];
-        result = u48c_transfer(burner, (int)tt, &x, problem, sizeof problem);
-        if (problem[0]) printf("     burner: %s\n", problem);
+        result = u48c_transfer(server, (int)tt, &x, problem, sizeof problem);
+        if (problem[0]) printf("     LT48 server: %s\n", problem);
     } else {
         result = u48_session_transfer(&session, (int)tt, &x);
     }
@@ -395,7 +395,7 @@ int main(int argc, char **argv)
     DWORD n, seed = GetTickCount() | 1;
 #else
     const char *hex_path = "build/usb2lt48.hex";
-    int burner_port = 0;
+    int server_port = 0;
     char why[600];
     int rc;
     DWORD seed = (DWORD)time(NULL) | 1;
@@ -409,13 +409,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0) | 1;
 #ifndef _WIN32
         else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
-        else if (!strcmp(argv[i], "--burner") && i + 1 < argc) burner_port = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--server") && i + 1 < argc) server_port = atoi(argv[++i]);
 #endif
         else { printf("usage: test_shim_stress [--seconds N] [--seed S]%s\n",
 #ifdef _WIN32
                       ""
 #else
-                      " [--extension HEX | --burner PORT]"
+                      " [--extension HEX | --server PORT]"
 #endif
                       ); return 2; }
     }
@@ -442,22 +442,22 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     u48_log = log_to_stderr;
-    if (burner_port) {
-        /* The same, through the burner on this machine: claim the first
+    if (server_port) {
+        /* The same, through the server on this machine: claim the first
            adapter, enter the mode with the LT48 reset. */
         MpWriter w;
         U48Reply r;
-        burner = u48c_connect("127.0.0.1", burner_port, "test_shim_stress", why, sizeof why);
-        if (!burner) { printf("%s\n", why); return 1; }
+        server = u48c_connect("127.0.0.1", server_port, "test_shim_stress", why, sizeof why);
+        if (!server) { printf("%s\n", why); return 1; }
         mp_w_init(&w);
         mp_w_array(&w, 2);
         mp_w_str(&w, "");
         mp_w_map(&w, 0);
-        if (!u48c_call(burner, "claim", &w, &r) || r.code) {
+        if (!u48c_call(server, "claim", &w, &r) || r.code) {
             printf("claim: %s (code %d)\n", r.text, r.code);
             return 1;
         }
-        printf("Burner: claimed %.*s\n", (int)mp_map_get(r.result, "instance_id")->u.s.len,
+        printf("LT48 server: claimed %.*s\n", (int)mp_map_get(r.result, "instance_id")->u.s.len,
                (const char *)mp_map_get(r.result, "instance_id")->u.s.p);
         u48c_reply_free(&r);
         mp_w_free(&w);
@@ -466,12 +466,12 @@ int main(int argc, char **argv)
         mp_w_map(&w, 1);
         mp_w_str(&w, "reset_lt48");
         mp_w_bool(&w, 1);
-        rc = u48c_call(burner, "enter", &w, &r) && !r.code ? (int)mp_get_int(r.result, "return_code", -1) : -1;
+        rc = u48c_call(server, "enter", &w, &r) && !r.code ? (int)mp_get_int(r.result, "return_code", -1) : -1;
         mp_w_free(&w);
         u48c_reply_free(&r);
         if (rc != RC_SUCCESS) {
             printf("enter: ReturnCode %d\n", rc);
-            u48c_close(burner);
+            u48c_close(server);
             return 1;
         }
     } else {
@@ -545,10 +545,10 @@ int main(int argc, char **argv)
     u48_DeviceIoControl(drv, IOCTL_1B_KP_CLOSE, &kp, sizeof kp, NULL, 0, &n, NULL);
     u48_CloseHandle(drv);
 #else
-    if (burner) {
+    if (server) {
         U48Reply r;
-        if (u48c_call(burner, "release", NULL, &r)) u48c_reply_free(&r);
-        u48c_close(burner);
+        if (u48c_call(server, "release", NULL, &r)) u48c_reply_free(&r);
+        u48c_close(server);
     } else {
         u48_session_leave(&session);
         u48_usb_linux_close(usb);

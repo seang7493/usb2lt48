@@ -1,7 +1,7 @@
 /*
- * test_burner_protocol.c - the burner's answers to wrong and unusual
- * requests (burner RPC protocol draft, sections 3..5), against a running
- * u48burnerd with the adapter free. Uses loopback only: the Driver Board stays
+ * test_server_protocol.c - the LT48 server's answers to wrong and unusual
+ * requests (LT48 Server RPC Protocol draft, sections 3..5), against a running
+ * lt48d with the adapter free. Uses loopback only: the Driver Board stays
  * off, no strobe reaches the LT48.
  *
  * Checks: a request before hello, a protocol major that differs, bytes
@@ -11,7 +11,7 @@
  * TT, out_data of the wrong length, list_adapters and status while
  * claimed, abort, and enter in loopback.
  *
- * Usage: test_burner_protocol [PORT]   (default 48480)
+ * Usage: test_server_protocol [PORT]   (default 48480)
  */
 #include "u48_msgpack.h"
 #include "usb2lpt_dev_linux.h"
@@ -35,7 +35,7 @@ static void check(int ok, const char *what)
     if (!ok) failures++;
 }
 
-static int connect_burner(void)
+static int connect_server(void)
 {
     struct sockaddr_in a;
     struct timeval tv = { 10, 0 };
@@ -111,12 +111,12 @@ static void hello(int fd, int major, Reply *r)
     mp_w_map(&w, 3);
     mp_w_str(&w, "protocol"); mp_w_array(&w, 2); mp_w_int(&w, major); mp_w_int(&w, 4);
     mp_w_str(&w, "max_message"); mp_w_int(&w, 1 << 20);
-    mp_w_str(&w, "name"); mp_w_str(&w, "test_burner_protocol");
+    mp_w_str(&w, "name"); mp_w_str(&w, "test_server_protocol");
     call(fd, "hello", &w, r);
     mp_w_free(&w);
 }
 
-/* closed - 1 if the burner has closed the connection */
+/* closed - 1 if the LT48 server has closed the connection */
 static int closed(int fd)
 {
     char b;
@@ -149,22 +149,22 @@ int main(int argc, char **argv)
     if (argc > 1) port = atoi(argv[1]);
 
     printf("Connection rules (draft 3)\n");
-    fd = connect_burner();
+    fd = connect_server();
     call(fd, "status", NULL, r);
     check(r->code == 4, "a request before hello: BAD_STATE");
     done(r);
     hello(fd, 1, r);
     check(r->code == 3, "hello with major 1: VERSION_MISMATCH");
     done(r);
-    check(closed(fd), "... and the burner closes the connection");
+    check(closed(fd), "... and the LT48 server closes the connection");
     close(fd);
 
-    fd = connect_burner();
+    fd = connect_server();
     send(fd, "\xC1", 1, MSG_NOSIGNAL);
     check(closed(fd), "bytes that are not MessagePack: connection closed");
     close(fd);
 
-    fd = connect_burner();
+    fd = connect_server();
     hello(fd, 0, r);
     check(r->code == 0 && mp_get_int(r->result, "max_message", 0) >= 131072, "hello: result with max_message");
     done(r);

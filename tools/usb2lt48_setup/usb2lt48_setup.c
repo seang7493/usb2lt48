@@ -32,6 +32,11 @@
  *       Internal: the uninstall step proper, run from a temporary copy
  *       once process PID (the installed copy) has ended.
  *
+ * Under Wine (Linux) it skips the USB2LPT driver check (the LT48 server
+ * lt48d drives the adapter there, docs/linux.md) and words its
+ * messages for Linux: paths as Linux paths, the applications menu, the
+ * Wine folder.
+ *
  * Embedded resources (tools\build_setup.cmd): usb2lt48.dll and the
  * windowed build of shim\launcher\usb2lt48_run.c. The launcher, started
  * without arguments, finds the application beside it.
@@ -74,7 +79,69 @@ static const KnownApplication known_applications[] = {
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
 
-static int quiet;   /* --quiet: no dialogs, defaults taken, messages to stderr */
+static int quiet;      /* --quiet: no dialogs, defaults taken, messages to stderr */
+static int under_wine; /* running under Wine: messages for Linux, no driver check */
+
+/* running_under_wine - 1 under Wine (its ntdll exports wine_get_version),
+   as in shim/u48_driver_if.c. */
+static int running_under_wine(void)
+{
+    HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    return ntdll && GetProcAddress(ntdll, "wine_get_version") != NULL;
+}
+
+/*
+ * shown_path - a path as the user should read it: under Wine the Linux
+ * path, else the path unchanged. Kernel32's wine_get_unix_file_name
+ * converts only paths whose folders exist, so the longest existing
+ * folder is converted and the rest appended with '/'. Wine reaches drive
+ * C: through <prefix>/dosdevices/c:, a link to <prefix>/drive_c: shown
+ * as drive_c, the real folder (other drive letters can come and go).
+ * Returns one of two static buffers in turn, so a message can show two.
+ */
+static const char *shown_path(const char *path)
+{
+    typedef char *(__cdecl *UnixFileName)(const WCHAR *);
+    static const char drive_c_link[] = "/dosdevices/c:/";
+    static char buffers[2][MAX_PATH * 3];
+    static int next;
+    char *out = buffers[next];
+    char head[MAX_PATH], *cut, *link;
+    UnixFileName unix_file_name;
+    WCHAR wide[MAX_PATH];
+    char *unix_name = NULL;
+
+    next ^= 1;
+    strncpy(out, path, MAX_PATH * 3 - 1);
+    out[MAX_PATH * 3 - 1] = 0;
+    if (!under_wine || strlen(path) >= MAX_PATH) return out;
+    unix_file_name = (UnixFileName)GetProcAddress(GetModuleHandleA("kernel32.dll"),
+                                                  "wine_get_unix_file_name");
+    if (!unix_file_name) return out;
+    strcpy(head, path);
+    for (;;) {                                  /* the longest part that converts */
+        if (GetFileAttributesA(head) != INVALID_FILE_ATTRIBUTES
+            && MultiByteToWideChar(CP_ACP, 0, head, -1, wide, MAX_PATH)
+            && (unix_name = unix_file_name(wide)) != NULL)  /* on the process heap */
+            break;
+        cut = strrchr(head, '\\');
+        if (!cut || cut == head) return out;
+        *cut = 0;
+    }
+    if (strlen(unix_name) + strlen(path + strlen(head)) < MAX_PATH * 3) {
+        strcpy(out, unix_name);
+        for (cut = out + strlen(out), link = (char *)path + strlen(head); *link; link++)
+            *cut++ = *link == '\\' ? '/' : *link;
+        *cut = 0;
+        link = strstr(out, drive_c_link);
+        if (link) {
+            memcpy(link, "/drive_c", 8);
+            memmove(link + 8, link + sizeof drive_c_link - 2, strlen(link + sizeof drive_c_link - 2) + 1);
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, unix_name);
+    return out;
+}
 
 /*
  * message - a message box with printf-style text. Returns the button.
@@ -340,7 +407,7 @@ static int unpack_application(const char *installer, InstallSet *set)
     if (!count) {
         message(MB_ICONERROR,
                 "%s\n\nis not an InstallShield 3 installer: no archive was found in it.\n\n%s"
-                "\nRun tools\\lt48_extract --probe on it to see what it is.",
+                "\nRun lt48_extract --probe on it (usb2lt48_tools.zip) to see what it is.",
                 installer, report_text);
         is3_free_file(&input);
         return 0;
@@ -360,7 +427,7 @@ static int unpack_application(const char *installer, InstallSet *set)
         message(MB_ICONERROR,
                 "%s\n\nholds %d InstallShield 3 archive(s), but no LT48WDR.exe or "
                 "DatamanWDR.exe in its directory " IS3_DEFAULT_GROUP ".\n\n"
-                "Run tools\\lt48_extract --list on it to see what it holds.",
+                "Run lt48_extract --list on it (usb2lt48_tools.zip) to see what it holds.",
                 installer, count);
         is3_free_archives(archives, count);
         is3_free_file(&input);
@@ -498,13 +565,19 @@ static int install(const char *installer_given)
     if (!installer_given)
         message(MB_ICONINFORMATION,
                 "This installs the LT48 programmer software (LabTool-48 or DataMan-48) "
-                "with USB2LT48, so that it works through a USB2LPT adapter.\n\n"
+                "with USB2LT48, so that it works through a USB2LPT adapter.%s\n\n"
                 "You need the original installer of the software. Its files are taken "
                 "out of it; it is not run, and its old drivers are not installed.\n\n"
-                "Select the installer in a moment.");
-    usb2lpt_accept_hwids_from_environment();
-    driver = usb2lpt_driver_state();
-    if (!driver_ok_to_continue(driver)) return 1;
+                "Select the installer in a moment.",
+                under_wine ? " Under Wine it reaches the adapter through the LT48 server "
+                             "(lt48d); no USB2LPT driver is needed." : "");
+    if (under_wine) {
+        driver = USB2LPT_DRIVER_READY;          /* the LT48 server's job under Wine */
+    } else {
+        usb2lpt_accept_hwids_from_environment();
+        driver = usb2lpt_driver_state();
+        if (!driver_ok_to_continue(driver)) return 1;
+    }
     if (installer_given) {
         if (!GetFullPathNameA(installer_given, MAX_PATH, installer, NULL)) return 1;
     } else if (!choose_installer(installer)) {
@@ -518,14 +591,18 @@ static int install(const char *installer_given)
 
     if (!install_folder(name, folder)
         || !shortcut_paths(name, menu_folder, menu_link, desktop_link)) {
-        message(MB_ICONERROR, "Windows did not give this user's program folders.");
+        message(MB_ICONERROR, "The system did not give this user's program folders.");
         free_install_set(&set);
         return 1;
     }
     if (message(MB_ICONQUESTION | MB_OKCANCEL,
-                "Found %s (%d files).\n\nIt will be installed for you (no administrator "
-                "rights needed) in\n\n%s\n\nwith a shortcut in the Start menu under "
-                VENDOR_FOLDER ".", name, set.count, folder) != IDOK) {
+                under_wine
+                ? "Found %s (%d files).\n\nIt will be installed in your Wine folder (no sudo "
+                  "needed), in\n\n%s\n\nwith an entry in your applications menu under "
+                  VENDOR_FOLDER "."
+                : "Found %s (%d files).\n\nIt will be installed for you (no administrator "
+                  "rights needed) in\n\n%s\n\nwith a shortcut in the Start menu under "
+                  VENDOR_FOLDER ".", name, set.count, shown_path(folder)) != IDOK) {
         free_install_set(&set);
         return 1;
     }
@@ -557,7 +634,7 @@ static int install(const char *installer_given)
         total += f->size;
     }
     if (!copy_setup(folder) || !write_manifest(folder, &set, desktop)) {
-        message(MB_ICONERROR, "Could not write the uninstaller into\n%s", folder);
+        message(MB_ICONERROR, "Could not write the uninstaller into\n%s", shown_path(folder));
         free_install_set(&set);
         return 1;
     }
@@ -570,23 +647,33 @@ static int install(const char *installer_given)
     if (!make_shortcut(menu_link, path, folder, text, "Starts the LT48 software with USB2LT48")
         || (desktop && !make_shortcut(desktop_link, path, folder, text,
                                       "Starts the LT48 software with USB2LT48")))
-        message(MB_ICONWARNING, "A shortcut could not be made. Start %s from\n%s", name, path);
+        message(MB_ICONWARNING, under_wine ? "A shortcut could not be made. Start %s with\n"
+                "wine \"%s\"" : "A shortcut could not be made. Start %s from\n%s",
+                name, shown_path(path));
     CoUninitialize();
     if (!register_uninstall(name, folder, set.application->program, total / 1024 + 1))
-        message(MB_ICONWARNING, "The Add/Remove Programs entry could not be made.");
+        message(MB_ICONWARNING, under_wine
+                ? "The entry in Wine's uninstaller (wine uninstaller) could not be made."
+                : "The Add/Remove Programs entry could not be made.");
     free_install_set(&set);
 
-    if (message(MB_ICONINFORMATION | MB_YESNO,
-                "%s is installed. Start it from the Start menu (" VENDOR_FOLDER ")%s.\n\n%s"
-                "Start it now?", name, desktop ? " or the desktop" : "",
-                driver == USB2LPT_DRIVER_READY ? ""
-                : "Install the USB2LPT driver and plug in the adapter before you start it.\n\n")
+    join_path(path, folder, launcher_name);
+    if ((under_wine
+         ? message(MB_ICONINFORMATION | MB_YESNO,
+                   "%s is installed. Start it from your applications menu (Wine, "
+                   VENDOR_FOLDER ")%s, or with\nwine \"%s\"\n\nStart the LT48 server "
+                   "(lt48d) before it (docs/linux.md).\n\nStart it now?",
+                   name, desktop ? " or the desktop" : "", shown_path(path))
+         : message(MB_ICONINFORMATION | MB_YESNO,
+                   "%s is installed. Start it from the Start menu (" VENDOR_FOLDER ")%s.\n\n%s"
+                   "Start it now?", name, desktop ? " or the desktop" : "",
+                   driver == USB2LPT_DRIVER_READY ? ""
+                   : "Install the USB2LPT driver and plug in the adapter before you start it.\n\n"))
         == IDYES) {
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         memset(&si, 0, sizeof si);
         si.cb = sizeof si;
-        join_path(path, folder, launcher_name);
         sprintf(text, "\"%s\"", path);
         if (CreateProcessA(NULL, text, NULL, NULL, FALSE, 0, NULL, folder, &si, &pi)) {
             CloseHandle(pi.hThread);
@@ -674,17 +761,19 @@ static int uninstall_start(void)
     slash = strrchr(folder, '\\');
     if (slash) *slash = 0;
     if (!read_manifest(folder, &m)) {
-        message(MB_ICONERROR, "Nothing to uninstall: %s\\%s is missing.", folder, MANIFEST_NAME);
+        join_path(temp_copy, folder, MANIFEST_NAME);
+        message(MB_ICONERROR, "Nothing to uninstall: %s is missing.", shown_path(temp_copy));
         return 1;
     }
     if (message(MB_ICONQUESTION | MB_OKCANCEL,
-                "Remove %s (USB2LT48) from this computer?\n\n"
-                "Files you saved yourself in\n%s\nare kept.", m.name, folder) != IDOK)
+                "Remove %s (USB2LT48) from %s?\n\n"
+                "Files you saved yourself in\n%s\nare kept.", m.name,
+                under_wine ? "your Wine folder" : "this computer", shown_path(folder)) != IDOK)
         return 1;
     GetTempPathA(sizeof temp_folder, temp_folder);
     sprintf(command, "usb2lt48_uninstall_%lu.exe", GetCurrentProcessId());
     if (!join_path(temp_copy, temp_folder, command) || !CopyFileA(self, temp_copy, FALSE)) {
-        message(MB_ICONERROR, "Could not copy the uninstaller to %s", temp_folder);
+        message(MB_ICONERROR, "Could not copy the uninstaller to %s", shown_path(temp_folder));
         return 1;
     }
     sprintf(command, "\"%s\" --uninstall-from \"%s\" %lu%s", temp_copy, folder,
@@ -753,7 +842,8 @@ static int uninstall_finish(const char *folder, DWORD parent_pid)
         CloseHandle(parent);
     }
     if (!read_manifest(folder, &m)) {
-        message(MB_ICONERROR, "Nothing to uninstall: %s\\%s is missing.", folder, MANIFEST_NAME);
+        join_path(path, folder, MANIFEST_NAME);
+        message(MB_ICONERROR, "Nothing to uninstall: %s is missing.", shown_path(path));
         delete_self_later();
         return 1;
     }
@@ -765,7 +855,7 @@ static int uninstall_finish(const char *folder, DWORD parent_pid)
     }
     if (failed) {
         message(MB_ICONERROR, "%d file(s) in\n%s\ncould not be removed. If %s is running, "
-                "close it and uninstall again.", failed, folder, m.name);
+                "close it and uninstall again.", failed, shown_path(folder), m.name);
         delete_self_later();
         return 1;
     }
@@ -789,7 +879,7 @@ static int uninstall_finish(const char *folder, DWORD parent_pid)
         message(MB_ICONINFORMATION, "%s (USB2LT48) has been removed.", m.name);
     } else {
         message(MB_ICONINFORMATION, "%s (USB2LT48) has been removed. Files you saved "
-                "yourself are still in\n%s", m.name, folder);
+                "yourself are still in\n%s", m.name, shown_path(folder));
     }
     delete_self_later();
     return 0;
@@ -797,6 +887,7 @@ static int uninstall_finish(const char *folder, DWORD parent_pid)
 
 int main(int argc, char **argv)
 {
+    under_wine = running_under_wine();
     if (argc > 1 && strcmp(argv[argc - 1], "--quiet") == 0) {
         quiet = 1;
         argc--;
@@ -806,6 +897,11 @@ int main(int argc, char **argv)
         return uninstall_finish(argv[2], (DWORD)strtoul(argv[3], NULL, 10));
     if (argc == 3 && strcmp(argv[1], "--installer") == 0) return install(argv[2]);
     if (argc == 2 && strcmp(argv[1], "--check-driver") == 0) {
+        if (under_wine) {
+            message(MB_ICONINFORMATION, "Under Wine no USB2LPT driver is needed: the LT48 server "
+                    "(lt48d) drives the adapter (docs/linux.md).");
+            return 0;
+        }
         usb2lpt_accept_hwids_from_environment();
         return driver_ok_to_continue(usb2lpt_driver_state()) ? 0 : 1;
     }

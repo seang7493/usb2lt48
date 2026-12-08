@@ -7,8 +7,10 @@ everything for Windows XP, runs the XP image check and the shim's test
 against its reference model, and collects:
   usb2lt48_setup.exe      setup for current Windows
   usb2lt48_setup_xp.exe   the same, built for Windows XP SP3 and later
-  usb2lt48_tools.zip      usb2lpt_probe, and usb2lt48_run with usb2lt48.dll
-                          (the XP builds, which run on every version)
+  usb2lt48_tools.zip      usb2lpt_probe, usb2lt48_run with usb2lt48.dll and
+                          lt48_extract (the XP builds, which run on every
+                          version, also under Wine), and usb2lt48.hex, the
+                          firmware extension the LT48 server on Linux loads
   SHA256SUMS.txt
 Refuses to run with uncommitted changes, so that the version in the files
 names a commit; --allow-dirty is for trying it out. Nothing is uploaded.
@@ -31,7 +33,8 @@ FILES = [
     ("build\\usb2lt48_setup.exe", "usb2lt48_setup.exe"),
     ("build\\xp\\usb2lt48_setup.exe", "usb2lt48_setup_xp.exe"),
 ]
-TOOLS = ["build\\xp\\usb2lpt_probe.exe", "build\\xp\\usb2lt48_run.exe", "build\\xp\\usb2lt48.dll", "LICENSE"]
+TOOLS = ["build\\xp\\usb2lpt_probe.exe", "build\\xp\\usb2lt48_run.exe", "build\\xp\\usb2lt48.dll",
+         "build\\xp\\lt48_extract.exe", "build\\usb2lt48.hex", "LICENSE"]
 
 
 def run(command):

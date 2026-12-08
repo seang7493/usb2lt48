@@ -1,49 +1,52 @@
-# USB2LT48 burner (first cut)
+# LT48 server (first cut)
 
-`u48burnerd` is the program next to the USB2LPT adapter that the burner RPC
-protocol talks to (`docs/specs/USB2LT48 Burner RPC Protocol Specification
-(draft).md`, draft 0.4, TENTATIVE). It claims the adapter, checks the stock
-firmware, loads the extension, and runs its client's transfers through the
-shim's own core and session (`shim/u48_core.c`, `shim/u48_session.c`) over
-libusb (`tools/linux/u48_usb_linux.c`). Background:
+`lt48d`, the LT48 server ("the server" here), is the daemon next to the
+USB2LPT adapter that the LT48 Server RPC Protocol talks to
+(`docs/specs/LT48 Server RPC Protocol Specification (draft).md`, draft
+0.4, TENTATIVE). It claims the adapter, checks the stock firmware, loads
+the extension, and runs its client's transfers through the shim's own
+core and session (`shim/u48_core.c`, `shim/u48_session.c`) over libusb
+(`tools/linux/u48_usb_linux.c`). Background:
 `docs/notes/broader-platform-support.md`.
 
-Linux only for now. The name is the owner's (2026-12-06; first called
-`u48usbd`, "the helper"); the port is T.B.D. in the draft, 48480 a working
-value.
+Linux only for now; a Windows build would be the LT48 service. The name is
+the owner's (2026-12-08; first `u48usbd`, "the helper", then `u48burnerd`,
+"the burner", a word now kept for the programmer itself). The port is
+T.B.D. in the draft, 48480 a working value.
 
 ## Files
 
 | File | What |
 |---|---|
-| `u48burnerd.c` | the burner |
+| `lt48d.c` | the server |
+| `lt48d.service` | systemd user service: starts the server at login (`docs/linux.md`, "Running it") |
 | `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does. POSIX sockets on Linux, Winsock on Windows: the shim DLL's remote back end (`shim/README.md`, "Two back ends") |
 | `test/test_msgpack.c` | the MessagePack codec (`tools/common/u48_msgpack.c`, our own: nothing third-party in the repository, and the shim's XP client will need it too) |
-| `test/test_burner_protocol.c` | the burner's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
+| `test/test_server_protocol.c` | the server's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
 
-The LT48 stress test runs through the burner with `test_shim_stress
---burner PORT` (`shim/test/test_shim_stress.c`, Linux build). The shim DLL
-is a client too: under Wine it reaches the burner at 127.0.0.1:48480 by
-itself, and on Windows with `USB2LT48_BURNER`.
+The LT48 stress test runs through the server with `test_shim_stress
+--server PORT` (`shim/test/test_shim_stress.c`, Linux build). The shim DLL
+is a client too: under Wine it reaches the server at 127.0.0.1:48480 by
+itself, and on Windows with `USB2LT48_SERVER`.
 
-Run the burner without `-v` for timing: `-v` logs two lines per request,
+Run the server without `-v` for timing: `-v` logs two lines per request,
 which costs milliseconds per call when the log is on a slow file system
 (`/mnt/c` under WSL).
 
 ## Build and run (Ubuntu, from the repository root)
 
 ```
-F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I burner"
+F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I server"
 C="shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c"
 L="$(pkg-config --cflags --libs libusb-1.0)"
-gcc $F -o /tmp/usb2lt48/u48burnerd burner/u48burnerd.c $C $L
-gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c burner/u48_client.c $C $L
-gcc $F -o /tmp/usb2lt48/test_msgpack burner/test/test_msgpack.c tools/common/u48_msgpack.c
-gcc $F -o /tmp/usb2lt48/test_burner_protocol burner/test/test_burner_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
+gcc $F -o /tmp/usb2lt48/lt48d server/lt48d.c $C $L
+gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c server/u48_client.c $C $L
+gcc $F -o /tmp/usb2lt48/test_msgpack server/test/test_msgpack.c tools/common/u48_msgpack.c
+gcc $F -o /tmp/usb2lt48/test_server_protocol server/test/test_server_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
 
-/tmp/usb2lt48/u48burnerd [--port N] [--extension HEX] [-v]  (Ctrl+C stops)
-/tmp/usb2lt48/test_shim_stress --burner 48480 --seconds 60   (ZIF socket empty)
-/tmp/usb2lt48/test_burner_protocol 48480                     (adapter free)
+/tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops)
+/tmp/usb2lt48/test_shim_stress --server 48480 --seconds 60   (ZIF socket empty)
+/tmp/usb2lt48/test_server_protocol 48480                     (adapter free)
 ```
 
 `/tmp` in WSL's Ubuntu is a tmpfs, emptied when WSL stops the distribution
@@ -54,8 +57,9 @@ keep logs under `/mnt/c/...`.
 
 The user's guide, with every step and what is untried:
 `docs/linux.md`. How DataMan-48 was run with the real LT48 (Wine 10.0, Ubuntu 26.04 under
-WSL2; findings, "The application under Wine"). Not tried yet on Linux
-without WSL, with the LabTool-48 software, or for programming a device.
+WSL2; findings, "The application under Wine"), and LabTool-48 on native
+Linux (findings, "LabTool-48 on native Linux"). Not tried yet for
+programming a device.
 
 1. **Access to the adapter without root**: a udev rule, then attach or
    plug the adapter again. The user must be in the `plugdev` group.
@@ -69,16 +73,16 @@ without WSL, with the LabTool-48 software, or for programming a device.
    the application exits at once (with `WINEDEBUG=err+module`: `MFC42.DLL`
    not found, status C0000135h). `winetricks -q mfc42` puts it into the
    Wine prefix.
-3. **The burner**: build and start `u48burnerd` (above), and leave it
+3. **The server**: build and start `lt48d` (above), and leave it
    running. It loads the extension into the adapter.
 4. **The application through its launcher**: the copy installed by
    `usb2lt48_setup` (on Windows, under `%LOCALAPPDATA%\Programs\USB2LT48\`)
    was started with `wine` through the launcher named after the
    application; `usb2lt48_run.exe` from the tools does the same for an
-   unpacked folder. Under Wine the shim uses the burner at
-   127.0.0.1:48480 by itself (`USB2LT48_BURNER` or the launcher's
-   `--burner` choose another). Running `usb2lt48_setup` itself under
-   Wine has not been tried.
+   unpacked folder. Under Wine the shim uses the server at
+   127.0.0.1:48480 by itself (`USB2LT48_SERVER` or the launcher's
+   `--server` choose another). `usb2lt48_setup` itself also runs under
+   Wine (`docs/linux.md`, step 5).
 
 Under WSL only: the adapter is attached with `usbipd attach --wsl --busid
 BUSID` (Windows loses it until `usbipd detach`), and the attachment goes
@@ -89,7 +93,14 @@ keeps it).
 
 - One client at a time: others wait in the listen queue. One thread, so
   requests run strictly in order, `abort` always answers NOT_FOUND, and a
-  running transfer cannot be ended early.
+  running transfer cannot be ended early. A second copy of the
+  application therefore hangs, with no window or message, until the
+  first one closes: its hello waits unanswered in the queue (seen on
+  2026-12-07, LabTool-48 started twice on native Linux). Owner: to be
+  solved with the server serving several LT48s (several threads or a
+  state machine per adapter and client; design still to do). Whatever
+  the design, a client that cannot have an adapter gets an answer
+  (`claim` -> IN_USE), never silence.
 - `list_adapters`: `extension_version` only for the claimed adapter;
   every other adapter shows state 0 (one held by another program shows
   up when `claim` answers IN_USE); no holder map.
@@ -107,11 +118,11 @@ that needs it while it is missing answers NO_ADAPTER, with nothing done;
 a transfer during which it went waits up to 3 s for it (`--resume-wait
 MS`) and carries on if it comes back with its FX2 still running, the
 extension still loaded (shim spec 5.8, "Dropouts"); otherwise it returns
-its timeout result with `adapter_lost` true (draft 5.8.2). While waiting for the client the burner
+its timeout result with `adapter_lost` true (draft 5.8.2). While waiting for the client the server
 looks at it 10 times a second: when it goes, `adapter_gone`; when it is
 back at the same place (not under the lost device's USB address, which
 is forgotten once nothing is listed there, or after 2 s) and has stayed there for
-0.5 s without a gap, the burner opens it again, compares the stock firmware
+0.5 s without a gap, the server opens it again, compares the stock firmware
 with the boot EEPROM (with the image it kept, below), loads the extension if it is not there (a real
 unplug loses it), and sends `adapter_back`. A request finding it back
 first does the same. The next transfer enters the mode again by itself.
@@ -119,7 +130,7 @@ The shim's remote back end asks Retry / Ignore on NO_ADAPTER and after
 `adapter_lost` (`shim/README.md`, "Two back ends").
 
 The boot EEPROM is read once per adapter place for the life of the
-burner: later claims and reconnections compare the RAM with the image it
+server: later claims and reconnections compare the RAM with the image it
 kept (log: "EEPROM not read"). If the RAM differs from it (another adapter
 plugged in at that place, say), the EEPROM is read again before the
 firmware is called damaged. The reason: the stock firmware reads the
@@ -135,9 +146,9 @@ attached again when it is plugged in, keep
 A request carries only the fields the transfer reads (ResumeData only for
 the resume types 3F/41 and their first-generation numbers); results that
 are only outputs (ReturnData, CheckBitsActual) are never sent to the
-burner. The shim's core marks every result field it writes
+server. The shim's core marks every result field it writes
 (`U48Transfer.written`, `U48_WROTE_*` in `shim/u48_core.h`), and the
-burner returns exactly those (draft 0.4, owner 2026-12-06: nothing is
+server returns exactly those (draft 0.4, owner 2026-12-06: nothing is
 echoed just to have something to say). ReturnData goes as its one byte,
 and the client puts it into the low byte of ReturnData_ResumeData, as the
 core does in-process; the client leaves every unwritten field as it was.

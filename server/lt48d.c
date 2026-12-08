@@ -1,8 +1,8 @@
 /*
- * u48burnerd.c - the USB2LT48 burner (first cut): owns the USB2LPT adapter
+ * lt48d.c - the LT48 server (first cut): owns the USB2LPT adapter
  * and the LT48 session, and runs its client's transfers through the shim's
- * core and session, over the burner RPC protocol (docs/specs/USB2LT48
- * Burner RPC Protocol Specification (draft).md: MessagePack-RPC over TCP).
+ * core and session, over the LT48 Server RPC Protocol (docs/specs/LT48
+ * Server RPC Protocol Specification (draft).md: MessagePack-RPC over TCP).
  *
  * This first cut, against draft 0.4:
  * - one client at a time (others wait in the listen queue), one thread:
@@ -11,7 +11,7 @@
  * - an unplugged adapter (draft 5.8.2, 6): a request that needs it
  *   answers NO_ADAPTER while it is missing; one lost during a transfer
  *   gives the timeout result and adapter_lost. While waiting for the
- *   client, the burner watches the claimed adapter 10 times a second
+ *   client, the LT48 server watches the claimed adapter 10 times a second
  *   (u48_usb_linux_idle): adapter_gone when it goes, and when it is back
  *   at the same place it is opened again, its firmware checked, the
  *   extension loaded again if needed, and adapter_back sent; the next
@@ -25,12 +25,12 @@
  * The port is T.B.D. in the draft: 48480 is a working value. Listens on
  * 127.0.0.1 only.
  *
- * Usage: u48burnerd [--port N] [--extension HEX] [--resume-wait MS] [-v]
+ * Usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]
  *   --resume-wait: how long a transfer waits for an adapter that dropped
  *   out, to carry on with it (default 3000 ms; usbipd under WSL is slower)
  * Build (from the repository root, Linux):
  *   gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common
- *       -o /tmp/usb2lt48/u48burnerd burner/u48burnerd.c shim/u48_session.c
+ *       -o /tmp/usb2lt48/lt48d server/lt48d.c shim/u48_session.c
  *       shim/u48_core.c tools/linux/u48_usb_linux.c
  *       tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c
  *       tools/common/u48_msgpack.c $(pkg-config --cflags --libs libusb-1.0)
@@ -55,10 +55,10 @@
 
 #define PROTOCOL_MAJOR 0
 #define PROTOCOL_MINOR 4
-#define BURNER_NAME "u48burnerd 0.1 (first cut)"
+#define SERVER_NAME "lt48d 0.1 (first cut)"
 #define DEFAULT_PORT 48480              /* T.B.D. in the draft */
 #define FIRST_MESSAGE_MAX 65536         /* until hello is answered (draft 3) */
-#define OWN_MAX_MESSAGE (1u << 20)      /* what this burner accepts after hello */
+#define OWN_MAX_MESSAGE (1u << 20)      /* what this server accepts after hello */
 #define MIN_MAX_MESSAGE 131072          /* the least a client may give (draft 5.1) */
 #define DEFAULT_TIMEOUT 20000
 #define MAX_ADAPTERS 8
@@ -222,7 +222,7 @@ static int m_hello(Conn *c, uint32_t msgid, const MpVal *params)
     major = proto->u.a.items[0].u.n.i;
     if (major != PROTOCOL_MAJOR) {
         c->close_after = 1;
-        return error(c, msgid, E_VERSION_MISMATCH, "the burner speaks protocol 0.x");
+        return error(c, msgid, E_VERSION_MISMATCH, "the LT48 server speaks protocol 0.x");
     }
     max = mp_get_int(info, "max_message", 0);
     if (max < MIN_MAX_MESSAGE)
@@ -241,7 +241,7 @@ static int m_hello(Conn *c, uint32_t msgid, const MpVal *params)
     mp_w_str(&r, "max_message");
     mp_w_int(&r, OWN_MAX_MESSAGE);
     mp_w_str(&r, "name");
-    mp_w_str(&r, BURNER_NAME);
+    mp_w_str(&r, SERVER_NAME);
     mp_w_str(&r, "features");
     mp_w_array(&r, 0);
     c->hello_done = 1;
@@ -707,7 +707,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--resume-wait") && i + 1 < argc) resume_wait_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else {
-            fprintf(stderr, "usage: u48burnerd [--port N] [--extension HEX] [--resume-wait MS] [-v]\n");
+            fprintf(stderr, "usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]\n");
             return 2;
         }
     }
@@ -729,7 +729,7 @@ int main(int argc, char **argv)
         perror("bind/listen");
         return 1;
     }
-    log_line("%s listening on 127.0.0.1:%d, extension %s\n", BURNER_NAME, port, hex_path);
+    log_line("%s listening on 127.0.0.1:%d, extension %s\n", SERVER_NAME, port, hex_path);
 
     while (!stop_requested) {
         struct sockaddr_in peer;

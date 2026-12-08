@@ -21,10 +21,10 @@
  * that wants another driver shows what it wants.
  *
  * Two back ends for the session: the adapter on this PC's USB (u48_usb.c,
- * USB2LPT.SYS), or a burner reached over the Burner RPC Protocol
- * (burner/u48_client.c; u48burnerd next to the adapter). The environment
- * variable USB2LT48_BURNER chooses: HOST or HOST:PORT for a burner, "local"
- * for USB. Without it: the burner at 127.0.0.1:48480 under Wine (which has
+ * USB2LPT.SYS), or an LT48 server reached over the LT48 Server RPC Protocol
+ * (server/u48_client.c; lt48d next to the adapter). The environment
+ * variable USB2LT48_SERVER chooses: HOST or HOST:PORT for an LT48 server, "local"
+ * for USB. Without it: the LT48 server at 127.0.0.1:48480 under Wine (which has
  * no USB2LPT.SYS), USB otherwise.
  */
 #include "u48_driver_if.h"
@@ -166,15 +166,15 @@ static int lock_ready;
 static U48Usb *usb;
 static U48Session session;
 
-/* The remote back end: a burner (see the top of this file) */
-#define BURNER_DEFAULT_PORT 48480
-static int use_burner;              /* chosen in u48_driver_if_init */
-static char burner_host[256];
-static int burner_port;
-static int remote_session;          /* KP_OPEN done in burner mode, no KP_CLOSE yet */
+/* The remote back end: an LT48 server (see the top of this file) */
+#define SERVER_DEFAULT_PORT 48480
+static int use_server;              /* chosen in u48_driver_if_init */
+static char server_host[256];
+static int server_port;
+static int remote_session;          /* KP_OPEN done in LT48 server mode, no KP_CLOSE yet */
 static U48Client *remote;           /* connected, adapter claimed; NULL after a lost link */
 static int remote_ignored;          /* Ignore chosen: no more asking until the next session */
-static int remote_adapter_ignored;  /* Ignore chosen for the burner's unplugged adapter */
+static int remote_adapter_ignored;  /* Ignore chosen for the LT48 server's unplugged adapter */
 static DWORD remote_timeout;        /* for entering the mode again after a reconnection */
 static int plugins_open;
 static int in_transfer;             /* a transfer is running on this session */
@@ -298,18 +298,18 @@ static int running_under_wine(void)
     return ntdll && GetProcAddress(ntdll, "wine_get_version") != NULL;
 }
 
-/* Chooses the back end from USB2LT48_BURNER: HOST, HOST:PORT, [IPV6]:PORT,
-   or "local"; unset: the burner on this machine under Wine, else USB. */
+/* Chooses the back end from USB2LT48_SERVER: HOST, HOST:PORT, [IPV6]:PORT,
+   or "local"; unset: the LT48 server on this machine under Wine, else USB. */
 static void choose_back_end(void)
 {
-    char value[sizeof burner_host];
-    DWORD n = GetEnvironmentVariableA("USB2LT48_BURNER", value, sizeof value);
+    char value[sizeof server_host];
+    DWORD n = GetEnvironmentVariableA("USB2LT48_SERVER", value, sizeof value);
     char *colon;
-    burner_port = BURNER_DEFAULT_PORT;
+    server_port = SERVER_DEFAULT_PORT;
     if (!n || n >= sizeof value || !value[0]) {
         if (!running_under_wine()) return;
-        strcpy(burner_host, "127.0.0.1");
-        use_burner = 1;
+        strcpy(server_host, "127.0.0.1");
+        use_server = 1;
         return;
     }
     if (_stricmp(value, "local") == 0 || strcmp(value, "0") == 0) return;
@@ -317,17 +317,17 @@ static void choose_back_end(void)
         char *end = strchr(value, ']');
         if (!end) return;
         *end = 0;
-        strcpy(burner_host, value + 1);
-        if (end[1] == ':') burner_port = atoi(end + 2);
+        strcpy(server_host, value + 1);
+        if (end[1] == ':') server_port = atoi(end + 2);
     } else if ((colon = strchr(value, ':')) != NULL && !strchr(colon + 1, ':')) {
         *colon = 0;                                 /* host:port */
-        strcpy(burner_host, value);
-        burner_port = atoi(colon + 1);
+        strcpy(server_host, value);
+        server_port = atoi(colon + 1);
     } else {
-        strcpy(burner_host, value);                 /* a host (or a bare IPv6 address) */
+        strcpy(server_host, value);                 /* a host (or a bare IPv6 address) */
     }
-    if (burner_port <= 0 || burner_port > 65535) burner_port = BURNER_DEFAULT_PORT;
-    use_burner = 1;
+    if (server_port <= 0 || server_port > 65535) server_port = SERVER_DEFAULT_PORT;
+    use_server = 1;
 }
 
 void u48_driver_if_init(void)
@@ -349,7 +349,7 @@ void u48_driver_if_init(void)
     }
     if (!passthrough) choose_back_end();
     u48_capture_init(passthrough ? "pass-through to the real driver"
-                     : use_burner ? "USB2LT48 through a burner" : "USB2LT48 over USB");
+                     : use_server ? "USB2LT48 through an LT48 server" : "USB2LT48 over USB");
     if (log_file || u48_capture_on()) {
         HANDLE f;
         DWORD size = 0;
@@ -363,8 +363,8 @@ void u48_driver_if_init(void)
         if (passthrough)
             log_printf("Pass-through: %s goes to the real driver, recorded; the USB2LPT adapter is not used\n",
                        passthrough_name);
-        else if (use_burner)
-            log_printf("Back end: the burner at %s:%d%s\n", burner_host, burner_port,
+        else if (use_server)
+            log_printf("Back end: the LT48 server at %s:%d%s\n", server_host, server_port,
                        running_under_wine() ? " (running under Wine)" : "");
         /* which program, so a report says which version it was */
         if (GetModuleFileNameA(NULL, path, sizeof path)) {
@@ -721,18 +721,18 @@ static void report_enter(int rc)
     }
 }
 
-/* ---- The remote back end: a burner over the Burner RPC Protocol ----------- */
-/* The burner owns the adapter, the extension and the session; the shim
+/* ---- The remote back end: an LT48 server over the LT48 Server RPC Protocol ----------- */
+/* The LT48 server owns the adapter, the extension and the session; the shim
    sends it hello, claim and enter at KP_OPEN, every hardware TT as a
    transfer, TT 0F/2B, reset_lt48 when the application asserts nReset, and
    release at KP_CLOSE. A lost link is a USB fault seen from here: the
    transfer times out at its first wait (as a pulled cable would look), and
-   the next one connects again, asking Retry / Ignore while the burner or
+   the next one connects again, asking Retry / Ignore while the LT48 server or
    its adapter is missing. After Ignore the session runs without it (every
    transfer a first-wait timeout) until the next KP_OPEN. */
 
 /* Retry / Ignore for the remote back end. Nothing presses Retry by itself:
-   probing the burner would take its one client connection. */
+   probing the LT48 server would take its one client connection. */
 static int ask_retry_remote(const char *text)
 {
     int retry;
@@ -747,15 +747,15 @@ static int ask_retry_remote(const char *text)
 static void check_remote_link(const char *what)
 {
     if (!remote || !u48c_link_failed(remote)) return;
-    log_printf("Burner %s:%d: the link failed (%s); the next transfer connects again\n",
-               burner_host, burner_port, what);
+    log_printf("LT48 server %s:%d: the link failed (%s); the next transfer connects again\n",
+               server_host, server_port, what);
     u48c_close(remote);
     remote = NULL;
 }
 
-/* Connects to the burner, claims an adapter and enters USB2LT48_MODE
+/* Connects to the LT48 server, claims an adapter and enters USB2LT48_MODE
    (with an LT48 reset if reset_lt48). Asks Retry / Ignore while there is
-   no burner or no adapter; a refusal it cannot fix is told once, and counts
+   no LT48 server or no adapter; a refusal it cannot fix is told once, and counts
    as Ignore. Returns 1 if connected. */
 static int remote_connect(int reset_lt48)
 {
@@ -769,19 +769,19 @@ static int remote_connect(int reset_lt48)
     text[sizeof text - 1] = 0;
     strcpy(name, text);
     if (GetEnvironmentVariableA("USB2LT48_EXTENSION", why, sizeof why))
-        log_printf("USB2LT48_EXTENSION is not used with a burner: it loads its own extension\n");
+        log_printf("USB2LT48_EXTENSION is not used with an LT48 server: it loads its own extension\n");
 
     for (;;) {
         MpWriter w;
         U48Reply r;
         int ok, code;
-        U48Client *c = u48c_connect(burner_host, burner_port, name, why, sizeof why);
+        U48Client *c = u48c_connect(server_host, server_port, name, why, sizeof why);
         if (!c) {
-            log_printf("Burner %s:%d: %s\n", burner_host, burner_port, why);
+            log_printf("LT48 server %s:%d: %s\n", server_host, server_port, why);
             _snprintf(text, sizeof text,
-                      "No USB2LT48 burner answers at %s:%d (%s).\n\n"
-                      "Start u48burnerd there: the USB2LT48 shim connects when you press Retry.\n"
-                      "Ignore: carry on without it.", burner_host, burner_port, why);
+                      "No LT48 server answers at %s:%d (%s).\n\n"
+                      "Start lt48d there: the USB2LT48 shim connects when you press Retry.\n"
+                      "Ignore: carry on without it.", server_host, server_port, why);
             text[sizeof text - 1] = 0;
             if (ask_retry_remote(text)) continue;
             remote_ignored = 1;
@@ -800,29 +800,30 @@ static int remote_connect(int reset_lt48)
         code = ok ? r.code : -1;
         if (ok && !code) {
             const MpVal *id = mp_map_get(r.result, "instance_id");
-            log_printf("Burner %s:%d: claimed %.*s\n", burner_host, burner_port,
+            log_printf("LT48 server %s:%d: claimed %.*s\n", server_host, server_port,
                        id && id->type == MP_STR ? (int)id->u.s.len : 0, id ? (const char *)id->u.s.p : "");
             u48c_reply_free(&r);
         } else {
-            log_printf("Burner %s:%d: claim failed: %s (code %d)\n", burner_host, burner_port, r.text, code);
+            log_printf("LT48 server %s:%d: claim failed: %s (code %d)\n", server_host, server_port, r.text, code);
             if (code == U48C_NO_ADAPTER || code == U48C_IN_USE || code == -1) {
                 _snprintf(text, sizeof text,
                           code == U48C_NO_ADAPTER
-                          ? "No supported USB2LPT 1.7 (FX2) adapter is plugged in at the USB2LT48 burner "
+                          ? "No supported USB2LPT 1.7 (FX2) adapter is plugged in at the LT48 server "
                             "(%s:%d).\n\nPlug it in there, then press Retry.\nIgnore: carry on without it."
                           : code == U48C_IN_USE
-                          ? "The USB2LT48 burner (%s:%d) says the adapter is in use: %s\n\n"
+                          ? "The LT48 server (%s:%d) says the adapter is in use: %s\n\n"
                             "Retry when it is free.\nIgnore: carry on without it."
-                          : "The link to the USB2LT48 burner (%s:%d) failed: %s\n\n"
+                          : "The link to the LT48 server (%s:%d) failed: %s\n\n"
+                            "Is lt48d still running?\n"
                             "Retry: connect again.\nIgnore: carry on without it.",
-                          burner_host, burner_port, r.text);
+                          server_host, server_port, r.text);
                 text[sizeof text - 1] = 0;
                 u48c_reply_free(&r);
                 u48c_close(c);
                 if (ask_retry_remote(text)) continue;
             } else {
-                _snprintf(text, sizeof text, "The USB2LT48 burner (%s:%d) could not take the adapter: %s",
-                          burner_host, burner_port, r.text);
+                _snprintf(text, sizeof text, "The LT48 server (%s:%d) could not take the adapter: %s",
+                          server_host, server_port, r.text);
                 text[sizeof text - 1] = 0;
                 u48c_reply_free(&r);
                 u48c_close(c);
@@ -841,12 +842,12 @@ static int remote_connect(int reset_lt48)
         ok = u48c_call(c, "enter", &w, &r);
         mp_w_free(&w);
         if (!ok || r.code) {
-            log_printf("Burner %s:%d: enter failed: %s (code %d)\n", burner_host, burner_port, r.text,
+            log_printf("LT48 server %s:%d: enter failed: %s (code %d)\n", server_host, server_port, r.text,
                        ok ? r.code : -1);
             u48c_reply_free(&r);
             u48c_close(c);
-            _snprintf(text, sizeof text, "The USB2LT48 burner (%s:%d) did not enter USB2LT48_MODE.\n\n"
-                      "Retry: connect again.\nIgnore: carry on without it.", burner_host, burner_port);
+            _snprintf(text, sizeof text, "The LT48 server (%s:%d) did not enter USB2LT48_MODE.\n\n"
+                      "Retry: connect again.\nIgnore: carry on without it.", server_host, server_port);
             text[sizeof text - 1] = 0;
             if (ask_retry_remote(text)) continue;
             remote_ignored = 1;
@@ -854,7 +855,7 @@ static int remote_connect(int reset_lt48)
         }
         {
             int rc = (int)mp_get_int(r.result, "return_code", -1);
-            log_printf("Burner %s:%d: entering USB2LT48_MODE%s: %d\n", burner_host, burner_port,
+            log_printf("LT48 server %s:%d: entering USB2LT48_MODE%s: %d\n", server_host, server_port,
                        reset_lt48 ? " with an LT48 reset" : "", rc);
             u48c_reply_free(&r);
             remote = c;
@@ -866,19 +867,19 @@ static int remote_connect(int reset_lt48)
     }
 }
 
-/* TT 0F/2B in burner mode: the timeout for the transfers that follow */
+/* TT 0F/2B in LT48 server mode: the timeout for the transfers that follow */
 static void set_remote_timeout(int tt, DWORD timeout)
 {
     char problem[400];
     remote_timeout = timeout;
     if (!remote || in_transfer) return;
     if (!u48c_set_timeout(remote, tt, timeout, problem, sizeof problem)) {
-        log_printf("Burner: %s\n", problem);
+        log_printf("LT48 server: %s\n", problem);
         check_remote_link("timeout");
     }
 }
 
-/* KP_CLOSE in burner mode: release the adapter and close the link */
+/* KP_CLOSE in LT48 server mode: release the adapter and close the link */
 static void close_remote(void)
 {
     if (remote) {
@@ -887,7 +888,7 @@ static void close_remote(void)
         u48c_close(remote);
         remote = NULL;
     }
-    log_printf("Session closed (burner %s:%d)\n", burner_host, burner_port);
+    log_printf("Session closed (LT48 server %s:%d)\n", server_host, server_port);
     remote_session = 0;
     remote_ignored = 0;
     remote_adapter_ignored = 0;
@@ -910,7 +911,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
         if (kp->pcDriverPath)
             log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
     }
-    if (use_burner && !remote_session) {
+    if (use_server && !remote_session) {
         remote_session = 1;
         remote_timeout = timeout;
         remote_connect(!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET));
@@ -1055,9 +1056,9 @@ static void tt_end(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
     free(c->before);
     c->before = NULL;
 }
-/* Is the burner's adapter plugged in (status "connected")? Also run by
+/* Is the LT48 server's adapter plugged in (status "connected")? Also run by
    the Retry box's watcher thread while this thread waits in the box and
-   leaves the link alone; the burner connects the adapter again by itself
+   leaves the link alone; the LT48 server connects the adapter again by itself
    as soon as it is back. */
 static int remote_adapter_present(void)
 {
@@ -1071,14 +1072,14 @@ static int remote_adapter_present(void)
     return connected;
 }
 
-/* Retry / Ignore while the burner's adapter is unplugged: Retry presses
+/* Retry / Ignore while the LT48 server's adapter is unplugged: Retry presses
    itself when it is back. Returns 2 (pressed by itself), 1 (clicked), 0
    (Ignore). */
 static int ask_remote_adapter(const char *first)
 {
     char text[700];
     int answer;
-    _snprintf(text, sizeof text, first, burner_host, burner_port);
+    _snprintf(text, sizeof text, first, server_host, server_port);
     text[sizeof text - 1] = 0;
     log_printf("Asking: %s\n", text);
     in_transfer = 1;                /* window messages may call in while the box is open */
@@ -1089,17 +1090,17 @@ static int ask_remote_adapter(const char *first)
 }
 
 static const char REMOTE_UNPLUGGED_TEXT[] =
-    "The USB2LPT adapter at the USB2LT48 burner (%s:%d) is unplugged.\n\n"
+    "The USB2LPT adapter at the LT48 server (%s:%d) is unplugged.\n\n"
     "Plug it in there: the USB2LT48 shim carries on by itself (Retry).\n"
     "Ignore: carry on without it. Transfers fail until it is plugged in again.";
 static const char REMOTE_LOST_TEXT[] =
-    "The USB2LPT adapter at the USB2LT48 burner (%s:%d) was disconnected. The operation in "
+    "The USB2LPT adapter at the LT48 server (%s:%d) was disconnected. The operation in "
     "progress failed, and data may have been corrupted: if a device was being programmed, "
     "verify it or program it again.\n\n"
     "Plug it in there: the USB2LT48 shim carries on by itself (Retry).\n"
     "Ignore: carry on without it. Transfers fail until it is plugged in again.";
 static const char REMOTE_RECOVERED_TEXT[] =
-    "The USB link to the USB2LPT adapter at the USB2LT48 burner was interrupted (a bumped "
+    "The USB link to the USB2LPT adapter at the LT48 server was interrupted (a bumped "
     "cable?) and has been recovered.\n\n"
     "The operation in progress failed, and data may have been corrupted. "
     "If a device was being programmed, verify it or program it again.";
@@ -1112,9 +1113,9 @@ static void remote_adapter_lost(void)
 {
     const char *text = REMOTE_LOST_TEXT;
     int answer;
-    log_printf("Burner %s:%d: the adapter was lost during the transfer\n", burner_host, burner_port);
+    log_printf("LT48 server %s:%d: the adapter was lost during the transfer\n", server_host, server_port);
     if (remote_adapter_present()) {
-        log_printf("Burner %s:%d: the adapter is back already\n", burner_host, burner_port);
+        log_printf("LT48 server %s:%d: the adapter is back already\n", server_host, server_port);
         show_problem(REMOTE_RECOVERED_TEXT);
         return;
     }
@@ -1135,10 +1136,10 @@ static void remote_adapter_lost(void)
     }
 }
 
-/* A hardware TT in burner mode. The application's LtTransfer_t gets only
+/* A hardware TT in LT48 server mode. The application's LtTransfer_t gets only
    the fields the transfer wrote (U48Transfer.written, the client keeps the
    rest), so it ends up as with the session in-process. An unplugged
-   adapter at the burner (NO_ADAPTER: nothing was done) is asked about, and
+   adapter at the LT48 server (NO_ADAPTER: nothing was done) is asked about, and
    the transfer sent again on Retry; after Ignore it is a first-wait
    timeout, without asking, until the adapter is back. */
 static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt)
@@ -1152,7 +1153,7 @@ static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt
         call->dwResult = tt < TT_GEN2_FIRST ? 0 : 2;
         return;
     }
-    /* connect again after a lost link (asks while the burner is missing) */
+    /* connect again after a lost link (asks while the LT48 server is missing) */
     if (!remote) {
         in_transfer = 1;
         remote_connect(0);
@@ -1181,7 +1182,7 @@ static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt
         in_transfer = 0;
         code = u48c_transfer_code(remote);
         if (problem[0] && (code != U48C_NO_ADAPTER || !remote_adapter_ignored))
-            log_printf("Burner: %s\n", problem);
+            log_printf("LT48 server: %s\n", problem);
         if (code != U48C_NO_ADAPTER || remote_adapter_ignored) break;
         if (!ask_remote_adapter(REMOTE_UNPLUGGED_TEXT)) {
             remote_adapter_ignored = 1;
@@ -1312,15 +1313,15 @@ static void control_write(DWORD value)
     if (remote_session) {
         U48Reply r;
         if (!remote || in_transfer) {
-            log_printf("nReset asserted: LT48 reset not done (no link to the burner)\n");
+            log_printf("nReset asserted: LT48 reset not done (no link to the LT48 server)\n");
             return;
         }
-        log_printf("nReset asserted: resetting the LT48 (burner)\n");
+        log_printf("nReset asserted: resetting the LT48 (LT48 server)\n");
         in_transfer = 1;
         if (u48c_call(remote, "reset_lt48", NULL, &r) && !r.code) {
             if (mp_get_int(r.result, "return_code", -1) == RC_LT48_RESET_FAILED) show_problem(RESET_FAILED_TEXT);
         } else {
-            log_printf("Burner: reset_lt48: %s (code %d)\n", r.text, r.code);
+            log_printf("LT48 server: reset_lt48: %s (code %d)\n", r.text, r.code);
         }
         u48c_reply_free(&r);
         in_transfer = 0;

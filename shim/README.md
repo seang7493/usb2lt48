@@ -12,8 +12,8 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the opcode "a" bit, settings already sent. Plain C, behind a transport |
 | `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted reads of one USB packet, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: chooses the adapter, loads the extension, finds the adapter again after a disconnect |
 | `u48_notice.c/.h` | The message boxes: Retry / Ignore while the adapter is disconnected, notes and questions |
-| `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle`. Chooses the back end: the session over USB, or a burner (below) |
-| `../burner/u48_client.c/.h` | The remote back end's client of the Burner RPC Protocol (Winsock here, POSIX sockets on Linux) |
+| `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle`. Chooses the back end: the session over USB, or an LT48 server (below) |
+| `../server/u48_client.c/.h` | The remote back end's client of the LT48 Server RPC Protocol (Winsock here, POSIX sockets on Linux) |
 | `u48_capture.c/.h` | The capture file (`USB2LT48_CAPTURE`): pcapng with the driver interface records and the USB packets |
 | `u48_hook.c` | `U48_InstallHooks`: patches the main program's import table (shim mode) |
 | `usb2lt48.def` | Exports |
@@ -36,7 +36,7 @@ build\test_shim_stress.exe [--seconds N] [--seed S]   LT48 stress test (ZIF sock
 build\usb2lt48_run.exe [LT48WDR.exe] start the application with the shim (no argument: LT48WDR.exe
                                      or DatamanWDR.exe beside the launcher, else LT48WDR.exe here);
                                      --log FILE, --capture FILE, --extension HEX, --force-firmware,
-                                     --burner HOST[:PORT] | local
+                                     --server HOST[:PORT] | local
 tools\build_setup.cmd                 also a windowed launcher, embedded in usb2lt48_setup.exe
 ```
 
@@ -57,42 +57,42 @@ Every line starts with the seconds since the program's process was created
 shows where it waits: the first line's time is what came before the DLL
 (the program starting, or Wine's own start-up).
 
-## Two back ends: USB here, or a burner
+## Two back ends: USB here, or an LT48 server
 
 The session runs either here, over this PC's USB (`u48_usb.c` and
-USB2LPT.SYS), or in a burner (`u48burnerd`, `burner/README.md`) that the
-DLL reaches over the Burner RPC Protocol (TCP). `USB2LT48_BURNER`
-chooses: `HOST`, `HOST:PORT` or `[IPV6]:PORT` for a burner (port 48480 if
-not given), `local` for USB; the launcher's `--burner` sets it. Without
-it the DLL uses the burner at 127.0.0.1:48480 under Wine (which has no
+USB2LPT.SYS), or in an LT48 server (`lt48d`, `server/README.md`) that the
+DLL reaches over the LT48 Server RPC Protocol (TCP). `USB2LT48_SERVER`
+chooses: `HOST`, `HOST:PORT` or `[IPV6]:PORT` for an LT48 server (port 48480 if
+not given), `local` for USB; the launcher's `--server` sets it. Without
+it the DLL uses the LT48 server at 127.0.0.1:48480 under Wine (which has no
 USB2LPT.SYS; ntdll's `wine_get_version` tells) and USB otherwise.
 
-With a burner, KP_OPEN sends hello, claim and enter (with the LT48 reset
+With an LT48 server, KP_OPEN sends hello, claim and enter (with the LT48 reset
 for the first session of the process, as over USB), every hardware TT is
 a transfer, TT 0F/2B a transfer with ConfigTimeout, an nReset assertion
 `reset_lt48`, KP_CLOSE `release`. The application's `LtTransfer_t` gets
 only the fields the transfer wrote, so it ends up as in-process. A lost
 link is a USB fault seen from here: that transfer times out at its first
-wait and the next one connects again. While no burner answers, or it has
+wait and the next one connects again. While no LT48 server answers, or it has
 no adapter to claim, the DLL asks Retry / Ignore (nothing presses Retry
-by itself: probing would take the burner's one client connection); after
-Ignore the session runs without it until the next KP_OPEN. The burner
+by itself: probing would take the LT48 server's one client connection); after
+Ignore the session runs without it until the next KP_OPEN. The LT48 server
 loads its own extension, so `USB2LT48_EXTENSION` does nothing then.
 
-When the claimed adapter is unplugged at the burner, the burner connects
-it again by itself once it is back (`burner/README.md`). A transfer that
+When the claimed adapter is unplugged at the LT48 server, the server connects
+it again by itself once it is back (`server/README.md`). A transfer that
 finds it missing (NO_ADAPTER, nothing done) asks Retry / Ignore, without
 saying anything failed, and is sent again on Retry; a transfer during
 which it went (`adapter_lost`) has returned its timeout and asks as over
 USB, "was disconnected ... data may have been corrupted". Here Retry
-presses itself: while the box is open its watcher thread asks the burner
+presses itself: while the box is open its watcher thread asks the LT48 server
 for `status` over the link this thread is not using, and presses Retry
 when `connected` turns true. If the adapter came back without a click on
 Retry, a box says the link was interrupted and recovered. After Ignore,
 transfers fail at once without asking until one runs again.
 
 `test_shim_hw.exe` and `test_shim_stress.exe` go through the DLL, so they
-try a burner too: `set USB2LT48_BURNER=127.0.0.1:48480` on Windows, or
+try an LT48 server too: `set USB2LT48_SERVER=127.0.0.1:48480` on Windows, or
 just run them under Wine.
 
 ## Capture files

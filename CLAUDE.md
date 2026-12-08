@@ -181,13 +181,13 @@ gcc -Wall -Wextra -O2 -I tools/linux -o /tmp/usb2lt48/usb2lt48_stress tools/usb2
 The LT48 stress test on Linux runs the shim's core and session directly
 over a libusb transport (`tools/linux/u48_usb_linux.c`; no DLL, no
 driver interface; loads build/usb2lt48.hex, or `--extension HEX`;
-`--burner PORT` goes through the burner instead):
+`--server PORT` goes through the LT48 server instead):
 
 ```
-gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I burner -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c burner/u48_client.c shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c $(pkg-config --cflags --libs libusb-1.0)
+gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I server -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c server/u48_client.c shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c $(pkg-config --cflags --libs libusb-1.0)
 ```
 
-The burner and its tests: `burner/README.md`.
+The LT48 server and its tests: `server/README.md`.
 
 `u48_ext.c` builds unchanged on both: `u48_ext.h` takes
 `tools/linux/usb2lpt_dev_linux.h` (the same calls through libusb)
@@ -273,7 +273,8 @@ can hang until the adapter is unplugged.
   Echo Many in 9.6 ms, a real timeout with code 6 and its resume).
   Decisions for shim spec 5.8 (T.B.D. there) are listed in the README.
 - **The application runs through the shim** (DataMan-48, the owner's
-  copy; LabTool-48 installer still to be found): it finds the programmer
+  copy; the LabTool-48 installer is `wadv467.exe`, AEC/OEM 4.67, found
+  2026-12-07, first run on Linux, below): it finds the programmer
   and shows the LT48 firmware ID, every transfer succeeds. Needed: a
   non-zero hCard from IOCTL_55 (card lock), WD_CARD_REGISTER layout
   (driver spec 3.3), and closing the session in DLL_PROCESS_DETACH
@@ -666,36 +667,37 @@ can hang until the adapter is unplugged.
   Windows. **DataMan-48 runs under Wine** through its launcher (needs
   `winetricks -q mfc42`): hooks in, whole start-up against the shim, which
   finds no adapter (Retry / Ignore), then Demo Mode; the adapter needs
-  the Linux burner. The launcher now reports a program whose DLLs fail to
+  the LT48 server on Linux. The launcher now reports a program whose DLLs fail to
   load (status, e.g. C0000135h). From PowerShell, `wsl -- ...` eats
   backslashes (use `Z:/...`), and `/tmp` is a tmpfs emptied when WSL
   stops the distribution (findings, "The application under Wine").
-- **Linux burner `u48burnerd`, first cut** (2026-12-06, `burner/README.md`):
-  burner RPC protocol draft 0.4 (owner: a transfer's result carries only
+- **Linux LT48 server `lt48d`, first cut** (2026-12-06, `server/README.md`):
+  LT48 Server RPC Protocol draft 0.4 (owner: a transfer's result carries only
   the fields it wrote, marked by the core in `U48Transfer.written` and
   checked by `test_shim`; ReturnData as its byte; no output-only fields in
   requests), MessagePack-RPC on 127.0.0.1:48480
-  (name: owner's, 2026-12-06, first `u48usbd`, "the helper"; port a
+  (name: owner's, 2026-12-08; first `u48usbd`, "the helper", then
+  `u48burnerd`, "the burner", now the word for the programmer; port a
   working value), our own codec
   (`tools/common/u48_msgpack.c`), one client and one thread
-  (unplugs: below). `test_shim_stress --burner 48480`: 10 min,
+  (unplugs: below). `test_shim_stress --server 48480`: 10 min,
   38.4 million strobes, no failures (60 s again on 0.4);
-  `test_burner_protocol` 30 checks pass.
+  `test_server_protocol` 30 checks pass.
 - **The shim's remote back end** (2026-12-06, `shim/README.md`, "Two
-  back ends"): the DLL reaches a burner through `burner/u48_client.c`
-  (Winsock, XP imports reviewed: ws2_32 by ordinal). `USB2LT48_BURNER`
-  = HOST[:PORT] or `local` (launcher `--burner`); unset: the burner at
+  back ends"): the DLL reaches an LT48 server through `server/u48_client.c`
+  (Winsock, XP imports reviewed: ws2_32 by ordinal). `USB2LT48_SERVER`
+  = HOST[:PORT] or `local` (launcher `--server`); unset: the LT48 server at
   127.0.0.1:48480 under Wine, USB otherwise. `test_shim_hw` and 60 s of
-  LT48 stress pass through the burner from Windows and under Wine
+  LT48 stress pass through the LT48 server from Windows and under Wine
   (echo38 ~14.5 us per strobe); 10 min under Wine: 31.2 million strobes,
-  no failures; local USB unchanged. Run the burner
+  no failures; local USB unchanged. Run the LT48 server
   without `-v` when timing (findings). **DataMan-48 runs under Wine
-  through the burner** with the real LT48 (owner: "worked beautifully";
+  through the LT48 server** with the real LT48 (owner: "worked beautifully";
   443 transfers, as on Windows).
-- **The burner reconnects an unplugged adapter** (2026-12-06,
-  `burner/README.md`): the Linux transport closes a lost adapter and
+- **The LT48 server reconnects an unplugged adapter** (2026-12-06,
+  `server/README.md`): the Linux transport closes a lost adapter and
   opens it again at the same instance ID (firmware check, extension
-  reloaded if gone, `prepare` re-enters the mode); the burner answers
+  reloaded if gone, `prepare` re-enters the mode); the LT48 server answers
   NO_ADAPTER while it is missing, `adapter_lost` in the transfer result,
   watches it while idle (poll, 10 times a second; opened again only after
   0.5 s listed without a gap, not under the lost device's USB address
@@ -704,11 +706,11 @@ can hang until the adapter is unplugged.
   itself via `status` from the box's watcher thread. Tried with `usbipd
   detach`/`attach` (stress and idle) and real unplugs under Wine
   (owner); the first real try found Retry never pressing itself (the
-  burner's adapter check starved by the box's `status` polls), fixed.
+  LT48 server's adapter check starved by the box's `status` polls), fixed.
   A bump that is not an unplug (a read error, adapter still there) left
-  the IN pipe halted and hung the burner (FX2 replies piled up, 120 s
+  the IN pipe halted and hung the LT48 server (FX2 replies piled up, 120 s
   write timeouts): the transport now clears the halt (findings). The
-  stock firmware's I2C loops wait without a time limit, so the burner
+  stock firmware's I2C loops wait without a time limit, so the LT48 server
   reads the boot EEPROM once per adapter place and keeps the image
   (read again only if the RAM differs from it); Windows not yet.
   WSL drops the USB/IP attachment when it stops its VM after an idle
@@ -732,9 +734,9 @@ can hang until the adapter is unplugged.
   (2026-12-06, owner; shim spec 5.8 "Dropouts"): the replies in flight
   are read as usual, only the packet whose send failed is in doubt (sent
   again if no reply and EP2CS empty), a duplicate reply is dropped, no
-  box. The DLL searches 2 s, the burner waits up to 3 s (`--resume-wait`).
+  box. The DLL searches 2 s, the LT48 server waits up to 3 s (`--resume-wait`).
   Local soak: 30 of 30 carried on, no stress failures (91 before).
-  Through the burner under WSL: 29 of 29 carried on cleanly by the
+  Through the LT48 server under WSL: 29 of 29 carried on cleanly by the
   protocol, but 10 stress failures with the LT48 a byte out of step;
   found: a phantom strobe from the stock USB suspend (v0.29, below).
   **A handle held across a reconnect leaves USB2LPT.SYS's interface
@@ -764,12 +766,59 @@ can hang until the adapter is unplugged.
   clean after the fix. Trace build: `/DEFINE:SET_SUSPEND_TRACE:1`,
   counters at XRAM 3F20h. A data operation running over the start of a
   suspend is not covered (FIXME in extension-notes). Rail with the
-  pull-ups off: 3.44..3.52 V (was about 3.6 V). Burner soak under WSL
+  pull-ups off: 3.44..3.52 V (was about 3.6 V). LT48 server soak under WSL
   again (10 min, DISCON every 5..15 s): no byte out of step (was 10); 2
   of 28 disconnects failed with result 2: the Linux transport took an
   adapter just leaving for a halted pipe, the halt clear failed (5 s)
   and it did not wait for the adapter. Fixed (it now waits); 27 of 27
   carried on, and 8 of 8 forced (`U48_TEST_HALT_RACE=1`, trace build).
+- **The 3.3 V rail in USB suspend** (2026-12-08, calculated; findings,
+  "The 3.3 V rail and current fed into it"): the LT48's Busy and
+  BackData feed the 4.7K common node, which clamps through the O/Z pins
+  (CTL0..2, CLKOUT) into the rail. Worst case, Busy and all BackData
+  high: up to 530 uA into the rail, ~0.13 mA per pin (pins ~0.1 V over
+  VCC + 0.5 V); Busy low: at most ~0.1 mA. The 1117 only sources, so the
+  rail rises only if that exceeds the rail's load: the FX2 draws 500 uA
+  typical in suspend (owner, datasheet). **This adapter is safe**: an
+  adjustable 1117 with R1 = 200 ohm, R2 = 360 ohm (owner) draws 6.25 mA
+  through its divider, and the rail stays at 3.53 V. **Open:** builds
+  to the official schematic (fixed-output regulators, no divider) could
+  reach 3.6..4.0 V in the Busy-high case; options (measure one, a 2.2K
+  bleeder on the adapter) not decided. Side finding: the divider alone
+  is over USB's 2.5 mA suspend limit, and hosts have not minded.
+- **LabTool-48 on native Linux** (2026-12-07; findings, same title):
+  bare-metal Ubuntu 26.04.1, Wine 10.0, adapter on local USB, set up by
+  following `docs/linux.md` as a home user would. The first run of the
+  LabTool-48 software (`LT48WDR.exe` from `wadv467.exe`), the first
+  native-Linux run, and the first chip read and verify through the
+  LT48 server (shim 1.0.204, lt48d 0.1, extension 0.29); the read is a
+  correct Award BIOS image. The chip's ID mismatch is the chip's and
+  the application's matter, not Linux's, most likely outside this
+  project (owner). Carried back from that
+  run: `docs/linux.md` rewritten (install folder `~/usb2lt48-run`, apart
+  from the clone; the LT48 server as a systemd user service,
+  `server/lt48d.service`; high DPI, `WINESERVER`, the menu entry's
+  `dosdevices/e:` path, wow64 message, drive letters); `usb2lt48_setup`
+  detects Wine (no driver check, Linux paths through
+  `wine_get_unix_file_name`, applications menu, start the LT48 server first;
+  tried with a quiet install and uninstall under Wine); the shim's
+  "link to the LT48 server failed" box asks whether lt48d still runs;
+  the release's tools zip gains `lt48_extract.exe` and `usb2lt48.hex`.
+  **Before the next release:** run the Linux walkthrough again with the
+  release's own files (XP builds). A second copy of the application hangs
+  under Wine (the LT48 server serves one client at a time): to be solved
+  when the server serves several LT48s (owner), with an answer such as
+  IN_USE, never silence (`server/README.md`).
+- **The burner is now the LT48 server** (owner, 2026-12-08): daemon
+  `lt48d` (was `u48burnerd`), systemd unit `lt48d.service`, folder
+  `server/`, protocol "LT48 Server RPC Protocol" (RPC kept: the server
+  may speak more protocols later), `USB2LT48_SERVER` / `--server` (were
+  `USB2LT48_BURNER` / `--burner`; no alias). In prose always qualified
+  where it could be confused: "the LT48 server" on Linux, "the LT48
+  service" for a Windows build. "Burner", "programmer", LabTool-48,
+  DataMan-48 and the other model names mean the physical device. The
+  findings keep the old names in entries before this date. Wire-level
+  names (methods, fields) did not change.
 
 ## Next steps
 
@@ -784,7 +833,7 @@ can hang until the adapter is unplugged.
    application like a pulled parallel cable (timeout at the first
    unconfirmed wait; unrecoverable: FX2 state lost, replies not
    accounting for every packet, or the adapter not back: Ignore in the
-   DLL, 3 s in the burner; owner, 2026-12-07, shim spec 5.8); the
+   DLL, 3 s in the LT48 server; owner, 2026-12-07, shim spec 5.8); the
    shim does not resynchronise the LT48 (soft opcodes make cut commands
    unknowable); the application recovers. The idle watcher thread is
    done (2026-11-29): an unplug while idle is noticed and the adapter
@@ -794,8 +843,8 @@ can hang until the adapter is unplugged.
    hardware ID check and the firmware fingerprint (`usb2lpt_probe` too,
    since 2026-11-29; it keeps its synchronous OutIn, which it measures).
 4. Other platforms (ideas only, 2026-12-05): ReactOS, a cut-down driver,
-   WinUSB, Wine through a native Linux USB burner (owner's preferred
-   direction), the burner over the network (any OS as client), layers
+   WinUSB, Wine through a native Linux LT48 server (owner's preferred
+   direction), the LT48 server over the network (any OS as client), layers
    for native programs and more programmers, a transfer-level RPC first
    (owner wants proof-of-concept tests with MessagePack-RPC, shim <->
    Linux daemon / Windows service),

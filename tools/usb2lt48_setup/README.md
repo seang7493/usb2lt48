@@ -41,7 +41,10 @@ installer, ask for elevation and install for the wrong user.
 
    A warning offers to go on (the driver can be installed later) or stop;
    the final message then repeats the reminder. `--check-driver` runs only
-   this check.
+   this check. Under Wine (Linux) there is no check: the LT48 server
+   `lt48d` drives the adapter there (`docs/linux.md`), and the
+   messages speak of Linux paths, the Wine folder and the applications
+   menu instead.
 2. A file-open dialog for the original installer (`--installer FILE` skips it).
 3. Finds the InstallShield 3 archives (`tools/common/is3_archive.c`, the same
    code as `lt48_extract`) and in directory `Group1` the application:

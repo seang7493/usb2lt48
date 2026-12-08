@@ -14,13 +14,19 @@ To update, run the new setup over the installed version.
   uses the same one the next time. An adapter without a USB serial number is
   remembered by its USB port.
 - **Linux, under Wine (experimental).** The Windows application runs under
-  Wine with the shim, and reaches the adapter through `u48burnerd`, a small
+  Wine with the shim, and reaches the adapter through `lt48d`, a small
   program on the Linux side that drives the adapter through libusb
   ([how to set it up](https://github.com/seang7493/usb2lt48/blob/main/docs/linux.md)).
-  Tried with DataMan-48 and the real LT48 (Wine 10.0, Ubuntu under WSL2):
-  it starts, finds the programmer and recovers from unplugging the
-  adapter. Not tried yet on Linux without WSL, with the LabTool-48
-  software, or for programming a device. Setting it up is still by hand.
+  Tried with the real LT48 and Wine 10.0 on Ubuntu 26.04: LabTool-48 read
+  and verified a chip on a PC running Linux, and DataMan-48 under WSL2
+  starts, finds the programmer and recovers from unplugging the adapter.
+  Not tried yet for programming a device. Setting it up is still by hand;
+  the LT48 server can run as a systemd user service. Under Wine, setup no
+  longer asks for the USB2LPT driver and speaks of Linux paths and the
+  applications menu.
+- **`usb2lt48_tools.zip`** now also holds `lt48_extract.exe` (takes the
+  application's files out of its installer without running it; also under
+  Wine) and `usb2lt48.hex`, the firmware extension the LT48 server on Linux loads.
 
 ### Fixed
 

@@ -2,28 +2,36 @@
 
 The Windows application runs under [Wine](https://www.winehq.org/) with the
 same shim DLL as on Windows. Under Wine the DLL does not drive the adapter
-itself: it sends every transfer to `u48burnerd`, a small native Linux
-program that drives the adapter through libusb (`burner/README.md`). No
+itself: it sends every transfer to `lt48d`, a small native Linux
+program that drives the adapter through libusb (`server/README.md`). No
 USB2LPT driver is needed on Linux.
 
-**Experimental.** It has been run only on the developer's own setup:
-DataMan-48 with the real LT48, Wine 10.0, Ubuntu 26.04 under WSL2 (the
-adapter passed to Linux with usbipd). There it starts, finds the programmer
-and recovers from unplugging the adapter. Steps marked **untried** have not
-been done at all; they are our best guess. Reports of what worked and what
-did not are welcome.
+**Experimental.** It has been run only on the developer's own setups, with
+the real LT48 and Wine 10.0 on Ubuntu 26.04:
+
+- on a PC with Ubuntu 26.04.1 installed (no WSL, no virtual machine):
+  LabTool-48 read a chip and verified it, installed with
+  `usb2lt48_setup.exe` under Wine and started from the applications menu,
+  with the LT48 server as a service;
+- under WSL2 on Windows (the adapter passed to Linux with usbipd):
+  DataMan-48 starts, finds the programmer and recovers from unplugging the
+  adapter.
+
+Steps marked **untried** have not been done at all; they are our best
+guess. Reports of what worked and what did not are welcome.
 
 Not tried yet anywhere on Linux:
-- Linux without WSL (a PC or a virtual machine of its own).
+- Linux in a virtual machine of its own.
 - Distributions other than Ubuntu 26.04, and Wine versions other than 10.0.
-- The LabTool-48 software (only DataMan-48 so far).
 - Programming a device (not tried on Windows either).
+- Two copies of the application at once: the second one hangs (see "If
+  something goes wrong").
 
 ## What you need
 
 - The hardware, as on Windows: a USB2LPT 1.7 adapter with its stock
   firmware, the Driver Board and the LT48 (README, "Getting the hardware").
-- The application's own files: see step 5.
+- The application's own installer: see step 5.
 - A Windows PC, until the next release (steps 4 and 5).
 
 ## 1. Packages
@@ -35,8 +43,18 @@ sudo apt install build-essential pkg-config libusb-1.0-0-dev python3 git wine wi
 ```
 
 Ubuntu 26.04's Wine runs 32-bit programs (the application is one) in its
-"experimental wow64 mode" with no extra setup. Older Wine packages may need
+"experimental wow64 mode" with no extra setup. Every 32-bit program it
+starts prints a line such as `err:environ:init_peb starting ... in
+experimental wow64 mode`: that is harmless. Older Wine packages may need
 32-bit support added first (**untried**).
+
+Ubuntu keeps Wine's `wineserver` off the PATH, and `winetricks` (step 5)
+then stops with "wineserver not found". Tell it where it is, e.g. at the
+end of `~/.bashrc` (tried, 26.04):
+
+```
+export WINESERVER=/usr/lib/x86_64-linux-gnu/wine/wineserver
+```
 
 ## 2. Access to the adapter
 
@@ -57,25 +75,27 @@ sudo usermod -aG plugdev $USER
 Log out and in again (for the group), and plug the adapter in again (for
 the rule).
 
-## 3. The burner
+## 3. The LT48 server
 
-Get the source and build `u48burnerd` (from the repository root):
+The LT48 server and the files of step 4 go into a folder of their own,
+`~/usb2lt48-run`, apart from the source (the commands in steps 4 and 6
+use that name). Get the source and build `lt48d` into it:
 
 ```
 git clone https://github.com/seang7493/usb2lt48.git
 cd usb2lt48
-mkdir -p ~/usb2lt48
-F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I burner"
+mkdir -p ~/usb2lt48-run
+F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I server"
 C="shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c"
-gcc $F -o ~/usb2lt48/u48burnerd burner/u48burnerd.c $C $(pkg-config --cflags --libs libusb-1.0)
+gcc $F -o ~/usb2lt48-run/lt48d server/lt48d.c $C $(pkg-config --cflags --libs libusb-1.0)
 ```
 
 ## 4. The firmware extension and the shim DLL
 
-The burner loads the firmware extension into the adapter (into its RAM;
+The LT48 server loads the firmware extension into the adapter (into its RAM;
 nothing is ever flashed). It needs the extension as a hex file, which no
 release contains yet. The application needs a shim DLL that can reach the
-burner, which the 1.0 release does not have (it came out before the burner).
+LT48 server, which the 1.0 release does not have (it came out before the server).
 Until the next release, both come from a build of the repository on Windows
 (README, "Building"):
 
@@ -85,7 +105,7 @@ tools\build_shim.cmd
 ```
 
 Copy `build\usb2lt48.hex`, `build\usb2lt48.dll` and `build\usb2lt48_run.exe`
-to the Linux PC, e.g. into `~/usb2lt48/`.
+to the Linux PC, into `~/usb2lt48-run/`.
 
 Building them on Linux is **untried**: the extension needs the ASEM-51
 assembler (its Windows version `ASEMW.EXE` under Wine, or its own Linux
@@ -97,21 +117,34 @@ not use.
 
 Any one of these:
 
+- **`usb2lt48_setup.exe` under Wine** (tried with the 1.0 setup):
+  `wine usb2lt48_setup.exe`, pick the application's original installer
+  (for example `wadv467.exe` for LabTool-48), then replace the installed
+  `usb2lt48.dll` with the one from step 4:
+
+  ```
+  cp ~/usb2lt48-run/usb2lt48.dll ~/.wine/drive_c/users/$USER/AppData/Local/Programs/USB2LT48/<Name>/
+  ```
+
+  It installs into the Wine folder
+  (`~/.wine/drive_c/users/$USER/AppData/Local/Programs/USB2LT48/<Name>/`),
+  with an entry in the applications menu. The 1.0 setup speaks of Windows:
+  it warns that the USB2LPT driver is missing (choose OK to go on: Linux
+  needs no driver), and offers "Start it now?" at the end. Answer No: the
+  1.0 DLL cannot reach the LT48 server, so the application would not find the
+  programmer until the DLL is replaced and the LT48 server runs (step 6).
 - **Installed on Windows, copied over** (tried): install the application on
   a Windows PC with `usb2lt48_setup.exe` (README, "Installing and using"),
   and copy its folder, `%LOCALAPPDATA%\Programs\USB2LT48\<Name>\`, to the
   Linux PC. Replace the `usb2lt48.dll` in it with the one from step 4.
-- **`usb2lt48_setup.exe` under Wine** (**untried**): `wine
-  usb2lt48_setup.exe`, pick the application's `SETUP.EXE`, then replace the
-  installed `usb2lt48.dll` as above. It installs into the Wine prefix
-  (`~/.wine/drive_c/users/$USER/AppData/Local/Programs/USB2LT48/<Name>/`).
-- **Unpacked** (**untried** under Wine): `lt48_extract.exe --extract
-  SETUP.EXE DIR` takes the files out of the installer without running it
-  (built on Windows, README "Building"; also untried under Wine). Put
-  `usb2lt48.dll` and `usb2lt48_run.exe` from step 4 beside them.
+- **Unpacked** (tried, under Wine): `wine lt48_extract.exe --extract
+  INSTALLER DIR` takes the files out of the installer without running it.
+  `lt48_extract.exe` is not in a release yet: build it on Windows (README,
+  "Building"). Put `usb2lt48.dll` and `usb2lt48_run.exe` from step 4
+  beside the files.
 
 Then give Wine the MFC library the application needs (without it the
-application exits at once):
+application exits at once; tried):
 
 ```
 winetricks -q mfc42
@@ -121,24 +154,46 @@ winetricks -q mfc42
 
 1. Connect the adapter, the Driver Board and the LT48 (parallel cable at
    most 2 m), and switch the LT48 on.
-2. Start the burner and leave it running (a terminal of its own):
+2. Start the LT48 server and leave it running (a terminal of its own):
 
    ```
-   ~/usb2lt48/u48burnerd --extension ~/usb2lt48/usb2lt48.hex
+   ~/usb2lt48-run/lt48d --extension ~/usb2lt48-run/usb2lt48.hex
    ```
 
    It waits for the application on 127.0.0.1, port 48480; Ctrl+C stops it.
-3. Start the application through its launcher, from its folder:
-   - installed by `usb2lt48_setup`: `wine <Name>.exe` (the launcher named
-     after the application; tried);
-   - unpacked: `wine usb2lt48_run.exe LT48WDR.exe` (or `DatamanWDR.exe`;
-     **untried** with the application, tried with a test program).
 
-   Under Wine the shim finds the burner by itself. When the application
-   opens the programmer, the burner loads the extension, powers the Driver
-   Board and resets the LT48, as on Windows.
+   An LT48 server started this way stops when you log out, so after every login
+   it has to be started again, or the application says that no LT48 server
+   answers. To start it at every login instead, install it as a systemd
+   user service (from the repository root; tried on Ubuntu 26.04):
 
-Unplugging the adapter does no harm: the burner opens it again when it is
+   ```
+   mkdir -p ~/.config/systemd/user
+   cp server/lt48d.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now lt48d
+   ```
+
+   It runs the same command as above, from `~/usb2lt48-run/` (edit
+   `ExecStart` in the copied file if yours is elsewhere). Its log:
+   `journalctl --user -u lt48d -f`. Stop it (`systemctl --user stop
+   lt48d`) before running a tool that opens the adapter itself, such
+   as the loader or a stress test; `disable` stops it starting at login.
+3. Start the application:
+   - installed by `usb2lt48_setup`: from the applications menu, or from its
+     folder with `wine <Name>.exe` (the launcher named after the
+     application); both tried;
+   - unpacked: `wine usb2lt48_run.exe LT48WDR.exe` (or `DatamanWDR.exe`)
+     from its folder (**untried** with the application, tried with a test
+     program).
+
+   Under Wine the shim finds the LT48 server by itself. When the application
+   opens the programmer, the LT48 server loads the extension, powers the Driver
+   Board and resets the LT48, as on Windows. A program started from a
+   terminal may print Wine's messages there after the prompt has come
+   back: press Enter to see the prompt.
+
+Unplugging the adapter does no harm: the LT48 server opens it again when it is
 back, and the shim asks Retry / Ignore if a transfer was running (it
 presses Retry by itself when the adapter is back).
 
@@ -147,12 +202,37 @@ presses Retry by itself when the adapter is back).
 - **The application does nothing visible:** start it with
   `WINEDEBUG=err+module wine ...`. "MFC42.DLL not found" means step 5's
   `winetricks -q mfc42` is missing.
+- **The menu entry or desktop icon does nothing:** look at its `Exec=`
+  line (`~/.local/share/applications/wine/Programs/USB2LT48/<Name>.desktop`,
+  or `~/Desktop/<Name>.desktop`). On a PC with more disks mounted, Wine may
+  have written the Wine folder there through a drive letter,
+  `WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"`, which
+  exists only while Wine has that drive; Wine then crashes before a window
+  appears (`journalctl --user` shows it). Change it to
+  `WINEPREFIX="/home/you/.wine"`, then log out and in (the menu keeps its
+  old copy until then). Running setup again may write the bad path again.
+  Starting from a terminal always works.
+- **The desktop icon says "Untrusted Desktop File"** (GNOME): right-click
+  it and choose Allow Launching, once.
+- **Dialogs are tiny** on a high-resolution screen: Wine draws at 96 DPI.
+  Raise it on `winecfg`'s Graphics tab ("Screen resolution"), or with
+  `wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d
+  192 /f` (200 %; `/d 96` undoes it). It takes effect at the next start
+  of a Wine program.
+- **Paths:** Wine shows `/` as drive `Z:`, and may also give it another
+  letter (`E:` on a PC with more disks mounted). `Z:/home/you/...` works
+  either way.
 - **"The hooks could not be installed"**: the launcher's message names the
   reason; with Wine it is usually a DLL the application could not load
   (the same `WINEDEBUG` setting shows which).
-- **The programmer is not found:** is the burner running? Its terminal
-  shows each connection; `u48burnerd -v` shows every request. Without
-  access to the adapter (step 2) it cannot open it.
+- **The programmer is not found:** is the LT48 server running? (Started in a
+  terminal, it stopped when you logged out; as a service, `systemctl
+  --user status lt48d`.) Its terminal or journal shows each
+  connection; `lt48d -v` shows every request. Without access to the
+  adapter (step 2) it cannot open it.
+- **A second copy of the application hangs** with no window: the LT48 server
+  serves one program at a time and does not answer the second one yet.
+  End it (`kill`); the first copy carries on.
 - **A log for a problem report:** `USB2LT48_LOG=/home/you/u48.log wine
   ...` (the shim's log; `tools/usb2lt48_setup/README.md`, "Logs and captures"). Inside Wine use forward
   slashes or a Linux path: a backslash typed through a shell may be eaten.
