@@ -3301,4 +3301,4 @@ open data's base address at KP_OPEN):
 Why it matters: a map from the application's port choice to an adapter
 (LPT buttons by number, "IO port" by the typed address) would let a
 user pick between several adapters from the application's own dialog.
-An idea, not decided.
+An idea, not decided: `lpt-port-map.md`.

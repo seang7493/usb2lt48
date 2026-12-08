@@ -878,6 +878,8 @@ can hang until the adapter is unplugged.
    for native programs and more programmers, a transfer-level RPC first
    (owner wants proof-of-concept tests with MessagePack-RPC, shim <->
    Linux daemon / Windows service),
+   choosing the adapter through the application's port setting
+   (`docs/notes/lpt-port-map.md`, proposal, needs a log run first),
    and a thought bubble: a programming instrument (library + programmer +
    LT48, clean-room, community library):
    `docs/notes/broader-platform-support.md`.
