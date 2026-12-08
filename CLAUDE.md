@@ -679,8 +679,8 @@ can hang until the adapter is unplugged.
   (name: owner's, 2026-12-08; first `u48usbd`, "the helper", then
   `u48burnerd`, "the burner", now the word for the programmer; port a
   working value), our own codec
-  (`tools/common/u48_msgpack.c`), one client and one thread
-  (unplugs: below). `test_shim_stress --server 48480`: 10 min,
+  (`tools/common/u48_msgpack.c`), one client and one thread (forks
+  per connection since 0.2, below; unplugs: below). `test_shim_stress --server 48480`: 10 min,
   38.4 million strobes, no failures (60 s again on 0.4);
   `test_server_protocol` 30 checks pass.
 - **The shim's remote back end** (2026-12-06, `shim/README.md`, "Two
@@ -805,10 +805,9 @@ can hang until the adapter is unplugged.
   "link to the LT48 server failed" box asks whether lt48d still runs;
   the release's tools zip gains `lt48_extract.exe` and `usb2lt48.hex`.
   **Before the next release:** run the Linux walkthrough again with the
-  release's own files (XP builds). A second copy of the application hangs
-  under Wine (the LT48 server serves one client at a time): to be solved
-  when the server serves several LT48s (owner), with an answer such as
-  IN_USE, never silence (`server/README.md`).
+  release's own files (XP builds). A second copy of the application hung
+  under Wine (the LT48 server served one client at a time): fixed in
+  lt48d 0.2, below.
 - **The burner is now the LT48 server** (owner, 2026-12-08): daemon
   `lt48d` (was `u48burnerd`), systemd unit `lt48d.service`, folder
   `server/`, protocol "LT48 Server RPC Protocol" (RPC kept: the server
@@ -819,6 +818,24 @@ can hang until the adapter is unplugged.
   DataMan-48 and the other model names mean the physical device. The
   findings keep the old names in entries before this date. Wire-level
   names (methods, fields) did not change.
+
+- **lt48d 0.2: a process per connection; Abort in the shim**
+  (2026-12-08, owner): `lt48d` forks on accept (up to 32; the parent
+  never touches libusb), so a second client is answered at once: the
+  kernel's interface claim gives IN_USE for a held adapter, another
+  adapter can be claimed. The EEPROM images move to files under
+  `$XDG_RUNTIME_DIR/lt48d/` (`u48_usb_linux_keep_images_in`), shared by
+  the processes. The shim asks Abort / Retry / Ignore when the adapter
+  is in use (IN_USE, or Windows' one program per adapter) and when no
+  LT48 server answers; Abort ends the program. `hello`'s answer must
+  come within 5 s (`select`, ws2_32 #18 added to the XP list). Tried
+  without hardware: builds (XP too), test_shim, test_adapters, forks
+  seen in the log, the 5 s limit against a silent listener. On the
+  adapter under WSL: `test_server_protocol` 34 checks pass (a second
+  client gets IN_USE, then claims after the release); a second stress
+  client got IN_USE while the first ran clean; other connections' processes
+  took the EEPROM image from its file ("EEPROM not read"). **Not yet
+  tried:** the Abort box on Windows.
 
 ## Next steps
 

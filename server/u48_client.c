@@ -37,12 +37,16 @@ typedef ssize_t SockResult;
 
 #define CLIENT_MAX_MESSAGE (1u << 20)
 #define FIRST_LIMIT 65536               /* the LT48 server's limit until hello (draft 3) */
+#define HELLO_WAIT_MS 5000              /* hello's answer: a server that accepts but does
+                                           not answer is stuck or busy (not an endless wait) */
 
 struct U48Client {
     Socket fd;
     int link_failed;                    /* sending or receiving failed: give up */
     int last_code;                      /* the last transfer's error status code, 0 if none */
     int adapter_lost;                   /* the last transfer's adapter_lost */
+    int wait_ms;                        /* 0, or how long to wait for an answer */
+    int timed_out;                      /* no answer within wait_ms */
     uint32_t next_msgid;
     uint32_t server_max;
     unsigned char *buf;                 /* bytes received, not yet taken */
@@ -82,6 +86,19 @@ static size_t next_message(U48Client *c)
             c->cap = ncap;
         }
         room = c->cap - c->have;
+        if (c->wait_ms) {               /* select: Winsock and POSIX alike */
+            fd_set ready;
+            struct timeval tv;
+            int s;
+            FD_ZERO(&ready);
+            FD_SET(c->fd, &ready);
+            tv.tv_sec = c->wait_ms / 1000;
+            tv.tv_usec = (c->wait_ms % 1000) * 1000;
+            s = select((int)c->fd + 1, &ready, NULL, NULL, &tv);
+            if (s < 0 && interrupted(last_socket_error())) continue;
+            if (s == 0) c->timed_out = 1;
+            if (s <= 0) return 0;
+        }
         got = recv(c->fd, (char *)c->buf + c->have, room > 0x40000000u ? 0x40000000 : (int)room, 0);
         if (got < 0 && interrupted(last_socket_error())) continue;
         if (got <= 0) return 0;
@@ -139,7 +156,11 @@ int u48c_call(U48Client *c, const char *method, const MpWriter *params, U48Reply
         MpVal *m;
         if (!n) {
             c->link_failed = 1;
-            snprintf(r->text, sizeof r->text, "the link to the LT48 server failed (receiving)");
+            if (c->timed_out)
+                snprintf(r->text, sizeof r->text, "no answer within %d s; it may be busy with another program "
+                         "or not an LT48 server", c->wait_ms / 1000);
+            else
+                snprintf(r->text, sizeof r->text, "the link to the LT48 server failed (receiving)");
             return 0;
         }
         /* keep the bytes: str and bin values point into them */
@@ -185,7 +206,7 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     U48Client *c;
     MpWriter w;
     U48Reply r;
-    int one = 1, error;
+    int one = 1, error, ok;
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
@@ -244,7 +265,10 @@ U48Client *u48c_connect(const char *host, int port, const char *name, char *why,
     mp_w_int(&w, CLIENT_MAX_MESSAGE);
     mp_w_str(&w, "name");
     mp_w_str(&w, name);
-    if (!u48c_call(c, "hello", &w, &r) || r.code) {
+    c->wait_ms = HELLO_WAIT_MS;
+    ok = u48c_call(c, "hello", &w, &r);
+    c->wait_ms = 0;                     /* transfers take as long as they take */
+    if (!ok || r.code) {
         snprintf(why, (size_t)why_size, "hello: %s", r.text);
         mp_w_free(&w);
         u48c_reply_free(&r);

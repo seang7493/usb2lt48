@@ -25,7 +25,9 @@ enum {
     U48C_EXTENSION_FAILED, U48C_TOO_LARGE, U48C_NOT_FOUND, U48C_INTERNAL, U48C_REFUSED
 };
 
-/* Connects and says hello. NULL on failure, with the reason in why. */
+/* Connects and says hello, waiting at most 5 s for its answer (a server
+   that accepts but does not answer is stuck, or busy). NULL on failure,
+   with the reason in why. */
 U48Client *u48c_connect(const char *host, int port, const char *name, char *why, int why_size);
 void u48c_close(U48Client *c);
 

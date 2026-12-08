@@ -297,6 +297,8 @@ static void write_saved(const WCHAR *instance)
     LOG(("u48: adapter remembered for this program: %ls\n", instance));
 }
 
+#define CONNECT_IN_USE (-2)         /* select_adapter / connect: held by another program */
+
 static const char IN_USE_TEXT[] =
     "The USB2LPT adapter is in use by another program. Close that program and try again.";
 
@@ -309,7 +311,7 @@ static int select_bound(Usb2lptAdapter *list, int n, Usb2lptAdapter *found, char
         if (usb2lpt_same_adapter(list[i].instance, bound)) {
             if (!usb2lpt_claim(&list[i])) {
                 _snprintf(why, (size_t)why_size, "%s", IN_USE_TEXT);
-                return 0;
+                return CONNECT_IN_USE;
             }
             *found = list[i];
             return 1;
@@ -349,7 +351,7 @@ static int select_first(U48Usb *u, Usb2lptAdapter *list, int n, Usb2lptAdapter *
         if (!free_count) {
             _snprintf(why, (size_t)why_size, "%s", usable <= 1 ? IN_USE_TEXT :
                       "All USB2LPT adapters are in use by other programs. Close one of them and try again.");
-            return 0;
+            return CONNECT_IN_USE;
         }
         pick = first_free;
         save_choice = !saved[0];
@@ -379,11 +381,12 @@ static int select_first(U48Usb *u, Usb2lptAdapter *list, int n, Usb2lptAdapter *
         }
     }
     _snprintf(why, (size_t)why_size, "%s", IN_USE_TEXT);
-    return 0;
+    return CONNECT_IN_USE;
 }
 
 /* Finds and claims the adapter to connect to. Returns 1, -1 if it is not
-   plugged in, 0 if it cannot be used (reason in why). */
+   plugged in, CONNECT_IN_USE if it is held by another program, 0 if it
+   cannot be used (reason in why). */
 static int select_adapter(U48Usb *u, Usb2lptAdapter *found, char *why, int why_size)
 {
     Usb2lptAdapter list[MAX_ADAPTERS];
@@ -606,7 +609,7 @@ static int find_again(U48Usb *u, const char *first_text)
                 LOG(("u48: the adapter is back after %lu ms\n", (unsigned long)(GetTickCount() - start)));
                 return 2;
             }
-            if (r == 0 && !failed++)
+            if ((r == 0 || r == CONNECT_IN_USE) && !failed++)
                 LOG(("u48: the adapter is listed again after %lu ms, but: %s\n",
                      (unsigned long)(GetTickCount() - start), why));
         }
@@ -959,7 +962,8 @@ void u48_usb_keep(U48Usb *u)
 }
 
 /* ---- Opening and closing ------------------------------------------------------------- */
-U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *why, int why_size)
+U48Usb *u48_usb_open(U48AskRetry ask, U48AskInUse ask_in_use, U48Tell tell, U48Confirm confirm,
+                     char *why, int why_size)
 {
     U48Usb *u;
     int i, r;
@@ -987,14 +991,22 @@ U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *wh
     u->transport.request_waiting = usb_request_waiting;
     u->transport.resumed = usb_resumed;
 
-    while ((r = connect(u, why, why_size)) == -1 && ask) {
+    for (;;) {
         char text[600];
-        _snprintf(text, sizeof text, "%s\n\nPlug it in: the USB2LT48 shim finds it by itself (Retry).\n"
-                  "Ignore: carry on without it.", why);
-        if (!ask(text)) {
-            why[0] = 0;
+        r = connect(u, why, why_size);
+        if (r == -1 && ask) {
+            _snprintf(text, sizeof text, "%s\n\nPlug it in: the USB2LT48 shim finds it by itself (Retry).\n"
+                      "Ignore: carry on without it.", why);
+            if (ask(text)) continue;
+        } else if (r == CONNECT_IN_USE && ask_in_use) {
+            _snprintf(text, sizeof text, "%s\n\nAbort: end this program (perhaps it was started twice).\n"
+                      "Retry: try again.\nIgnore: carry on without the adapter.", why);
+            if (ask_in_use(text)) continue;     /* Abort does not return */
+        } else {
             break;
         }
+        why[0] = 0;                 /* Ignore */
+        break;
     }
     if (r != 1) {
         u48_usb_close(u);

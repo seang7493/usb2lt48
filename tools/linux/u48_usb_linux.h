@@ -75,6 +75,12 @@ int u48_usb_linux_idle(U48UsbLinux *u);
    with it (default 3000 ms). */
 void u48_usb_linux_set_resume_wait(U48UsbLinux *u, unsigned ms);
 
+/* Keeps each place's boot EEPROM image in a file in folder (created, mode
+   0700), so that another process (lt48d serves each client in a process of
+   its own) need not read the EEPROM again. "" or never called: only in
+   this process's memory. */
+void u48_usb_linux_keep_images_in(const char *folder);
+
 /* Finishes the posted reads and closes the adapter. */
 void u48_usb_linux_close(U48UsbLinux *u);
 

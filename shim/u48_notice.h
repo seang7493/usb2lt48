@@ -13,6 +13,13 @@
    (the user may never have seen the box), 0 for Ignore (or closing it). */
 int u48_ask_retry_ignore(const char *text, int (*present)(void));
 
+/* Shows text in a message box with the buttons Abort, Retry and Ignore,
+   owned by the calling thread's active window: for a program started
+   while the adapter is held by another one (often a second copy started
+   by mistake), which Abort lets end at once. Returns -1 for Abort, 1 for
+   Retry, 0 for Ignore (or closing it). */
+int u48_ask_abort_retry_ignore(const char *text);
+
 /* Shows text in a message box with an OK button, topmost, from a thread of
    its own, and returns at once (the box stays until OK). Returns 1 if
    shown, 0 if an earlier one is still open (nothing shown), -1 if the

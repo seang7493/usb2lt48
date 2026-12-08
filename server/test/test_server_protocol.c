@@ -7,7 +7,9 @@
  * Checks: a request before hello, a protocol major that differs, bytes
  * that are not MessagePack, a message that is not a request, an unknown
  * method, requests before claim, a second claim, an adapter held by
- * another program (IN_USE), TTs the client answers itself, an undefined
+ * another program (IN_USE), a second client while the first holds it
+ * (IN_USE at once; lt48d serves each connection in a process of its
+ * own), TTs the client answers itself, an undefined
  * TT, out_data of the wrong length, list_adapters and status while
  * claimed, abort, and enter in loopback.
  *
@@ -143,8 +145,10 @@ int main(int argc, char **argv)
 {
     Reply *r = malloc(sizeof *r);
     MpWriter w;
-    int fd;
+    int fd, fd2;
     HANDLE own;
+    struct timeval t0, t1;
+    double ms;
 
     if (argc > 1) port = atoi(argv[1]);
 
@@ -226,6 +230,23 @@ int main(int argc, char **argv)
           && mp_get_int(&r->result->u.a.items[0], "extension_version", 0) >= 0x1B,
           "list_adapters: state 1, extension_version");
     done(r);
+
+    printf("A second client while the first holds the adapter\n");
+    fd2 = connect_server();
+    gettimeofday(&t0, NULL);
+    hello(fd2, 0, r);
+    check(r->code == 0, "second client: hello answered");
+    done(r);
+    mp_w_init(&w);
+    mp_w_array(&w, 2); mp_w_str(&w, ""); mp_w_map(&w, 0);
+    call(fd2, "claim", &w, r);
+    gettimeofday(&t1, NULL);
+    ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_usec - t0.tv_usec) / 1000.0;
+    printf("        (hello and claim answered in %.0f ms)\n", ms);
+    check(r->code == 6 && ms < 2000, "second client: claim IN_USE, at once");
+    done(r);
+    mp_w_free(&w);
+
     mp_w_init(&w);
     mp_w_array(&w, 1); mp_w_map(&w, 2);
     mp_w_str(&w, "loopback"); mp_w_bool(&w, 1);
@@ -270,6 +291,16 @@ int main(int argc, char **argv)
     call(fd, "release", NULL, r);
     check(r->code == 0, "release");
     done(r);
+    mp_w_init(&w);
+    mp_w_array(&w, 2); mp_w_str(&w, ""); mp_w_map(&w, 0);
+    call(fd2, "claim", &w, r);
+    check(r->code == 0, "after the release, the second client's claim succeeds");
+    done(r);
+    mp_w_free(&w);
+    call(fd2, "release", NULL, r);
+    check(r->code == 0, "second client: release");
+    done(r);
+    close(fd2);
     own = usb2lpt_linux_open();
     check(own != NULL, "after release, this test can open the adapter");
     usb2lpt_linux_close(own);

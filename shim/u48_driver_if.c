@@ -680,6 +680,20 @@ static int ask_retry(const char *text)
     return retry;
 }
 
+/* The adapter is held by another program (u48_usb.c, or an LT48 server
+   answering IN_USE or not answering at all): Abort, Retry or Ignore.
+   Abort ends the program here, before it has used the hardware: a copy
+   started by mistake while the first one runs. */
+static int ask_in_use(const char *text)
+{
+    int answer;
+    log_printf("Asking: %s\n", text);
+    answer = u48_ask_abort_retry_ignore(text);
+    log_printf("Answer: %s\n", answer < 0 ? "Abort: ending the program" : answer ? "Retry" : "Ignore");
+    if (answer < 0) ExitProcess(1);
+    return answer;
+}
+
 /* Several adapters and none remembered (u48_usb.c asks which). */
 static int confirm(const char *text)
 {
@@ -780,10 +794,11 @@ static int remote_connect(int reset_lt48)
             log_printf("LT48 server %s:%d: %s\n", server_host, server_port, why);
             _snprintf(text, sizeof text,
                       "No LT48 server answers at %s:%d (%s).\n\n"
-                      "Start lt48d there: the USB2LT48 shim connects when you press Retry.\n"
+                      "Abort: end this program.\n"
+                      "Retry: connect again (start lt48d there first).\n"
                       "Ignore: carry on without it.", server_host, server_port, why);
             text[sizeof text - 1] = 0;
-            if (ask_retry_remote(text)) continue;
+            if (ask_in_use(text)) continue;
             remote_ignored = 1;
             return 0;
         }
@@ -812,7 +827,8 @@ static int remote_connect(int reset_lt48)
                             "(%s:%d).\n\nPlug it in there, then press Retry.\nIgnore: carry on without it."
                           : code == U48C_IN_USE
                           ? "The LT48 server (%s:%d) says the adapter is in use: %s\n\n"
-                            "Retry when it is free.\nIgnore: carry on without it."
+                            "Abort: end this program (perhaps it was started twice).\n"
+                            "Retry: try again.\nIgnore: carry on without the adapter."
                           : "The link to the LT48 server (%s:%d) failed: %s\n\n"
                             "Is lt48d still running?\n"
                             "Retry: connect again.\nIgnore: carry on without it.",
@@ -820,7 +836,7 @@ static int remote_connect(int reset_lt48)
                 text[sizeof text - 1] = 0;
                 u48c_reply_free(&r);
                 u48c_close(c);
-                if (ask_retry_remote(text)) continue;
+                if (code == U48C_IN_USE ? ask_in_use(text) : ask_retry_remote(text)) continue;
             } else {
                 _snprintf(text, sizeof text, "The LT48 server (%s:%d) could not take the adapter: %s",
                           server_host, server_port, r.text);
@@ -917,7 +933,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
         remote_connect(!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET));
     } else if (!usb && !remote_session) {
         int rc;
-        usb = u48_usb_open(ask_retry, tell, confirm, why, sizeof why);
+        usb = u48_usb_open(ask_retry, ask_in_use, tell, confirm, why, sizeof why);
         if (!usb) {
             if (why[0]) show_problem(why);
             kp->hKernelPlugIn = 0;

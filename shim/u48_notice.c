@@ -1,5 +1,6 @@
 /*
- * u48_notice.c - the Retry / Ignore question (see u48_notice.h).
+ * u48_notice.c - the Retry / Ignore question, and Abort / Retry / Ignore
+ * (see u48_notice.h).
  *
  * Windows' message box has no Retry + Ignore pair, so this is a Retry +
  * Cancel box whose Cancel button is relabelled "Ignore" as the box opens
@@ -123,6 +124,14 @@ int u48_tell(const char *text)
     if (copy) HeapFree(GetProcessHeap(), 0, copy);
     InterlockedExchange(&telling, 0);
     return -1;
+}
+
+int u48_ask_abort_retry_ignore(const char *text)
+{
+    HWND owner = GetActiveWindow();
+    int r = MessageBoxA(owner, text, "USB2LT48",
+                        MB_ABORTRETRYIGNORE | MB_ICONWARNING | MB_SETFOREGROUND | (owner ? 0 : MB_TASKMODAL));
+    return r == IDABORT ? -1 : r == IDRETRY ? 1 : 0;
 }
 
 int u48_confirm(const char *text)

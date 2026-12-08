@@ -5,9 +5,13 @@
 #include "u48_usb_linux.h"
 #include "u48_ext.h"                /* takes usb2lpt_dev_linux.h when not _WIN32 */
 
+#include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #define READS 4                     /* IN-only reads posted in advance */
 #define DEPTH 3                     /* packets in flight, as the Windows shim */
@@ -238,15 +242,93 @@ static int check_stock(U48UsbLinux *u, int known_build, int read_eeprom, char *w
 }
 
 /* The boot EEPROM's image, read once per adapter place for the life of
-   the process. The stock firmware reads the EEPROM over I2C in loops that
-   wait without a time limit, so a read that meets a stuck I2C bus hangs
-   the FX2 until it is unplugged; every read avoided is a chance less. */
-static struct {
+   the process, or of the folder given to u48_usb_linux_keep_images_in.
+   The stock firmware reads the EEPROM over I2C in loops that wait without
+   a time limit, so a read that meets a stuck I2C bus hangs the FX2 until
+   it is unplugged; every read avoided is a chance less. */
+#define IMAGE_MAGIC "USB2LT48 EEPROM image 1"
+
+typedef struct {
+    char magic[24];
     char instance[40];
     int known_build;
+    unsigned size;                  /* sizeof (U48StockImage): the same build reads it */
     U48StockImage stock;
-} kept;
+} KeptImage;
+
+static KeptImage kept;
 static int kept_valid;
+static char image_folder[200];
+
+void u48_usb_linux_keep_images_in(const char *folder)
+{
+    snprintf(image_folder, sizeof image_folder, "%s", folder ? folder : "");
+}
+
+/* image_file - folder/eeprom-<place>, the place's odd characters as '_'.
+   Returns 0 if no folder is set. */
+static int image_file(char *out, size_t size, const char *instance)
+{
+    char name[48];
+    size_t i;
+    if (!image_folder[0]) return 0;
+    for (i = 0; instance[i] && i < sizeof name - 1; i++) {
+        char ch = instance[i];
+        name[i] = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                  || ch == '-' || ch == '.' ? ch : '_';
+    }
+    name[i] = 0;
+    return snprintf(out, size, "%s/eeprom-%s", image_folder, name) < (int)size;
+}
+
+/* load_kept - the image kept in a file for this place, if there is one
+   (made by this build). Returns 1 if kept now holds it. */
+static int load_kept(const char *here, int known_build)
+{
+    char path[300];
+    FILE *f;
+    int ok;
+    if (!image_file(path, sizeof path, here) || (f = fopen(path, "rb")) == NULL) return 0;
+    ok = fread(&kept, sizeof kept, 1, f) == 1
+         && memcmp(kept.magic, IMAGE_MAGIC, sizeof IMAGE_MAGIC) == 0
+         && kept.size == sizeof kept.stock && kept.known_build == known_build
+         && strncmp(kept.instance, here, sizeof kept.instance) == 0;
+    fclose(f);
+    kept_valid = ok;
+    if (ok) LOG(("u48: EEPROM image of %s taken from %s\n", here, path));
+    return ok;
+}
+
+/* save_kept - writes kept to its place's file (a temporary file renamed
+   over it, so a reader never sees half of one). */
+static void save_kept(void)
+{
+    char path[300], temp[320];
+    FILE *f;
+    int ok;
+    if (!image_file(path, sizeof path, kept.instance)) return;
+    if (mkdir(image_folder, 0700) != 0 && errno != EEXIST) {
+        LOG(("u48: cannot make %s (%s); the EEPROM image is kept in memory only\n", image_folder,
+             strerror(errno)));
+        return;
+    }
+    snprintf(temp, sizeof temp, "%s.%ld", path, (long)getpid());
+    if ((f = fopen(temp, "wb")) == NULL) return;
+    ok = fwrite(&kept, sizeof kept, 1, f) == 1;
+    ok = fclose(f) == 0 && ok;
+    if (!ok || rename(temp, path) != 0) {
+        LOG(("u48: cannot write %s; the EEPROM image is kept in memory only\n", path));
+        unlink(temp);
+    }
+}
+
+/* forget_kept - after the RAM differed from the kept image. */
+static void forget_kept(const char *here)
+{
+    char path[300];
+    kept_valid = 0;
+    if (image_file(path, sizeof path, here)) unlink(path);
+}
 
 /* check_stock at a connection, with the kept image if there is one for
    this place. Another adapter may have been plugged in there, so a RAM
@@ -258,6 +340,8 @@ static int check_stock_kept(U48UsbLinux *u, int known_build, char *why, int why_
     char text[300];
     unsigned differences = 0;
     int r;
+    if (!(kept_valid && kept.known_build == known_build && strcmp(kept.instance, here) == 0))
+        load_kept(here, known_build);
     if (kept_valid && kept.known_build == known_build && strcmp(kept.instance, here) == 0) {
         u->stock = kept.stock;
         u->stock_known = known_build;
@@ -275,13 +359,17 @@ static int check_stock_kept(U48UsbLinux *u, int known_build, char *why, int why_
         LOG(("u48: the stock firmware differs from the kept EEPROM image (%s); reading the EEPROM again\n",
              text));
     }
-    kept_valid = 0;
+    forget_kept(here);
     if (!check_stock(u, known_build, 1, why, why_size)) return 0;
     if (u->stock_ready) {
+        memset(&kept, 0, sizeof kept);
+        memcpy(kept.magic, IMAGE_MAGIC, sizeof IMAGE_MAGIC);
         snprintf(kept.instance, sizeof kept.instance, "%s", here);
         kept.known_build = known_build;
+        kept.size = sizeof kept.stock;
         kept.stock = u->stock;
         kept_valid = 1;
+        save_kept();
     }
     return 1;
 }

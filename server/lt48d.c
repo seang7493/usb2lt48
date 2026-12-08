@@ -5,9 +5,15 @@
  * Server RPC Protocol Specification (draft).md: MessagePack-RPC over TCP).
  *
  * This first cut, against draft 0.4:
- * - one client at a time (others wait in the listen queue), one thread:
- *   requests are carried out in order, so abort always answers NOT_FOUND
- *   and a running transfer cannot be ended early;
+ * - each connection is served by a process of its own (forked on accept;
+ *   up to MAX_CLIENTS at once). The kernel lets one process at a time
+ *   claim an adapter's interface, so a second client asking for a held
+ *   adapter gets IN_USE at once, and another client can claim another
+ *   adapter. The boot EEPROM images are kept in files under
+ *   $XDG_RUNTIME_DIR/lt48d/, shared by the processes;
+ * - one thread per connection: its requests are carried out in order, so
+ *   abort always answers NOT_FOUND and a running transfer cannot be ended
+ *   early;
  * - an unplugged adapter (draft 5.8.2, 6): a request that needs it
  *   answers NO_ADAPTER while it is missing; one lost during a transfer
  *   gives the timeout result and adapter_lost. While waiting for the
@@ -17,8 +23,8 @@
  *   extension loaded again if needed, and adapter_back sent; the next
  *   transfer enters the mode again. No other notifications;
  * - list_adapters gives extension_version only for the claimed adapter,
- *   and state 0 for every other (an adapter another program holds shows
- *   up when claim fails with IN_USE); no holder map;
+ *   and state 0 for every other (an adapter another client or program
+ *   holds shows up when claim fails with IN_USE); no holder map;
  * - transfer returns exactly the result fields the core marks as
  *   written (U48Transfer.written; draft 0.4).
  *
@@ -50,12 +56,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #define PROTOCOL_MAJOR 0
 #define PROTOCOL_MINOR 4
-#define SERVER_NAME "lt48d 0.1 (first cut)"
+#define SERVER_NAME "lt48d 0.2 (first cut)"
 #define DEFAULT_PORT 48480              /* T.B.D. in the draft */
 #define FIRST_MESSAGE_MAX 65536         /* until hello is answered (draft 3) */
 #define OWN_MAX_MESSAGE (1u << 20)      /* what this server accepts after hello */
@@ -63,6 +70,7 @@
 #define DEFAULT_TIMEOUT 20000
 #define MAX_ADAPTERS 8
 #define IDLE_CHECK_MS 100              /* the claimed adapter is watched this often while idle */
+#define MAX_CLIENTS 32                  /* connections served at once, one process each */
 
 /* Status codes (draft section 4) */
 enum {
@@ -72,6 +80,8 @@ enum {
 };
 
 static volatile sig_atomic_t stop_requested;
+static volatile sig_atomic_t child_ended;   /* SIGCHLD: reap in the accept loop */
+static pid_t children[MAX_CLIENTS];         /* the parent's: one per connection, 0 = free */
 static int verbose;
 static const char *hex_path = "build/usb2lt48.hex";
 static int resume_wait_ms = -1;         /* --resume-wait: -1 = the transport's default */
@@ -100,7 +110,8 @@ static void log_line(const char *format, ...)
     struct tm tm;
     clock_gettime(CLOCK_REALTIME, &t);
     localtime_r(&t.tv_sec, &tm);
-    fprintf(stderr, "%02d:%02d:%02d.%03ld ", tm.tm_hour, tm.tm_min, tm.tm_sec, t.tv_nsec / 1000000);
+    fprintf(stderr, "%02d:%02d:%02d.%03ld [%ld] ", tm.tm_hour, tm.tm_min, tm.tm_sec, t.tv_nsec / 1000000,
+            (long)getpid());
     va_start(ap, format);
     vfprintf(stderr, format, ap);
     va_end(ap);
@@ -691,8 +702,55 @@ static void serve(int fd, const char *peer)
 
 static void on_signal(int sig)
 {
-    (void)sig;
-    stop_requested = 1;
+    if (sig == SIGCHLD) child_ended = 1;
+    else stop_requested = 1;
+}
+
+/* reap - collects ended children; logs one that did not end normally. */
+static void reap(void)
+{
+    int status, i;
+    pid_t pid;
+    child_ended = 0;
+    while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+        for (i = 0; i < MAX_CLIENTS; i++)
+            if (children[i] == pid) children[i] = 0;
+        if (WIFSIGNALED(status))
+            log_line("connection process %ld ended by signal %d\n", (long)pid, WTERMSIG(status));
+        else if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
+            log_line("connection process %ld ended with exit code %d\n", (long)pid, WEXITSTATUS(status));
+    }
+}
+
+/* free_slot - a free entry in children, or -1 if MAX_CLIENTS are served. */
+static int free_slot(void)
+{
+    int i;
+    for (i = 0; i < MAX_CLIENTS; i++)
+        if (!children[i]) return i;
+    return -1;
+}
+
+/* stop_children - passes the stop on to the connection processes and
+   waits for them (each releases its adapter, leaving the mode first). */
+static void stop_children(void)
+{
+    int i, any = 0;
+    for (i = 0; i < MAX_CLIENTS; i++)
+        if (children[i]) {
+            kill(children[i], SIGTERM);
+            any = 1;
+        }
+    while (any) {
+        int status;
+        pid_t pid = waitpid(-1, &status, 0);
+        if (pid < 0 && errno == EINTR) continue;
+        if (pid < 0) break;
+        for (any = 0, i = 0; i < MAX_CLIENTS; i++) {
+            if (children[i] == pid) children[i] = 0;
+            any |= children[i] != 0;
+        }
+    }
 }
 
 int main(int argc, char **argv)
@@ -715,6 +773,7 @@ int main(int argc, char **argv)
     sa.sa_handler = on_signal;          /* no SA_RESTART: accept and recv return EINTR */
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGCHLD, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
     u48_log = log_line;          /* the session's lines end in a newline */
 
@@ -729,13 +788,32 @@ int main(int argc, char **argv)
         perror("bind/listen");
         return 1;
     }
-    log_line("%s listening on 127.0.0.1:%d, extension %s\n", SERVER_NAME, port, hex_path);
+    {
+        /* the EEPROM images, shared by the connection processes */
+        const char *run = getenv("XDG_RUNTIME_DIR");
+        char folder[200];
+        if (run && *run) {
+            snprintf(folder, sizeof folder, "%s/lt48d", run);
+            u48_usb_linux_keep_images_in(folder);
+        }
+        log_line("%s listening on 127.0.0.1:%d, extension %s, EEPROM images %s%s\n", SERVER_NAME, port,
+                 hex_path, run && *run ? run : "in memory only (no XDG_RUNTIME_DIR)",
+                 run && *run ? "/lt48d" : "");
+    }
 
+    /* Each connection is served by a process of its own, so a second
+       client is answered at once (IN_USE from claim when the adapter is
+       held: the kernel lets one process claim its interface), and another
+       client can claim another adapter. The parent never touches libusb,
+       which must not be used across fork. */
     while (!stop_requested) {
         struct sockaddr_in peer;
         socklen_t len = sizeof peer;
         char name[64];
-        int fd = accept(s, (struct sockaddr *)&peer, &len);
+        int fd, slot;
+        pid_t pid;
+        if (child_ended) reap();
+        fd = accept(s, (struct sockaddr *)&peer, &len);
         if (fd < 0) {
             if (errno == EINTR) continue;
             perror("accept");
@@ -744,9 +822,36 @@ int main(int argc, char **argv)
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
         snprintf(name, sizeof name, "%s:%u", inet_ntoa(peer.sin_addr), ntohs(peer.sin_port));
-        serve(fd, name);
+        if (child_ended) reap();
+        slot = free_slot();
+        if (slot < 0) {
+            log_line("%s: refused, %d connections are served already\n", name, MAX_CLIENTS);
+            close(fd);
+            continue;
+        }
+        fflush(stdout);                 /* nothing buffered may be written twice */
+        fflush(stderr);
+        pid = fork();
+        if (pid < 0) {
+            log_line("%s: refused, fork failed (%s)\n", name, strerror(errno));
+            close(fd);
+            continue;
+        }
+        if (pid == 0) {                 /* the connection's process */
+            struct sigaction dfl;
+            close(s);
+            memset(&dfl, 0, sizeof dfl);
+            dfl.sa_handler = SIG_DFL;
+            sigaction(SIGCHLD, &dfl, NULL);
+            serve(fd, name);
+            fflush(stdout);
+            _exit(0);
+        }
+        children[slot] = pid;
+        close(fd);
     }
     close(s);
+    stop_children();
     log_line("stopped\n");
     return 0;
 }

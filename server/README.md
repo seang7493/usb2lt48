@@ -91,16 +91,9 @@ keeps it).
 
 ## What this first cut does not do yet
 
-- One client at a time: others wait in the listen queue. One thread, so
-  requests run strictly in order, `abort` always answers NOT_FOUND, and a
-  running transfer cannot be ended early. A second copy of the
-  application therefore hangs, with no window or message, until the
-  first one closes: its hello waits unanswered in the queue (seen on
-  2026-12-07, LabTool-48 started twice on native Linux). Owner: to be
-  solved with the server serving several LT48s (several threads or a
-  state machine per adapter and client; design still to do). Whatever
-  the design, a client that cannot have an adapter gets an answer
-  (`claim` -> IN_USE), never silence.
+- One thread per connection, so a connection's requests run strictly in
+  order, `abort` always answers NOT_FOUND, and a running transfer cannot
+  be ended early.
 - `list_adapters`: `extension_version` only for the claimed adapter;
   every other adapter shows state 0 (one held by another program shows
   up when `claim` answers IN_USE); no holder map.
@@ -129,9 +122,13 @@ first does the same. The next transfer enters the mode again by itself.
 The shim's remote back end asks Retry / Ignore on NO_ADAPTER and after
 `adapter_lost` (`shim/README.md`, "Two back ends").
 
-The boot EEPROM is read once per adapter place for the life of the
-server: later claims and reconnections compare the RAM with the image it
-kept (log: "EEPROM not read"). If the RAM differs from it (another adapter
+The boot EEPROM is read once per adapter place: later claims and
+reconnections compare the RAM with the image kept (log: "EEPROM not
+read"). The images are kept in files under `$XDG_RUNTIME_DIR/lt48d/`
+(one per place, `eeprom-<place>`), so every connection's process uses
+them (log: "EEPROM image of ... taken from ..."); the folder is emptied
+at logout or reboot. Without `XDG_RUNTIME_DIR` each process keeps its
+own in memory. If the RAM differs from it (another adapter
 plugged in at that place, say), the EEPROM is read again before the
 firmware is called damaged. The reason: the stock firmware reads the
 EEPROM over I2C in loops without a time limit, so a read that meets a

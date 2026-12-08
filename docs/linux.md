@@ -24,8 +24,9 @@ Not tried yet anywhere on Linux:
 - Linux in a virtual machine of its own.
 - Distributions other than Ubuntu 26.04, and Wine versions other than 10.0.
 - Programming a device (not tried on Windows either).
-- Two copies of the application at once: the second one hangs (see "If
-  something goes wrong").
+- Two copies of the application at once since `lt48d` 0.2: the second
+  one should say the programmer is in use (see "If something goes
+  wrong").
 
 ## What you need
 
@@ -230,9 +231,10 @@ presses Retry by itself when the adapter is back).
   --user status lt48d`.) Its terminal or journal shows each
   connection; `lt48d -v` shows every request. Without access to the
   adapter (step 2) it cannot open it.
-- **A second copy of the application hangs** with no window: the LT48 server
-  serves one program at a time and does not answer the second one yet.
-  End it (`kill`); the first copy carries on.
+- **"In use by another program"**: the application is already running
+  (started twice, say). Abort ends this copy; the first one carries on.
+  An LT48 server older than 0.2 did not answer a second copy at all, and
+  it hung with no window (end it with `kill`).
 - **A log for a problem report:** `USB2LT48_LOG=/home/you/u48.log wine
   ...` (the shim's log; `tools/usb2lt48_setup/README.md`, "Logs and captures"). Inside Wine use forward
   slashes or a Linux path: a backslash typed through a shell may be eaten.

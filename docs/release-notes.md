@@ -8,7 +8,8 @@ To update, run the new setup over the installed version.
 
 - **One program per adapter.** Two programs can no longer use the same
   adapter at once and disturb each other. A second copy of the application
-  takes another free adapter, or says that the adapter is in use. Copies
+  takes another free adapter, or says that the adapter is in use and
+  offers Abort to end it (a program started twice by mistake). Copies
   installed with 1.0 do not take part: update all of them.
 - **Several adapters.** Each installed application remembers its adapter and
   uses the same one the next time. An adapter without a USB serial number is

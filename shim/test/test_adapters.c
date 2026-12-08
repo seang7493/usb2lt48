@@ -118,7 +118,7 @@ static void plug(const char *plugged)
     for (i = 0; i < PORTS; i++) port[i].plugged = strchr(plugged, 'A' + i) != NULL;
 }
 
-static U48Usb *open_usb(void) { return u48_usb_open(NULL, NULL, ask_user, why, sizeof why); }
+static U48Usb *open_usb(void) { return u48_usb_open(NULL, NULL, NULL, ask_user, why, sizeof why); }
 static int on(char letter) { return usb2lpt_same_adapter(bound, port[letter - 'A'].id); }
 
 static int saved_is(const WCHAR *id)

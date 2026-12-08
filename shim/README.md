@@ -11,7 +11,7 @@ firmware extension. 32-bit x86, like `LT48WDR.exe`.
 | `u48_core.c/.h` | One transfer type (TT) as USB2LT48 operations, and the results back into `LtTransfer_t`. Plain C |
 | `u48_session.c/.h` | Packs operations into packets, keeps up to 3 in flight, sequence numbers, the opcode "a" bit, settings already sent. Plain C, behind a transport |
 | `u48_usb.c/.h` | The real transport: OUT-only writes, a pool of posted reads of one USB packet, AbortPipe recovery (shim spec 2). Owns the adapter and the extension: chooses the adapter, loads the extension, finds the adapter again after a disconnect |
-| `u48_notice.c/.h` | The message boxes: Retry / Ignore while the adapter is disconnected, notes and questions |
+| `u48_notice.c/.h` | The message boxes: Retry / Ignore while the adapter is disconnected, Abort / Retry / Ignore when it is in use, notes and questions |
 | `u48_driver_if.c/.h` | The driver interface: `\\.\WINDRVR` and its IOCTLs; exports `U48_CreateFileA/W`, `U48_DeviceIoControl`, `U48_CloseHandle`. Chooses the back end: the session over USB, or an LT48 server (below) |
 | `../server/u48_client.c/.h` | The remote back end's client of the LT48 Server RPC Protocol (Winsock here, POSIX sockets on Linux) |
 | `u48_capture.c/.h` | The capture file (`USB2LT48_CAPTURE`): pcapng with the driver interface records and the USB packets |
@@ -73,10 +73,14 @@ a transfer, TT 0F/2B a transfer with ConfigTimeout, an nReset assertion
 `reset_lt48`, KP_CLOSE `release`. The application's `LtTransfer_t` gets
 only the fields the transfer wrote, so it ends up as in-process. A lost
 link is a USB fault seen from here: that transfer times out at its first
-wait and the next one connects again. While no LT48 server answers, or it has
-no adapter to claim, the DLL asks Retry / Ignore (nothing presses Retry
-by itself: probing would take the LT48 server's one client connection); after
-Ignore the session runs without it until the next KP_OPEN. The LT48 server
+wait and the next one connects again. While no LT48 server answers, the DLL
+asks Abort / Retry / Ignore; while it has no adapter to claim, Retry /
+Ignore; when its adapter is in use by another program (IN_USE), Abort /
+Retry / Ignore. Abort ends the program (most often it was started
+twice); nothing presses Retry by itself. After Ignore the session runs
+without the adapter until the next KP_OPEN. The answer to `hello` must
+come within 5 s (a server that accepts but does not answer is stuck or
+not an LT48 server); other calls take as long as they take. The LT48 server
 loads its own extension, so `USB2LT48_EXTENSION` does nothing then.
 
 When the claimed adapter is unplugged at the LT48 server, the server connects
@@ -222,8 +226,9 @@ again.
 USB2LPT.SYS does not keep a second program off an adapter, so the shim and
 the tools do (`usb2lpt_claim`; rules in shim spec section 2): one process
 per adapter, until it ends. A second instance of the application takes the
-next free adapter; with none free, KP_OPEN fails with "in use by another
-program". Copies of the shim built before 2026-12-04 do not take part:
+next free adapter; with none free, the DLL asks Abort / Retry / Ignore
+("in use by another program"; Abort ends this program, Ignore makes
+KP_OPEN fail as before). Copies of the shim built before 2026-12-04 do not take part:
 install them again.
 
 The adapter is remembered for each program file, in

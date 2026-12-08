@@ -25,6 +25,10 @@ typedef int (*U48AskRetry)(const char *text);
 /* Tells the user something and waits for OK. */
 typedef void (*U48Tell)(const char *text);
 
+/* The adapter is held by another program: -1 = Abort (the caller ends
+   the program and does not return), 1 = Retry, 0 = Ignore. */
+typedef int (*U48AskInUse)(const char *text);
+
 /* Asks the user a question: 1 = Yes, 0 = No. */
 typedef int (*U48Confirm)(const char *text);
 
@@ -33,12 +37,14 @@ typedef int (*U48Confirm)(const char *text);
    NULL: take the first), checks the stock firmware, loads the
    extension if needed and posts the reads. If no adapter is plugged in,
    ask() decides between looking again and giving up (ask may be NULL:
-   give up). tell() (may be NULL) reports a disconnect that was recovered
+   give up). If it is held by another program, ask_in_use() decides
+   between trying again and giving up (may be NULL: give up). tell() (may be NULL) reports a disconnect that was recovered
    without the user clicking past a box: quietly, or by a Retry pressed by
    itself; it must not wait for the user (a handle held while the adapter
    goes and comes back leaves it unusable). NULL on failure, with the reason in why (empty if the
    user chose Ignore). */
-U48Usb *u48_usb_open(U48AskRetry ask, U48Tell tell, U48Confirm confirm, char *why, int why_size);
+U48Usb *u48_usb_open(U48AskRetry ask, U48AskInUse ask_in_use, U48Tell tell, U48Confirm confirm,
+                     char *why, int why_size);
 
 U48Transport *u48_usb_transport(U48Usb *u);
 
