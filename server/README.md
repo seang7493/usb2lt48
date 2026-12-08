@@ -97,6 +97,15 @@ keeps it).
 - `list_adapters`: `extension_version` only for the claimed adapter;
   every other adapter shows state 0 (one held by another program shows
   up when `claim` answers IN_USE); no holder map.
+- The only lock on an adapter is the kernel's claim of its USB
+  interface, held by the connection's process (the processes are
+  independent of the listener; owner, 2026-12-08). While a claimed adapter
+  is unplugged its claim is gone, so another client's `claim` made as it
+  comes back can take it before the process that had it reopens it.
+  Unlikely with one application (a second copy would have to claim in
+  that window). If it matters later: a lock per adapter place held
+  through the reconnect (`flock` in `$XDG_RUNTIME_DIR/lt48d/`), or
+  bookkeeping in the listener; the protocol needs no change for either.
 - No slicing of test-vector transfers larger than a message (draft
   5.8.1); the client refuses them.
 - No policies (draft 7.2): every client is unrestricted. It listens on
