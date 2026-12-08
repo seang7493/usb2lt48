@@ -3573,3 +3573,24 @@ another user without root refused; the init script with its run folder
 moved to `/tmp` and the same user: start, start again, status, restart,
 stop, stop again, with the LSB exit codes, under `sh` and `dash`. Not
 yet: as root with `--user`, on a SysV system, with the adapter.
+
+**Any service manager** (owner, same day: no scripts for every system,
+but a daemon a script could be written for). Three more options:
+`--inetd` (the listening socket on stdin, as inetd and xinetd pass it to
+a `wait` service; stdin, stdout and stderr then to `/dev/null`, log to
+syslog), `--idle-exit SECONDS` (exits cleanly once no connection has been
+served that long; the listener polls with a time limit only while it
+serves none) and `--ready-fd N` (a newline once listening: s6's
+notification fd, dinit's `pipefd`). `server/README.md`, "Service
+managers", says what `lt48d` does by default and how systemd, SysV,
+OpenRC, runit, s6, dinit and inetd map onto it. Tried under WSL without
+the adapter: readiness newline; no exit while a connection is open, exit
+2.03 s after it closed with `--idle-exit 2`, code 0; a Python stand-in
+for inetd holding the socket: served a connection, exited when idle, and
+a connection queued while it was gone was taken by the next start;
+`systemd-socket-activate` with `--idle-exit 2`: served, exited, code 0;
+errors for `--inetd` without a socket (1) and with `--daemon` (2). The
+earlier daemon and init-script checks pass unchanged. Not yet: a real
+inetd, OpenRC, runit, s6 or dinit. Decided (owner): `lt48d.service`
+stays always-on, without `--idle-exit`; the option is there for users
+who want it.

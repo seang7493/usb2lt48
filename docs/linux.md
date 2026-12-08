@@ -301,9 +301,9 @@ winetricks -q mfc42
    (`update-rc.d` on Debian-like systems; elsewhere `chkconfig --add
    lt48d` or the system's own tool.) `LT48D_DIR=` in the same file
    points it elsewhere. Its log goes to syslog (ident `lt48d`);
-   `/etc/init.d/lt48d status`, `stop` and `restart` do the rest. Other
-   init systems can run `lt48d` with the same options as the script
-   (`server/README.md`).
+   `/etc/init.d/lt48d status`, `stop` and `restart` do the rest. For other
+   service managers (OpenRC, runit, s6, dinit, inetd) `lt48d` has the
+   options their scripts need: `server/README.md`, "Service managers".
 
    Or start the LT48 server by hand, in a terminal of its own, and leave
    it running (Ctrl+C stops it; it also stops when the terminal closes or

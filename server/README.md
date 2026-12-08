@@ -58,28 +58,56 @@ gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c server/u48
 gcc $F -o /tmp/usb2lt48/test_msgpack server/test/test_msgpack.c tools/common/u48_msgpack.c
 gcc $F -o /tmp/usb2lt48/test_server_protocol server/test/test_server_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
 
-/tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops; more options below)
+/tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops; more options: "Service managers")
 /tmp/usb2lt48/test_shim_stress --server 14848 --seconds 60   (ZIF socket empty)
 /tmp/usb2lt48/test_server_protocol 14848                     (adapter free)
 ```
 
-Options for init systems other than systemd (`lt48d.init` uses them):
-
-| Option | What |
-|---|---|
-| `--daemon` | once listening, into the background (new session, working folder `/`, standard files on `/dev/null`), logging to syslog; errors before that, such as the port in use, still go to the terminal with exit code 1 |
-| `--pidfile FILE` | the listening process's PID; with `--daemon` written before `lt48d` returns; removed when it stops cleanly |
-| `--syslog` | log to syslog (ident `lt48d`, facility daemon) instead of stderr; `--daemon` implies it |
-| `--user NAME` | started as root: becomes that user, with its groups (`plugdev` for the adapter), before anything else |
-| `--image-dir DIR` | the folder for the boot EEPROM images, shared by the connection processes (default `$XDG_RUNTIME_DIR/lt48d`; without either, memory only, and each connection reads the EEPROM again) |
-
-Relative paths are taken from the folder `lt48d` was started in. Under
-systemd none of these are needed: it keeps the process in the foreground,
-collects stderr in the journal and gives `XDG_RUNTIME_DIR`.
-
 `/tmp` in WSL's Ubuntu is a tmpfs, emptied when WSL stops the distribution
 a few seconds after the last command: build and run in one session, and
 keep logs under `/mnt/c/...`.
+
+## Service managers
+
+`lt48d` is written to fit any service manager; the project ships units for
+systemd (`lt48d.socket`, `lt48d.service`) and one SysV script
+(`lt48d.init`), and a script for another system can be written from this
+section. What it does by default, and the options that change it:
+
+| | Default | Options |
+|---|---|---|
+| Process | stays in the foreground | `--daemon`: once listening, into the background (new session, working folder `/`, standard files on `/dev/null`); errors before that, such as the port in use, still go to the terminal with exit code 1 |
+| Log | stderr, a line per event with time and PID | `--syslog`: syslog, ident `lt48d`, facility daemon; implied by `--daemon` and `--inetd` |
+| PID file | none | `--pidfile FILE`: the listening process's PID; with `--daemon` written before `lt48d` returns; removed when it stops cleanly |
+| User | whoever started it | `--user NAME`: started as root, becomes that user with its groups (`plugdev` for the adapter) before anything else |
+| Listening socket | its own on 127.0.0.1, `--port` (14848) | from systemd (fd 3, `LISTEN_FDS`; automatic), or `--inetd`: from stdin, as inetd and xinetd pass it to a `wait` service |
+| Lifetime | until stopped | `--idle-exit SECONDS`: exits cleanly once no connection has been served that long; only useful when systemd or inetd holds the socket and starts it again for the next connection (a connection arriving meanwhile waits in the socket's queue) |
+| Readiness | none | `--ready-fd N`: a newline written to fd N once listening, then closed |
+| EEPROM images | `$XDG_RUNTIME_DIR/lt48d` (memory only without it: each connection reads the EEPROM again) | `--image-dir DIR` |
+
+- **Stopping:** SIGTERM, SIGINT or SIGHUP: each connection process leaves
+  the mode and releases its adapter, then the server ends with exit code
+  0 (also after `--idle-exit`). Give it a few seconds. A non-zero exit
+  code means it could not start (1) or was given wrong options (2).
+- **Processes:** one listener and a process per connection (`ps` shows
+  what each does); a manager should treat the listener as the service
+  and stop it, not each process.
+- **Access:** the user it runs as needs the adapter (step 3 of
+  `docs/linux.md`: a udev rule for group `plugdev`; on systems without
+  that group, or with mdev instead of udev, the same in their terms) and
+  the extension's hex file (`--extension`). Relative paths are taken from
+  the folder it was started in.
+
+How some managers map onto this (only systemd and the SysV script are
+tried; the rest is what each documents):
+
+| Manager | Runs `lt48d` with |
+|---|---|
+| systemd, socket activation | `lt48d.socket` + `lt48d.service`; the shipped unit keeps it running; add `--idle-exit 600` to `ExecStart` to let it end when unused |
+| SysV init | `--daemon --pidfile ... --user ... --image-dir ...` (`lt48d.init`) |
+| OpenRC (Alpine, Gentoo) | foreground with `--syslog`, and `command_background`, `command_user`, `pidfile` in its script; or `supervisor=supervise-daemon` |
+| runit, s6, dinit | foreground, stderr to the manager's logger; s6 `notification-fd` or dinit `ready-notification = pipefd:N` with `--ready-fd N` |
+| inetd, xinetd | a `stream tcp wait` service on 127.0.0.1:14848 with `--inetd --idle-exit SECONDS`: started at the first connection |
 
 ## The application under Wine (experimental)
 

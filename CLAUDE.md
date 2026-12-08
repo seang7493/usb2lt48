@@ -867,8 +867,9 @@ can hang until the adapter is unplugged.
   a main step (Wine's winemenubuilder wrote it again); full paths for the
   unit files; `u48burnerd.service` upgrade note. lt48d stops cleanly on
   SIGHUP. Open: one hang closing the first copy after a second copy's
-  Abort (IN pipe errors, not reproduced with `-v`); lt48d idle exit and a
-  bundled extension (ideas). Uninstall now removes Wine's menu entry
+  Abort (IN pipe errors, not reproduced with `-v`); a bundled extension
+  in lt48d (idea). Idle exit: an option since 2026-12-08, `lt48d.service`
+  stays always-on (owner). Uninstall now removes Wine's menu entry
   (its `MenuFiles` records, the desktop icon, the empty USB2LT48 menu
   folder; findings, "Uninstall removes Wine's menu entry"; tried under
   WSL, not on the native PC).
@@ -899,7 +900,11 @@ can hang until the adapter is unplugged.
   `--syslog`, `--user`, `--image-dir`, and `server/lt48d.init` (SysV,
   system-wide as `LT48D_USER`). Tried under WSL as an ordinary user;
   not as root, on a SysV system or with the adapter (findings, same
-  title).
+  title). Then (owner: no script per system, a daemon any script can
+  drive) `--inetd` (socket on stdin, "wait" service), `--idle-exit
+  SECONDS`, `--ready-fd N`; `server/README.md`, "Service managers",
+  maps systemd, SysV, OpenRC, runit, s6, dinit and inetd onto them.
+  Tried under WSL with an inetd stand-in and `systemd-socket-activate`.
 
 ## Next steps
 

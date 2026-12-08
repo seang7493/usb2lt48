@@ -46,7 +46,7 @@
  *
  * Usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]
  *              [--daemon] [--pidfile FILE] [--syslog] [--user NAME]
- *              [--image-dir DIR]
+ *              [--image-dir DIR] [--inetd] [--idle-exit SECONDS] [--ready-fd N]
  *   --resume-wait: how long a transfer waits for an adapter that dropped
  *   out, to carry on with it (default 3000 ms; usbipd under WSL is slower)
  * For init systems other than systemd (a SysV init script: lt48d.init):
@@ -65,6 +65,15 @@
  *   --image-dir  the folder for the EEPROM images (default
  *                $XDG_RUNTIME_DIR/lt48d; without either, memory only:
  *                each connection reads the EEPROM again)
+ *   --inetd      takes the listening socket from stdin, as inetd and
+ *                xinetd pass it to a "wait" service; logs to syslog
+ *   --idle-exit  exits cleanly once no connection has been served for
+ *                SECONDS; for a socket that systemd or inetd holds, which
+ *                then starts it again for the next connection (with its
+ *                own socket, nothing would)
+ *   --ready-fd   once listening, writes a newline to fd N and closes it
+ *                (readiness for s6's notification-fd, dinit's pipefd)
+ * server/README.md, "Service managers", says what each manager needs.
  * Build (from the repository root, Linux):
  *   gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common
  *       -o /tmp/usb2lt48/lt48d server/lt48d.c shim/u48_session.c
@@ -862,6 +871,17 @@ static void stop_children(void)
     }
 }
 
+/* is_listening - 1 if fd is a listening stream socket. */
+static int is_listening(int fd)
+{
+    int type = 0, listening = 0;
+    socklen_t len = sizeof type;
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) != 0) return 0;
+    len = sizeof listening;
+    if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &listening, &len) != 0) return 0;
+    return type == SOCK_STREAM && listening;
+}
+
 /* systemd_socket - the listening socket systemd passed (socket activation:
    LISTEN_PID is this process, LISTEN_FDS 1, the socket is fd 3), or -1 if
    none was passed. The variables are removed, so the connection processes
@@ -870,8 +890,7 @@ static void stop_children(void)
 static int systemd_socket(void)
 {
     const char *pid = getenv("LISTEN_PID"), *fds = getenv("LISTEN_FDS");
-    int n, type = 0, listening = 0;
-    socklen_t len;
+    int n;
     if (!pid || !fds || strtol(pid, NULL, 10) != (long)getpid()) return -1;
     n = atoi(fds);
     unsetenv("LISTEN_PID");
@@ -881,16 +900,57 @@ static int systemd_socket(void)
         log_line("systemd passed %d sockets; expected 1 (one ListenStream in lt48d.socket)\n", n);
         return -1;
     }
-    len = sizeof type;
-    getsockopt(3, SOL_SOCKET, SO_TYPE, &type, &len);
-    len = sizeof listening;
-    getsockopt(3, SOL_SOCKET, SO_ACCEPTCONN, &listening, &len);
-    if (type != SOCK_STREAM || !listening) {
+    if (!is_listening(3)) {
         log_line("the socket systemd passed is not a listening stream socket\n");
         return -1;
     }
     fcntl(3, F_SETFD, FD_CLOEXEC);
     return 3;
+}
+
+/* inetd_socket - --inetd: the listening socket inetd or xinetd passed on
+   stdin (a "wait" service: inetd listens again once the server has
+   ended). It is moved off fd 0, and stdin, stdout and stderr (inetd
+   points all three at the socket) go to /dev/null; the caller logs to
+   syslog. Returns the socket, or -1 with a message on stderr if fd 0 is
+   not a listening stream socket. */
+static int inetd_socket(void)
+{
+    int s, null;
+    if (!is_listening(0)) {
+        fprintf(stderr, "lt48d: --inetd: stdin is not a listening stream socket "
+                        "(the service must be \"wait\", not \"nowait\")\n");
+        return -1;
+    }
+    s = fcntl(0, F_DUPFD_CLOEXEC, 3);
+    null = open("/dev/null", O_RDWR);
+    if (s < 0 || null < 0) {
+        perror("lt48d: --inetd");
+        return -1;
+    }
+    dup2(null, 0);
+    dup2(null, 1);
+    dup2(null, 2);
+    if (null > 2) close(null);
+    return s;
+}
+
+/* serving - how many connection processes are running. */
+static int serving(void)
+{
+    int i, n = 0;
+    for (i = 0; i < MAX_CLIENTS; i++)
+        if (children[i]) n++;
+    return n;
+}
+
+/* signal_ready - --ready-fd: a newline written to fd, which is then
+   closed (the s6 notification-fd and dinit pipefd convention). */
+static void signal_ready(int fd)
+{
+    if (fd < 0) return;
+    if (write(fd, "\n", 1) != 1) log_line("--ready-fd %d: write failed (%s)\n", fd, strerror(errno));
+    close(fd);
 }
 
 /* become_user - started as root: takes on user name's IDs and groups
@@ -974,7 +1034,9 @@ int main(int argc, char **argv)
 {
     struct sockaddr_in a;
     struct sigaction sa;
-    int port = DEFAULT_PORT, s, one = 1, i, daemon_mode = 0;
+    int port = DEFAULT_PORT, s, one = 1, i, daemon_mode = 0, inetd = 0, idle_exit_s = 0;
+    int ready_fd = -1, was_serving = 0;
+    double last_busy;
     const char *pidfile = NULL, *user = NULL, *image_dir = NULL;
     char where[80], folder[PATH_MAX];
 
@@ -1001,12 +1063,20 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--pidfile") && i + 1 < argc) pidfile = argv[++i];
         else if (!strcmp(argv[i], "--user") && i + 1 < argc) user = argv[++i];
         else if (!strcmp(argv[i], "--image-dir") && i + 1 < argc) image_dir = argv[++i];
+        else if (!strcmp(argv[i], "--inetd")) inetd = use_syslog = 1;
+        else if (!strcmp(argv[i], "--idle-exit") && i + 1 < argc) idle_exit_s = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--ready-fd") && i + 1 < argc) ready_fd = atoi(argv[++i]);
         else {
             fprintf(stderr, "usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]\n"
                             "             [--daemon] [--pidfile FILE] [--syslog] [--user NAME]\n"
-                            "             [--image-dir DIR]\n");
+                            "             [--image-dir DIR] [--inetd] [--idle-exit SECONDS]\n"
+                            "             [--ready-fd N]\n");
             return 2;
         }
+    }
+    if (inetd && daemon_mode) {
+        fprintf(stderr, "lt48d: --inetd and --daemon do not go together (inetd waits for it)\n");
+        return 2;
     }
     if (user && !become_user(user)) return 1;
     hex_path = absolute(hex_path);      /* --daemon works in / */
@@ -1022,13 +1092,14 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     u48_log = log_line;          /* the session's lines end in a newline */
 
-    s = getenv("LISTEN_FDS") ? systemd_socket() : -1;
+    if (inetd && (s = inetd_socket()) < 0) return 1;
+    if (!inetd) s = getenv("LISTEN_FDS") ? systemd_socket() : -1;
     if (s >= 0) {
         socklen_t len = sizeof a;
         memset(&a, 0, sizeof a);
         getsockname(s, (struct sockaddr *)&a, &len);
-        snprintf(where, sizeof where, "%s:%u (socket from systemd)", inet_ntoa(a.sin_addr),
-                 ntohs(a.sin_port));
+        snprintf(where, sizeof where, "%s:%u (socket from %s)", inet_ntoa(a.sin_addr),
+                 ntohs(a.sin_port), inetd ? "inetd" : "systemd");
     } else {
         s = socket(AF_INET, SOCK_STREAM, 0);
         if (s < 0) { perror("lt48d: socket"); return 1; }
@@ -1055,7 +1126,11 @@ int main(int argc, char **argv)
         set_title(NULL, "lt48d: listening on %s", where);
         log_line("%s listening on %s, extension %s, EEPROM images %s\n", SERVER_NAME, where,
                  hex_path, folder[0] ? folder : "in memory only (no XDG_RUNTIME_DIR)");
+        if (idle_exit_s > 0)
+            log_line("exits after %d s without a connection (--idle-exit)\n", idle_exit_s);
     }
+    signal_ready(ready_fd);
+    last_busy = now_ms();
 
     /* Each connection is served by a process of its own, so a second
        client is answered at once (IN_USE from claim when the adapter is
@@ -1069,6 +1144,28 @@ int main(int argc, char **argv)
         int fd, slot;
         pid_t pid;
         if (child_ended) reap();
+        if (idle_exit_s > 0) {
+            /* --idle-exit: while no connection is served, wait for one at
+               most until idle_exit_s after the last one ended. Whoever
+               passed the socket (systemd, inetd) keeps listening and starts
+               the server again for the next connection. */
+            int busy = serving() > 0;
+            if (busy || was_serving) last_busy = now_ms();
+            was_serving = busy;
+            if (!busy) {
+                double left = last_busy + idle_exit_s * 1000.0 - now_ms();
+                struct pollfd p;
+                int ready;
+                if (left <= 0) {
+                    log_line("no connection for %d s: exiting (--idle-exit)\n", idle_exit_s);
+                    break;
+                }
+                p.fd = s;
+                p.events = POLLIN;
+                ready = poll(&p, 1, left > 60000 ? 60000 : (int)left);
+                if (ready <= 0) continue;       /* time up, or a signal: look again */
+            }
+        }
         fd = accept(s, (struct sockaddr *)&peer, &len);
         if (fd < 0) {
             if (errno == EINTR) continue;
