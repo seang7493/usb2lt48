@@ -14,6 +14,9 @@ To update, run the new setup over the installed version.
 - **Several adapters.** Each installed application remembers its adapter and
   uses the same one the next time. An adapter without a USB serial number is
   remembered by its USB port.
+- **Programming tried.** DataMan-48 on Windows 10 programmed and verified
+  an SST 29EE010 flash chip (128 KB of random data). Other kinds of
+  device are still untried: start with one you can afford to lose.
 - **Linux, under Wine (experimental).** The Windows application runs under
   Wine with the shim, and reaches the adapter through `lt48d`, a small
   program on the Linux side that drives the adapter through libusb

@@ -821,6 +821,11 @@ can hang until the adapter is unplugged.
   findings keep the old names in entries before this date. Wire-level
   names (methods, fields) did not change.
 
+- **First device programmed** (2026-12-08, owner): DataMan-48 on
+  Windows 10 through the DLL programmed and verified an SST PH29EE010
+  (as SST 29EE010) with 131,072 bytes of seeded random data, under
+  ~10 s; only the chip's usual ID mismatch warning. Findings, same
+  title.
 - **Process titles for lt48d** (2026-12-08): the listener shows
   `lt48d: listening on ADDRESS`, each connection process (comm
   `lt48d-conn`) `lt48d: ADAPTER for CLIENT (PEER)`, "no adapter" until a
@@ -858,7 +863,8 @@ can hang until the adapter is unplugged.
    7.2/7.3: done (cable checks, 12 h stress run on v0.14 over 1.8 m).
    Hub, other USB traffic and CPU load: not run (owner: outside our
    control). More of the application
-   through the shim (owner runs it): programming a device. The XP build
+   through the shim (owner runs it): programming a device: done once
+   (2026-12-08, below); EPROMs, MCUs and under Wine not yet. The XP build
    is made and checked (2026-11-30), not yet run on XP.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: an unrecoverable USB fault looks to the

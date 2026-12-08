@@ -23,7 +23,7 @@ guess. Reports of what worked and what did not are welcome.
 Not tried yet anywhere on Linux:
 - Linux in a virtual machine of its own.
 - Distributions other than Ubuntu 26.04, and Wine versions other than 10.0.
-- Programming a device (not tried on Windows either).
+- Programming a device (done once on Windows: a flash chip, DataMan-48).
 - Two copies of the application at once since `lt48d` 0.2: the second
   one should say the programmer is in use (see "If something goes
   wrong").

@@ -2,7 +2,7 @@
 
 Status: written 2026-11-24, before anything was built. Layers 1 to 4 and the
 tests of sections 7.1 to 7.4 have since been built and run; the results are in
-`usb2lpt-findings.md`. Not run: USB hubs, CPU load, programming a device, Windows XP and 11.
+`usb2lpt-findings.md`. Not run: USB hubs, CPU load, Windows XP and 11. Programming: one flash chip so far (findings, 2026-12-08).
 
 ## 1. The problem
 

@@ -7,8 +7,9 @@ adapter (Cypress FX2LP, CY7C68013A) and a custom open-collector driver board.
 
 > Status: release 1.0 ([release notes](docs/release-notes.md)). Working with
 > the real LT48, with the DataMan-48 and AEC versions of the 4.67 software.
-> Programming a device has not been tried yet:
-> that needs beta testers with devices to program. The Windows XP build
+> One device has been programmed and verified (an SST 29EE010 flash chip,
+> DataMan-48 on Windows 10); other kinds of device need beta testers with
+> devices to program. The Windows XP build
 > is made and checked, but not yet tried on XP. Public domain (CC0-1.0,
 > see [License](#license)).
 
@@ -74,7 +75,7 @@ The names used in this project's documents, code and messages:
 | Firmware extension | v0.27: the byte handshake with the LT48 on the pins, pin delays trimmed after scope measurements, a faster assertion-test loop, a CRC check of its own code, a check for lost USB packets, hard reset of the LT48 through nReset followed by a soft reset, a power-good hold after the LT48 is switched on, the adapter's LEDs kept working. Stress runs over 1.8 m, every byte checked, no failures: 12 hours (v0.14, 3.45 billion strobes) and 8 hours (v0.26, 3.83 billion) |
 | Shim DLL | Written (`shim/`): all transfer types, matched against a reference model of the old driver in 270,000 random transfers. Runs the DataMan-48 and AEC software with the real LT48; DataMan-48 has read an EEPROM. Loads the extension itself, resets the LT48, reconnects after an unplug, keeps two programs off the same adapter. Works at USB high and full speed |
 | Tools | Setup that installs the application from its original installer with the shim; LT48 debugging tool; loader, stress tests, probe, timing sweep (see the layout below) |
-| Tests | Emulator, reference model, stress and pin timing tests done (`docs/notes/test-plan.md`). Still to do: programming a device, Windows XP, Windows 11 |
+| Tests | Emulator, reference model, stress and pin timing tests done (`docs/notes/test-plan.md`). Still to do: programming more kinds of device, Windows XP, Windows 11 |
 
 ## Getting the hardware
 

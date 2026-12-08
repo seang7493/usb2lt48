@@ -3314,3 +3314,19 @@ range and below Windows' and macOS' (49152..65535), and unassigned at
 IANA (free block 14501..14935). Entries above this one keep 48480 as it
 was at the time. Under WSL: `lt48d` on its default port,
 `test_server_protocol` (its default) all pass, 20 s of LT48 stress clean.
+
+## First device programmed through the shim (2026-12-08)
+
+The owner programmed and verified a whole chip: Windows 10, DataMan-48
+(4.67) through the DLL on local USB, an SST PH29EE010 (128 KB flash)
+selected as SST 29EE010. The data was 131,072 bytes of pseudo-random
+noise (Python `random.Random(20261208)`, one `getrandbits(8)` per byte;
+16-bit byte sum CA46h, SHA-256 a1a2f1b7...ad5860), so a lost, doubled or
+shifted byte anywhere would have failed the verify. Program and verify
+together took under about 10 s (not timed). The application warned of
+an ID mismatch, as on the reads of this chip before: the chip's and the
+application's matter, not this project's (owner). The chip held an Award
+BIOS image before (read earlier, also through the shim).
+
+Not tried yet: programming on Linux (under Wine through the LT48 server),
+other device kinds (EPROMs with their programming voltages, MCUs).

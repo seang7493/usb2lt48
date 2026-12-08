@@ -408,8 +408,11 @@ unchanged after a timeout.
 
 ## Not tried yet
 
-- Programming a device. DataMan-48 finds the programmer through the shim and
-  has read an EEPROM.
+- Programming more kinds of device. DataMan-48 has read an EEPROM, and
+  programmed and verified an SST 29EE010 flash chip with random data
+  (Windows 10, 2026-12-08; findings, "First device programmed through the
+  shim"). Not yet: EPROMs with their programming voltages, MCUs, and
+  programming under Wine.
 - Windows XP: the XP build (`tools\build_xp.cmd`, output in `build\xp\`) is
   checked with `tools/check_xp.py` and passes the tests on Windows 10, but has
   not been run on XP.

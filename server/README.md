@@ -72,7 +72,7 @@ The user's guide, with every step and what is untried:
 `docs/linux.md`. How DataMan-48 was run with the real LT48 (Wine 10.0, Ubuntu 26.04 under
 WSL2; findings, "The application under Wine"), and LabTool-48 on native
 Linux (findings, "LabTool-48 on native Linux"). Not tried yet for
-programming a device.
+programming a device (done once on Windows, local USB).
 
 1. **Access to the adapter without root**: a udev rule, then attach or
    plug the adapter again. The user must be in the `plugdev` group.
