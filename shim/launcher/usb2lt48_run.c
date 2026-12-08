@@ -17,8 +17,8 @@
  *     --capture FILE  write a capture (pcapng) of everything the program
  *              asks the driver and what comes back (USB2LT48_CAPTURE)
  *     --server HOST[:PORT]  reach the adapter through an LT48 server (lt48d)
- *              at HOST, port 48480 unless given; --server local: this PC's
- *              USB. Default: local, or the LT48 server at 127.0.0.1:48480 under
+ *              at HOST, port 14848 unless given; --server local: this PC's
+ *              USB. Default: local, or the LT48 server at 127.0.0.1:14848 under
  *              Wine (USB2LT48_SERVER)
  *     --passthrough  take nothing over: the program uses the real
  *              WinDriver driver (a PC with the original driver and a

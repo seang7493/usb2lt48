@@ -13,7 +13,7 @@
  * TT, out_data of the wrong length, list_adapters and status while
  * claimed, abort, and enter in loopback.
  *
- * Usage: test_server_protocol [PORT]   (default 48480)
+ * Usage: test_server_protocol [PORT]   (default 14848)
  */
 #include "u48_msgpack.h"
 #include "usb2lpt_dev_linux.h"
@@ -27,7 +27,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-static int port = 48480, checks, failures;
+static int port = 14848, checks, failures;
 static uint32_t next_msgid = 1;
 
 static void check(int ok, const char *what)

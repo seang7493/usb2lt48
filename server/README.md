@@ -12,7 +12,7 @@ core and session (`shim/u48_core.c`, `shim/u48_session.c`) over libusb
 Linux only for now; a Windows build would be the LT48 service. The name is
 the owner's (2026-12-08; first `u48usbd`, "the helper", then `u48burnerd`,
 "the burner", a word now kept for the programmer itself). The port is
-T.B.D. in the draft, 48480 a working value.
+14848, as in the draft.
 
 ## Files
 
@@ -27,7 +27,7 @@ T.B.D. in the draft, 48480 a working value.
 
 The LT48 stress test runs through the server with `test_shim_stress
 --server PORT` (`shim/test/test_shim_stress.c`, Linux build). The shim DLL
-is a client too: under Wine it reaches the server at 127.0.0.1:48480 by
+is a client too: under Wine it reaches the server at 127.0.0.1:14848 by
 itself, and on Windows with `USB2LT48_SERVER`.
 
 Run the server without `-v` for timing: `-v` logs two lines per request,
@@ -38,7 +38,7 @@ Each connection is served by a process of its own. `ps`, `top` and
 `systemctl --user status lt48d` show what each one does, for example:
 
 ```
-lt48d       lt48d: listening on 127.0.0.1:48480
+lt48d       lt48d: listening on 127.0.0.1:14848
 lt48d-conn  lt48d: usb-1-1 for usb2lt48.dll 1.0.N in LT48WDR.exe (127.0.0.1:53998)
 ```
 
@@ -58,8 +58,8 @@ gcc $F -o /tmp/usb2lt48/test_msgpack server/test/test_msgpack.c tools/common/u48
 gcc $F -o /tmp/usb2lt48/test_server_protocol server/test/test_server_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
 
 /tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops)
-/tmp/usb2lt48/test_shim_stress --server 48480 --seconds 60   (ZIF socket empty)
-/tmp/usb2lt48/test_server_protocol 48480                     (adapter free)
+/tmp/usb2lt48/test_shim_stress --server 14848 --seconds 60   (ZIF socket empty)
+/tmp/usb2lt48/test_server_protocol 14848                     (adapter free)
 ```
 
 `/tmp` in WSL's Ubuntu is a tmpfs, emptied when WSL stops the distribution
@@ -93,7 +93,7 @@ programming a device.
    was started with `wine` through the launcher named after the
    application; `usb2lt48_run.exe` from the tools does the same for an
    unpacked folder. Under Wine the shim uses the server at
-   127.0.0.1:48480 by itself (`USB2LT48_SERVER` or the launcher's
+   127.0.0.1:14848 by itself (`USB2LT48_SERVER` or the launcher's
    `--server` choose another). `usb2lt48_setup` itself also runs under
    Wine (`docs/linux.md`, step 5).
 

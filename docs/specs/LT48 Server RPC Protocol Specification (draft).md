@@ -84,7 +84,7 @@ Types and encodings:
 
 ## 3. Connection
 
-- TCP. Port T.B.D. The server listens on 127.0.0.1 only, unless it is
+- TCP, port 14848. The server listens on 127.0.0.1 only, unless it is
   configured to listen on other addresses (`broader-platform-support.md`,
   "Over the network": security).
 - The messages follow one another on the connection with nothing in
@@ -537,7 +537,6 @@ T.B.D.:
 
 ## 8. Open points
 
-- The TCP port.
 - Whether a failed transfer should drop the requests queued behind it
   (pipelining clients).
 - Detecting a dead link, and how long the server keeps the LT48 powered

@@ -161,7 +161,7 @@ winetricks -q mfc42
    ~/usb2lt48-run/lt48d --extension ~/usb2lt48-run/usb2lt48.hex
    ```
 
-   It waits for the application on 127.0.0.1, port 48480; Ctrl+C stops it.
+   It waits for the application on 127.0.0.1, port 14848; Ctrl+C stops it.
 
    An LT48 server started this way stops when you log out, so after every login
    it has to be started again, or the application says that no LT48 server
@@ -175,7 +175,7 @@ winetricks -q mfc42
    systemctl --user enable --now lt48d.socket
    ```
 
-   systemd then listens on port 48480 from every login and starts the LT48
+   systemd then listens on port 14848 from every login and starts the LT48
    server with the first connection; it runs the same command as above,
    from `~/usb2lt48-run/` (edit `ExecStart` in the copied
    `lt48d.service` if yours is elsewhere). Its log: `journalctl --user -u

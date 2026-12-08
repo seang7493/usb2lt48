@@ -15,7 +15,7 @@
 Description=LT48 server (lt48d) socket: starts it when the application connects
 
 [Socket]
-ListenStream=127.0.0.1:48480
+ListenStream=127.0.0.1:14848
 
 [Install]
 WantedBy=sockets.target

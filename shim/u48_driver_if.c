@@ -24,7 +24,7 @@
  * USB2LPT.SYS), or an LT48 server reached over the LT48 Server RPC Protocol
  * (server/u48_client.c; lt48d next to the adapter). The environment
  * variable USB2LT48_SERVER chooses: HOST or HOST:PORT for an LT48 server, "local"
- * for USB. Without it: the LT48 server at 127.0.0.1:48480 under Wine (which has
+ * for USB. Without it: the LT48 server at 127.0.0.1:14848 under Wine (which has
  * no USB2LPT.SYS), USB otherwise.
  */
 #include "u48_driver_if.h"
@@ -167,7 +167,7 @@ static U48Usb *usb;
 static U48Session session;
 
 /* The remote back end: an LT48 server (see the top of this file) */
-#define SERVER_DEFAULT_PORT 48480
+#define SERVER_DEFAULT_PORT 14848
 static int use_server;              /* chosen in u48_driver_if_init */
 static char server_host[256];
 static int server_port;

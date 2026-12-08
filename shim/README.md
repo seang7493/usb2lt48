@@ -62,9 +62,9 @@ shows where it waits: the first line's time is what came before the DLL
 The session runs either here, over this PC's USB (`u48_usb.c` and
 USB2LPT.SYS), or in an LT48 server (`lt48d`, `server/README.md`) that the
 DLL reaches over the LT48 Server RPC Protocol (TCP). `USB2LT48_SERVER`
-chooses: `HOST`, `HOST:PORT` or `[IPV6]:PORT` for an LT48 server (port 48480 if
+chooses: `HOST`, `HOST:PORT` or `[IPV6]:PORT` for an LT48 server (port 14848 if
 not given), `local` for USB; the launcher's `--server` sets it. Without
-it the DLL uses the LT48 server at 127.0.0.1:48480 under Wine (which has no
+it the DLL uses the LT48 server at 127.0.0.1:14848 under Wine (which has no
 USB2LPT.SYS; ntdll's `wine_get_version` tells) and USB otherwise.
 
 With an LT48 server, KP_OPEN sends hello, claim and enter (with the LT48 reset
@@ -96,7 +96,7 @@ Retry, a box says the link was interrupted and recovered. After Ignore,
 transfers fail at once without asking until one runs again.
 
 `test_shim_hw.exe` and `test_shim_stress.exe` go through the DLL, so they
-try an LT48 server too: `set USB2LT48_SERVER=127.0.0.1:48480` on Windows, or
+try an LT48 server too: `set USB2LT48_SERVER=127.0.0.1:14848` on Windows, or
 just run them under Wine.
 
 ## Capture files

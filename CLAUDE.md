@@ -675,19 +675,21 @@ can hang until the adapter is unplugged.
   LT48 Server RPC Protocol draft 0.4 (owner: a transfer's result carries only
   the fields it wrote, marked by the core in `U48Transfer.written` and
   checked by `test_shim`; ReturnData as its byte; no output-only fields in
-  requests), MessagePack-RPC on 127.0.0.1:48480
+  requests), MessagePack-RPC on 127.0.0.1:14848
   (name: owner's, 2026-12-08; first `u48usbd`, "the helper", then
-  `u48burnerd`, "the burner", now the word for the programmer; port a
-  working value), our own codec
+  `u48burnerd`, "the burner", now the word for the programmer; port
+  14848 since 2026-12-08, owner: was 48480, inside Linux's range for
+  outgoing ports (32768..60999); 14848 is below every system's range and
+  unassigned at IANA), our own codec
   (`tools/common/u48_msgpack.c`), one client and one thread (forks
-  per connection since 0.2, below; unplugs: below). `test_shim_stress --server 48480`: 10 min,
+  per connection since 0.2, below; unplugs: below). `test_shim_stress --server 48480` (then the port): 10 min,
   38.4 million strobes, no failures (60 s again on 0.4);
   `test_server_protocol` 30 checks pass.
 - **The shim's remote back end** (2026-12-06, `shim/README.md`, "Two
   back ends"): the DLL reaches an LT48 server through `server/u48_client.c`
   (Winsock, XP imports reviewed: ws2_32 by ordinal). `USB2LT48_SERVER`
   = HOST[:PORT] or `local` (launcher `--server`); unset: the LT48 server at
-  127.0.0.1:48480 under Wine, USB otherwise. `test_shim_hw` and 60 s of
+  127.0.0.1:14848 under Wine, USB otherwise. `test_shim_hw` and 60 s of
   LT48 stress pass through the LT48 server from Windows and under Wine
   (echo38 ~14.5 us per strobe); 10 min under Wine: 31.2 million strobes,
   no failures; local USB unchanged. Run the LT48 server
@@ -826,7 +828,7 @@ can hang until the adapter is unplugged.
   `prctl(PR_SET_NAME)`). Seen with `ps` under WSL during a stress run;
   `systemctl --user status` not looked at.
 - **Socket activation for lt48d** (2026-12-08): `server/lt48d.socket`
-  (ListenStream 127.0.0.1:48480) starts `lt48d.service` at the first
+  (ListenStream 127.0.0.1:14848) starts `lt48d.service` at the first
   connection; lt48d takes fd 3 when LISTEN_PID/LISTEN_FDS name it
   (`systemd_socket`, no libsystemd) and binds its own socket otherwise.
   Tried under WSL with a test copy of the units: the service inactive

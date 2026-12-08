@@ -3302,3 +3302,15 @@ Why it matters: a map from the application's port choice to an adapter
 (LPT buttons by number, "IO port" by the typed address) would let a
 user pick between several adapters from the application's own dialog.
 An idea, not decided: `lpt-port-map.md`.
+
+## The LT48 server's port: 14848 (2026-12-08)
+
+Owner's decision. The working value 48480 was unassigned at IANA but
+inside Linux's default range for the local ports of outgoing
+connections (`/proc/sys/net/ipv4/ip_local_port_range`: 32768..60999):
+a local connection over 127.0.0.1 holding 48480 at the moment `lt48d`
+or `lt48d.socket` binds would make the bind fail. 14848 is below that
+range and below Windows' and macOS' (49152..65535), and unassigned at
+IANA (free block 14501..14935). Entries above this one keep 48480 as it
+was at the time. Under WSL: `lt48d` on its default port,
+`test_server_protocol` (its default) all pass, 20 s of LT48 stress clean.

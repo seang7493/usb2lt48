@@ -33,7 +33,8 @@
  * "lt48d: ADAPTER for CLIENT (PEER)", ADAPTER "no adapter" until a claim;
  * its short name (comm) is lt48d-conn.
  *
- * The port is T.B.D. in the draft: 48480 is a working value. Listens on
+ * Port 14848 (draft: below the ports systems give outgoing connections,
+ * unassigned at IANA). Listens on
  * 127.0.0.1 only. Started by systemd socket activation (lt48d.socket), it
  * takes the listening socket systemd passes (LISTEN_PID, LISTEN_FDS: fd 3)
  * and --port does nothing; started any other way it opens its own.
@@ -72,7 +73,7 @@
 #define PROTOCOL_MAJOR 0
 #define PROTOCOL_MINOR 4
 #define SERVER_NAME "lt48d 0.2 (first cut)"
-#define DEFAULT_PORT 48480              /* T.B.D. in the draft */
+#define DEFAULT_PORT 14848              /* the draft's port */
 #define FIRST_MESSAGE_MAX 65536         /* until hello is answered (draft 3) */
 #define OWN_MAX_MESSAGE (1u << 20)      /* what this server accepts after hello */
 #define MIN_MAX_MESSAGE 131072          /* the least a client may give (draft 5.1) */
