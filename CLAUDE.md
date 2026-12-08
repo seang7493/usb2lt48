@@ -819,6 +819,12 @@ can hang until the adapter is unplugged.
   findings keep the old names in entries before this date. Wire-level
   names (methods, fields) did not change.
 
+- **Process titles for lt48d** (2026-12-08): the listener shows
+  `lt48d: listening on ADDRESS`, each connection process (comm
+  `lt48d-conn`) `lt48d: ADAPTER for CLIENT (PEER)`, "no adapter" until a
+  claim (`set_title`: argv and environ space, environ copied first;
+  `prctl(PR_SET_NAME)`). Seen with `ps` under WSL during a stress run;
+  `systemctl --user status` not looked at.
 - **Socket activation for lt48d** (2026-12-08): `server/lt48d.socket`
   (ListenStream 127.0.0.1:48480) starts `lt48d.service` at the first
   connection; lt48d takes fd 3 when LISTEN_PID/LISTEN_FDS name it

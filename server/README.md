@@ -34,6 +34,18 @@ Run the server without `-v` for timing: `-v` logs two lines per request,
 which costs milliseconds per call when the log is on a slow file system
 (`/mnt/c` under WSL).
 
+Each connection is served by a process of its own. `ps`, `top` and
+`systemctl --user status lt48d` show what each one does, for example:
+
+```
+lt48d       lt48d: listening on 127.0.0.1:48480
+lt48d-conn  lt48d: usb-1-1 for usb2lt48.dll 1.0.N in LT48WDR.exe (127.0.0.1:53998)
+```
+
+A connection shows "no adapter" until its client claims one. The title
+uses the space of the original arguments and environment, so a server
+started with an almost empty environment may show it cut short.
+
 ## Build and run (Ubuntu, from the repository root)
 
 ```

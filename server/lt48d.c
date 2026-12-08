@@ -28,6 +28,11 @@
  * - transfer returns exactly the result fields the core marks as
  *   written (U48Transfer.written; draft 0.4).
  *
+ * Process titles (ps, top, systemctl --user status lt48d): the listener
+ * shows "lt48d: listening on ADDRESS", each connection's process
+ * "lt48d: ADAPTER for CLIENT (PEER)", ADAPTER "no adapter" until a claim;
+ * its short name (comm) is lt48d-conn.
+ *
  * The port is T.B.D. in the draft: 48480 is a working value. Listens on
  * 127.0.0.1 only. Started by systemd socket activation (lt48d.socket), it
  * takes the listening socket systemd passes (LISTEN_PID, LISTEN_FDS: fd 3)
@@ -58,6 +63,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -104,6 +110,54 @@ typedef struct {
     int last_rc;                    /* the last FX2 ReturnCode other than SUCCESS, or -1 */
     unsigned long transfers, errors;
 } Conn;
+
+/* ---- Process title ---------------------------------------------------------------- */
+/* The title ps shows is the memory of the original arguments; the
+   environment strings follow them, so they are copied elsewhere first and
+   their space is used too (as other daemons do). /proc/PID/environ then
+   shows the title's leftovers. */
+extern char **environ;
+static char *title_area;                /* argv[0]: the start of the arguments */
+static size_t title_size;               /* contiguous bytes from there */
+
+/* title_init - frees the argument and environment space for set_title.
+   The caller must have copied every argv string it keeps (they are
+   overwritten). Out of memory: titles stay as they are. */
+static void title_init(int argc, char **argv)
+{
+    char *end, **copy;
+    int i, n;
+    if (argc < 1 || !argv[0]) return;
+    end = argv[0] + strlen(argv[0]);
+    for (i = 1; i < argc; i++)
+        if (argv[i] == end + 1) end = argv[i] + strlen(argv[i]);
+    for (n = 0; environ[n]; n++) {}
+    copy = malloc((n + 1) * sizeof *copy);
+    if (!copy) return;
+    for (i = 0; i < n; i++) {
+        if (environ[i] == end + 1) end = environ[i] + strlen(environ[i]);
+        if ((copy[i] = strdup(environ[i])) == NULL) return;
+    }
+    copy[n] = NULL;
+    environ = copy;
+    title_area = argv[0];
+    title_size = (size_t)(end - argv[0]) + 1;
+}
+
+/* set_title - the process's title (cut to the space there is) and short
+   name (comm: at most 15 characters). */
+static void set_title(const char *comm, const char *format, ...)
+{
+    va_list ap;
+    size_t used;
+    if (comm) prctl(PR_SET_NAME, comm, 0, 0, 0);
+    if (!title_area) return;
+    va_start(ap, format);
+    vsnprintf(title_area, title_size, format, ap);
+    va_end(ap);
+    used = strlen(title_area);
+    memset(title_area + used, 0, title_size - used);
+}
 
 /* ---- Log ------------------------------------------------------------------------ */
 static void log_line(const char *format, ...)
@@ -209,6 +263,13 @@ static int adapter_ready(Conn *c, uint32_t msgid, int *ok)
     return 1;
 }
 
+/* conn_title - a connection's process title: its adapter, client, peer. */
+static void conn_title(Conn *c)
+{
+    set_title(NULL, "lt48d: %s for %s (%s)", c->usb ? u48_usb_linux_instance(c->usb) : "no adapter",
+              c->client_name[0] ? c->client_name : "a client", c->peer);
+}
+
 /* ---- The adapter -------------------------------------------------------------------- */
 static void release_adapter(Conn *c)
 {
@@ -218,6 +279,7 @@ static void release_adapter(Conn *c)
     log_line("%s: released %s\n", c->peer, "the adapter");
     c->usb = NULL;
     c->entered = 0;
+    conn_title(c);
 }
 
 /* ---- Methods ------------------------------------------------------------------------ */
@@ -245,6 +307,7 @@ static int m_hello(Conn *c, uint32_t msgid, const MpVal *params)
     if (name && name->type == MP_STR)
         snprintf(c->client_name, sizeof c->client_name, "%.*s", (int)name->u.s.len, (const char *)name->u.s.p);
     log_line("%s: hello from \"%s\", max_message %u\n", c->peer, c->client_name, c->client_max);
+    conn_title(c);
 
     mp_w_init(&r);
     mp_w_map(&r, 4);
@@ -322,6 +385,7 @@ static int m_claim(Conn *c, uint32_t msgid, const MpVal *params)
     c->transfers = c->errors = 0;
     log_line("%s: claimed %s (extension %u.%u)\n", c->peer, u48_usb_linux_instance(c->usb),
              u48_usb_linux_extension_version(c->usb) >> 8, u48_usb_linux_extension_version(c->usb) & 0xFF);
+    conn_title(c);
     mp_w_init(&r);
     mp_w_map(&r, 1);
     mp_w_str(&r, "instance_id");
@@ -625,6 +689,8 @@ static void serve(int fd, const char *peer)
     c.last_rc = -1;
     snprintf(c.peer, sizeof c.peer, "%s", peer);
     log_line("%s: connected\n", c.peer);
+    set_title("lt48d-conn", "lt48d");
+    conn_title(&c);
 
     last_idle = now_ms();
     while (!stop_requested && !c.close_after) {
@@ -794,6 +860,19 @@ int main(int argc, char **argv)
     int port = DEFAULT_PORT, s, one = 1, i;
     char where[80];
 
+    /* the arguments are overwritten by the process title: keep copies */
+    {
+        char **copy = malloc((argc + 1) * sizeof *copy);
+        if (copy) {
+            for (i = 0; i < argc; i++)
+                if ((copy[i] = strdup(argv[i])) == NULL) break;
+            if (i == argc) {
+                copy[argc] = NULL;
+                title_init(argc, argv);
+                argv = copy;
+            }
+        }
+    }
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
@@ -841,6 +920,7 @@ int main(int argc, char **argv)
             snprintf(folder, sizeof folder, "%s/lt48d", run);
             u48_usb_linux_keep_images_in(folder);
         }
+        set_title(NULL, "lt48d: listening on %s", where);
         log_line("%s listening on %s, extension %s, EEPROM images %s%s\n", SERVER_NAME, where,
                  hex_path, run && *run ? run : "in memory only (no XDG_RUNTIME_DIR)",
                  run && *run ? "/lt48d" : "");
