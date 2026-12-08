@@ -31,11 +31,17 @@
  *   usb2lt48_setup --uninstall-from FOLDER PID
  *       Internal: the uninstall step proper, run from a temporary copy
  *       once process PID (the installed copy) has ended.
+ *   usb2lt48_setup --fix-wine-entries NAME DESKTOP PID
+ *       Internal, under Wine: once process PID (setup) has ended, puts
+ *       the Wine folder right in the menu entries Wine wrote for NAME's
+ *       shortcuts (DESKTOP 1: the desktop icon too); fix_wine_entries.
  *
  * Under Wine (Linux) it skips the USB2LPT driver check (the LT48 server
  * lt48d drives the adapter there, docs/linux.md) and words its
  * messages for Linux: paths as Linux paths, the applications menu, the
- * Wine folder.
+ * Wine folder. Wine may name its folder through a drive letter in the
+ * menu entries it writes for the shortcuts: setup puts that right
+ * (fix_wine_entries).
  *
  * Embedded resources (tools\build_setup.cmd): usb2lt48.dll and the
  * windowed build of shim\launcher\usb2lt48_run.c. The launcher, started
@@ -48,6 +54,7 @@
 #include "setup_resources.h"
 #include "usb2lpt_dev.h"
 #include <shlobj.h>
+#include <tlhelp32.h>
 #include <commdlg.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -276,6 +283,229 @@ static int make_shortcut(const char *link_path, const char *target, const char *
     }
     link->lpVtbl->Release(link);
     return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* Under Wine: the menu entries Wine writes for the shortcuts           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Saving a .lnk under Wine starts winemenubuilder.exe, which writes a
+ * .desktop file for it: the applications menu entry and, for a desktop
+ * shortcut, the desktop icon. Its Exec= line names the Wine folder,
+ * Exec=env WINEPREFIX="..." wine ..., which Wine passes on as the DOS
+ * path in WINECONFIGDIR (\??\Z:\home\you\.wine) and converts back
+ * through the first drive letter that reaches it. On a PC where another
+ * letter also leads to / (E:, when Linux runs from a removable drive,
+ * which Wine gives a letter) that gives
+ *   WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"
+ * which exists only while Wine has that letter, and then the entry does
+ * nothing (docs/notes/usb2lpt-findings.md, "LabTool-48 on native Linux"
+ * and "Linux walkthrough 2"). The Wine folder is exactly the part before
+ * "/dosdevices/", so the entry can be put right without knowing more.
+ */
+#define MENU_BUILDER_EXE     "winemenubuilder.exe"
+#define MENU_BUILDER_WAIT_MS 30000      /* it extracts icons: seconds at most */
+#define ENTRY_MAX_SIZE       65536      /* a .desktop file is a few hundred bytes */
+
+/* menu_builder_running - 1 while a winemenubuilder.exe process exists. */
+static int menu_builder_running(void)
+{
+    PROCESSENTRY32 entry;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    int found = 0;
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    entry.dwSize = sizeof entry;
+    if (Process32First(snapshot, &entry)) {
+        do {
+            if (_stricmp(entry.szExeFile, MENU_BUILDER_EXE) == 0) found = 1;
+        } while (!found && Process32Next(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+    return found;
+}
+
+/*
+ * wine_home - the user's Linux home folder as a Windows path, from Wine's
+ * WINEHOMEDIR (an NT path, \??\Z:\home\you): \??\ becomes \\?\, which the
+ * file functions take. Returns 0 if Wine does not set it.
+ */
+static int wine_home(char *out)
+{
+    char nt_path[MAX_PATH];
+    DWORD n = GetEnvironmentVariableA("WINEHOMEDIR", nt_path, sizeof nt_path);
+    if (n == 0 || n >= sizeof nt_path || strncmp(nt_path, "\\??\\", 4) != 0) return 0;
+    sprintf(out, "\\\\?\\%s", nt_path + 4);
+    return 1;
+}
+
+/*
+ * fix_wine_prefix_text - puts the Wine folder right in a .desktop file's
+ * text: if its WINEPREFIX="V" has V = P/dosdevices/x:T with P ending in
+ * T (drive x: leads to the folder D, P = D + T), every "P/dosdevices/x:"
+ * in the text becomes D, so WINEPREFIX="P" and any other path through
+ * that letter is the real one too.
+ * In: text, NUL-terminated (it only gets shorter). Returns 1 if changed.
+ */
+static int fix_wine_prefix_text(char *text)
+{
+    static const char key[] = "WINEPREFIX=\"", devices[] = "/dosdevices/";
+    char bad[ENTRY_MAX_SIZE / 4], good[ENTRY_MAX_SIZE / 4];
+    const char *value = strstr(text, key), *end, *mark, *tail;
+    size_t prefix_len, tail_len, bad_len, good_len;
+    char *at;
+    int changed = 0;
+
+    if (!value) return 0;
+    value += sizeof key - 1;
+    end = strchr(value, '"');
+    mark = strstr(value, devices);
+    if (!end || !mark || mark > end || mark == value) return 0;
+    prefix_len = (size_t)(mark - value);                    /* P */
+    tail = mark + sizeof devices - 1;
+    if (!((tail[0] >= 'a' && tail[0] <= 'z') || (tail[0] >= 'A' && tail[0] <= 'Z'))
+        || tail[1] != ':')
+        return 0;
+    tail += 2;                                              /* T */
+    tail_len = (size_t)(end - tail);
+    if (tail_len == 0 || tail[0] != '/' || tail_len > prefix_len
+        || memcmp(value + prefix_len - tail_len, tail, tail_len) != 0)
+        return 0;                                           /* not P = D + T */
+    bad_len = (size_t)(tail - value);                       /* P/dosdevices/x: */
+    good_len = prefix_len - tail_len;                       /* D ("" for /) */
+    if (bad_len >= sizeof bad) return 0;
+    memcpy(bad, value, bad_len);
+    bad[bad_len] = 0;
+    memcpy(good, value, good_len);
+    good[good_len] = 0;
+    while ((at = strstr(text, bad)) != NULL) {              /* shorter: fits */
+        memmove(at + good_len, at + bad_len, strlen(at + bad_len) + 1);
+        memcpy(at, good, good_len);
+        changed = 1;
+    }
+    return changed;
+}
+
+/*
+ * fix_wine_entry - fix_wine_prefix_text on the .desktop file at path,
+ * written back in place (same file, so its mode and GNOME's "trusted"
+ * mark stay). A missing file is left alone. Returns 1 if it was fixed.
+ */
+static int fix_wine_entry(const char *path)
+{
+    static char text[ENTRY_MAX_SIZE + 1];
+    HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD size, done;
+    int fixed = 0;
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    size = GetFileSize(file, NULL);
+    if (size != INVALID_FILE_SIZE && size <= ENTRY_MAX_SIZE
+        && ReadFile(file, text, size, &done, NULL) && done == size) {
+        text[size] = 0;
+        if (strlen(text) == size && fix_wine_prefix_text(text)) {
+            size = (DWORD)strlen(text);
+            LARGE_INTEGER zero;
+            zero.QuadPart = 0;
+            fixed = SetFilePointerEx(file, zero, NULL, FILE_BEGIN)
+                    && WriteFile(file, text, size, &done, NULL) && done == size
+                    && SetEndOfFile(file);
+        }
+    }
+    CloseHandle(file);
+    return fixed;
+}
+
+/*
+ * fix_wine_entries - after the shortcuts of application 'name' were made
+ * under Wine: waits for winemenubuilder to finish, then fixes the menu
+ * entry ($XDG_DATA_HOME or ~/.local/share, applications/wine/Programs/
+ * USB2LT48/<name>.desktop) and, with a desktop shortcut, the desktop icon
+ * (<name>.desktop beside the .lnk, which Wine's desktop folder links to
+ * ~/Desktop, or in ~/Desktop). Entries already right are not touched;
+ * with menus turned off in Wine there are none, and nothing is done.
+ * Run only once the program that made the shortcuts has ended: Wine
+ * writes the entries after that. Returns how many it fixed.
+ */
+static int fix_wine_entries(const char *name, int desktop)
+{
+    char home[MAX_PATH], data[MAX_PATH], path[MAX_PATH * 2], unix_data[MAX_PATH];
+    char menu_folder[MAX_PATH], menu_link[MAX_PATH], desktop_link[MAX_PATH];
+    DWORD start = GetTickCount(), n;
+    int fixed = 0;
+
+    while (menu_builder_running() && GetTickCount() - start < MENU_BUILDER_WAIT_MS)
+        Sleep(100);
+    if (!wine_home(home) || !shortcut_paths(name, menu_folder, menu_link, desktop_link))
+        return 0;
+    /* XDG_DATA_HOME, as winemenubuilder takes it: a Linux path */
+    n = GetEnvironmentVariableA("XDG_DATA_HOME", unix_data, sizeof unix_data);
+    if (n > 0 && n < sizeof unix_data - 8 && unix_data[0] == '/') {
+        char *c;
+        sprintf(data, "\\\\?\\unix%s", unix_data);
+        for (c = data + 4; *c; c++) if (*c == '/') *c = '\\';
+    } else {
+        sprintf(data, "%s\\.local\\share", home);
+    }
+    if (strlen(data) + strlen(name) + 64 < sizeof path) {
+        sprintf(path, "%s\\applications\\wine\\Programs\\" VENDOR_FOLDER "\\%s.desktop", data, name);
+        fixed += fix_wine_entry(path);
+    }
+    if (desktop) {
+        size_t length = strlen(desktop_link);
+        if (length > 4 && length + 5 < sizeof path) {
+            strcpy(path, desktop_link);
+            strcpy(path + length - 4, ".desktop");
+            fixed += fix_wine_entry(path);
+        }
+        if (strlen(home) + strlen(name) + 20 < sizeof path) {
+            sprintf(path, "%s\\Desktop\\%s.desktop", home, name);
+            fixed += fix_wine_entry(path);          /* nothing left to fix if the same file */
+        }
+    }
+    return fixed;
+}
+
+/*
+ * fix_wine_entries_after - the --fix-wine-entries step: waits for process
+ * parent_pid (setup, which made the shortcuts) to end, then
+ * fix_wine_entries. winemenubuilder writes the entries only once the
+ * program that saved the .lnk has ended, so setup cannot fix them itself.
+ * Returns 0.
+ */
+static int fix_wine_entries_after(const char *name, int desktop, DWORD parent_pid)
+{
+    HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parent_pid);
+    if (parent) {
+        WaitForSingleObject(parent, INFINITE);  /* its last dialog may stay open */
+        CloseHandle(parent);
+    }
+    fix_wine_entries(name, desktop);
+    return 0;
+}
+
+/*
+ * start_wine_entry_fix - starts program (the installed copy of setup)
+ * with --fix-wine-entries for application 'name', to run after this
+ * process has ended. Returns 0 if it could not be started (the entries
+ * may then need fixing by hand, docs/linux.md).
+ */
+static int start_wine_entry_fix(const char *program, const char *name, int desktop)
+{
+    char command[MAX_PATH * 3], temp_folder[MAX_PATH];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    if (strlen(program) + strlen(name) + 64 >= sizeof command) return 0;
+    sprintf(command, "\"%s\" --fix-wine-entries \"%s\" %d %lu", program, name, desktop ? 1 : 0,
+            GetCurrentProcessId());
+    GetTempPathA(sizeof temp_folder, temp_folder);  /* not the install folder: uninstall removes it */
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, 0, NULL, temp_folder, &si, &pi))
+        return 0;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 1;
 }
 
 /* set_string / set_dword - one value under an open key. */
@@ -651,6 +881,10 @@ static int install(const char *installer_given)
                 "wine \"%s\"" : "A shortcut could not be made. Start %s from\n%s",
                 name, shown_path(path));
     CoUninitialize();
+    if (under_wine) {                           /* Wine writes its menu entries after we end */
+        join_path(text, folder, SETUP_COPY_NAME);
+        start_wine_entry_fix(text, name, desktop);
+    }
     if (!register_uninstall(name, folder, set.application->program, total / 1024 + 1))
         message(MB_ICONWARNING, under_wine
                 ? "The entry in Wine's uninstaller (wine uninstaller) could not be made."
@@ -895,6 +1129,8 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--uninstall") == 0) return uninstall_start();
     if (argc == 4 && strcmp(argv[1], "--uninstall-from") == 0)
         return uninstall_finish(argv[2], (DWORD)strtoul(argv[3], NULL, 10));
+    if (argc == 5 && strcmp(argv[1], "--fix-wine-entries") == 0)
+        return fix_wine_entries_after(argv[2], atoi(argv[3]), (DWORD)strtoul(argv[4], NULL, 10));
     if (argc == 3 && strcmp(argv[1], "--installer") == 0) return install(argv[2]);
     if (argc == 2 && strcmp(argv[1], "--check-driver") == 0) {
         if (under_wine) {

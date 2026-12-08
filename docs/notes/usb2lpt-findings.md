@@ -3226,8 +3226,9 @@ of that run were kept outside the repository.
 - **The applications-menu entry did nothing.** Wine wrote it with
   `WINEPREFIX="/home/<user>/.wine/dosdevices/e:/home/<user>/.wine"`: the
   Wine folder through drive `E:`, which Wine maps to `/` on a PC with more
-  disks mounted, and whose link in `dosdevices` exists only while Wine
-  has that drive. Without it Wine took the path for a new Wine folder and
+  disks mounted (the cause found later: Linux running from a removable
+  drive, "Linux walkthrough 2"), and whose link in `dosdevices` exists
+  only while Wine has that drive. Without it Wine took the path for a new Wine folder and
   crashed before any window. Fixed by the plain `WINEPREFIX` in the
   `Exec=` line, and taking effect only after logging out and in (GNOME
   Shell kept its old copy). `docs/linux.md`, "If something goes wrong".
@@ -3328,5 +3329,109 @@ an ID mismatch, as on the reads of this chip before: the chip's and the
 application's matter, not this project's (owner). The chip held an Award
 BIOS image before (read earlier, also through the shim).
 
-Not tried yet: programming on Linux (under Wine through the LT48 server),
-other device kinds (EPROMs with their programming voltages, MCUs).
+Not tried yet: other device kinds (EPROMs with their programming
+voltages, MCUs). Programming on Linux: next entry.
+
+## Linux walkthrough 2: programming under Wine (2026-12-08)
+
+The owner's second run through `docs/linux.md` on the same bare-metal
+Ubuntu 26.04.1 PC (Wine 10.0), this time with the release candidate's
+own files: `usb2lt48_setup.exe` and `usb2lt48_tools.zip`, all 1.0.215
+(`3b076c5`), extension 0.29, `lt48d` 0.2 built from the same commit,
+started by `lt48d.socket`. The notes of the run were kept outside the
+repository; `docs/linux.md` was reordered from them.
+
+- **LabTool-48 read, programmed and verified the SST 29EE010** through
+  the LT48 server: the chip got its original Award BIOS image back (it
+  held the random data of the Windows run, previous entry), and
+  LabTool-48's verify passed. The first programming under Linux.
+- **The hex file is needed on Linux.** Before `usb2lt48.hex` was
+  unpacked from the tools zip into `~/usb2lt48-run/`, every connection
+  failed with "claim failed: Cannot open .../usb2lt48.hex"; the shim's
+  hello did reach the LT48 server each time. The DLL's bundled extension
+  is used only on Windows. Ideas, not decided: a bundled copy in
+  `lt48d`, or the shim handing its copy to the LT48 server.
+- **Setup's DLL needs no replacing**: the one in the 1.0.215 setup (not
+  the XP build of the tools zip; same version) reached the LT48 server.
+- **Wine wrote `dosdevices/e:` into both shortcuts again**
+  (`WINEPREFIX="/home/<user>/.wine/dosdevices/e:/home/<user>/.wine"`, in
+  the menu entry and the desktop icon), on the first install of this run:
+  the entries are written by Wine's `winemenubuilder` when setup makes
+  its `.lnk` shortcuts, not by setup. No `e:` link existed afterwards.
+  The plain path fixed the desktop icon at once; the menu entry not
+  checked after a new login. Why: Wine passes its folder to programs as
+  a DOS path, `WINECONFIGDIR=\??\Z:\home\<user>\.wine`, through the
+  first drive letter that reaches it (seen under WSL: with a `dosdevices/e:`
+  link to `/` added, WINECONFIGDIR and WINEHOMEDIR both went through
+  `E:`), and `winemenubuilder` converts that back through
+  `dosdevices/e:`. It writes the entries only after the program that saved
+  the `.lnk` has ended (`-w`): setup could not fix them itself while
+  running. **Setup now repairs them** (`--fix-wine-entries`, run from the
+  installed copy after setup ends; `tools/usb2lt48_setup/README.md`):
+  the Wine folder is the part of the bad path before `/dosdevices/`.
+  Tried under WSL with Wine 10.0 and the added `e:` link: the test program
+  and a quiet LabTool-48 install both left `WINEPREFIX` plain; without the
+  link nothing was changed. Not tried on the native-Linux PC or with
+  GNOME's menu.
+- **Why Wine had a second letter for `/`** (owner, 2026-12-08; to be
+  checked against the owner's notes from the Linux PC, mislaid): that PC
+  boots Linux from a removable drive. Wine gives mounted removable
+  drives letters of their own, so the root filesystem got `E:` besides
+  `Z:`. That also fits the rest: the letter exists only while Wine runs
+  (none was left afterwards), so a menu entry naming the folder through
+  it fails before Wine could make it; and under WSL, where `/` is not on
+  a removable drive, it appeared only with a link added by hand. Not yet
+  seen directly: the `e:` link while Wine runs (`ls -l
+  ~/.wine/dosdevices/`), and the root device listed as removable
+  (`lsblk -o NAME,RM,MOUNTPOINT`). A PC booting from an internal disk
+  should not be affected; the repair does not depend on the cause.
+- **Uninstall leaves Wine's menu entry** behind (`LabTool-48.desktop`,
+  and `~/.config/menus/applications-merged/wine-Programs-USB2LT48-LabTool-48.menu`):
+  Wine does not remove them with the `.lnk` (seen in the same test; open).
+  The uninstall message shows the folder through `dosdevices/e:` when the
+  installed copy was started through that letter (cosmetic).
+- **Wine's DPI before setup.** At 96 DPI everything is tiny on the
+  3072x1728 panel; 200 suited the owner (GNOME's 125 % gives 120, too
+  small: Wine is not scaled with GNOME under XWayland native scaling).
+  `xdpyinfo` under XWayland reports a made-up 96 DPI; `xrandr` gives the
+  panel's real 290 mm. Owner's decision: the docs tell users to set it
+  with `winecfg` (Graphics, Screen resolution) before setup and do not
+  pick a value for them; `wine reg add ... LogPixels` only for scripted
+  installs. A setting that seemed not to take was a Wine program or
+  `wineserver` still running; `sudo wine` made a separate `/root/.wine`.
+  `wineboot --init` now runs first, so Wine's own slow first start (with
+  an unreadable progress window) is not taken for setup.
+- **An old `u48burnerd.service`** (the LT48 server's name until
+  2026-12-08) left enabled restarted every ~2 s for ever, its program
+  gone. Removed; `docs/linux.md` has an upgrade note.
+- **Two copies**: the second got IN_USE from the claim
+  (`libusb_claim_interface` gave LIBUSB_ERROR_BUSY) and the shim's Abort
+  ended it. **Once, closing the first copy then hung** (14:06): 21 s
+  after the second copy's failed claim, the first copy's connection had
+  7 "IN-only read failed (libusb transfer status 1)", 5 failed clears of
+  the IN pipe's halt (LIBUSB_ERROR_OTHER), 3 "carrying on", 2
+  resynchronisations, then entering the mode gave -1; then nothing for 2
+  minutes, the application waiting in a wineserver read with no dialog
+  found. A replug made the LT48 server log the adapter lost and back; the
+  application stayed hung until `wineserver -k`, after which the
+  connection released the adapter and closed. **Not reproduced**: the
+  same steps again with `lt48d -v` run by hand were clean (first copy
+  closed with TT 36/37 results 1, left the mode). Differences: systemd
+  without `-v` against by hand with `-v`; the adapter had read, programmed
+  and verified in an earlier session; other timings. Open: the cause of
+  the IN pipe errors, and why the application waited 2 minutes when the
+  resume wait is 3 s. If it happens again: leave it hung, keep the
+  journal and processes before ending anything.
+- **SIGHUP** killed `lt48d` at once (default action), e.g. when its
+  terminal closed: it now stops cleanly as on SIGTERM (tried under WSL).
+  It opens no log file, so there is nothing to reopen.
+- **Logs**: the shim's log and captures are only appended to; a capture
+  must not be cut while the application runs (its section header is at
+  the start). The docs now say to set them for a report only.
+- **Idea (owner's notes, not decided):** `lt48d` started by socket
+  activation could exit after some minutes with no connection; the
+  socket starts it again, the extension stays in the adapter and the
+  EEPROM image in `$XDG_RUNTIME_DIR/lt48d/`.
+- The adapter's other interfaces show up on Linux as a printer (`usblp`,
+  `udev-configure-printer` fails on every plug) and HID: noise, nothing
+  seen to clash.

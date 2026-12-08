@@ -65,6 +65,22 @@ installer, ask for elevation and install for the wrong user.
    | `HKCU\Software\USB2LT48\Adapters` | the adapter each program uses (written by the shim, removed on uninstall) |
 
    Running setup again over an installation replaces its files.
+
+   Under Wine, Wine's `winemenubuilder` turns each shortcut into a Linux
+   menu entry (`~/.local/share/applications/wine/Programs/USB2LT48/<Name>.desktop`,
+   and `~/Desktop/<Name>.desktop` for the desktop shortcut), but only
+   once setup has ended. On a PC where another drive letter also leads to
+   `/` (Linux running from a removable drive, which Wine gives a letter)
+   it names the Wine folder through that letter,
+   `WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"`, and the
+   entry does nothing when the letter is gone. So setup starts its
+   installed copy with `--fix-wine-entries NAME DESKTOP PID`, which waits
+   for setup and for `winemenubuilder` to end and then puts the plain
+   Wine folder into the entries (the part before `/dosdevices/`; entries
+   already right are left alone). Tested with
+   `tools/usb2lt48_setup/test_wine_entries.c` (build line in its header)
+   and a quiet install, under Wine 10.0 with an `e:` link to `/` added
+   to the test's Wine folder.
 6. Offers to start the application.
 
 The launcher is `shim/launcher/usb2lt48_run.c` built without a console.

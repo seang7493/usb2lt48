@@ -1,9 +1,9 @@
 # systemd user service for the LT48 server.
 #
 # Usually started by lt48d.socket when the application first connects
-# (docs/linux.md, "Running it", step 2):
+# (docs/linux.md, step 7, "Running it", item 2):
 #   mkdir -p ~/.config/systemd/user
-#   cp server/lt48d.socket server/lt48d.service ~/.config/systemd/user/
+#   cp ~/usb2lt48/server/lt48d.socket ~/usb2lt48/server/lt48d.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now lt48d.socket
 # Without the socket unit it can be started at every login instead:

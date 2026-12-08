@@ -39,6 +39,11 @@
  * takes the listening socket systemd passes (LISTEN_PID, LISTEN_FDS: fd 3)
  * and --port does nothing; started any other way it opens its own.
  *
+ * SIGINT (Ctrl+C), SIGTERM and SIGHUP (its terminal closed) stop it
+ * cleanly: each connection process leaves the mode and releases its
+ * adapter. It opens no log file (everything goes to stderr), so there is
+ * nothing to reopen on SIGHUP.
+ *
  * Usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]
  *   --resume-wait: how long a transfer waits for an adapter that dropped
  *   out, to carry on with it (default 3000 ms; usbipd under WSL is slower)
@@ -888,6 +893,7 @@ int main(int argc, char **argv)
     sa.sa_handler = on_signal;          /* no SA_RESTART: accept and recv return EINTR */
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);       /* its terminal closed: a clean stop, not the default kill */
     sigaction(SIGCHLD, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
     u48_log = log_line;          /* the session's lines end in a newline */

@@ -95,7 +95,7 @@ programming a device (done once on Windows, local USB).
    unpacked folder. Under Wine the shim uses the server at
    127.0.0.1:14848 by itself (`USB2LT48_SERVER` or the launcher's
    `--server` choose another). `usb2lt48_setup` itself also runs under
-   Wine (`docs/linux.md`, step 5).
+   Wine (`docs/linux.md`, step 6).
 
 Under WSL only: the adapter is attached with `usbipd attach --wsl --busid
 BUSID` (Windows loses it until `usbipd detach`), and the attachment goes

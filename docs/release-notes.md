@@ -21,10 +21,10 @@ To update, run the new setup over the installed version.
   Wine with the shim, and reaches the adapter through `lt48d`, a small
   program on the Linux side that drives the adapter through libusb
   ([how to set it up](https://github.com/seang7493/usb2lt48/blob/main/docs/linux.md)).
-  Tried with the real LT48 and Wine 10.0 on Ubuntu 26.04: LabTool-48 read
-  and verified a chip on a PC running Linux, and DataMan-48 under WSL2
-  starts, finds the programmer and recovers from unplugging the adapter.
-  Not tried yet for programming a device. Setting it up is still by hand;
+  Tried with the real LT48 and Wine 10.0 on Ubuntu 26.04: LabTool-48
+  read, programmed and verified a flash chip on a PC running Linux, and
+  DataMan-48 under WSL2 starts, finds the programmer and recovers from
+  unplugging the adapter. Setting it up is still by hand;
   the LT48 server can run as a systemd user service, started when the
   application connects. Under Wine, setup no
   longer asks for the USB2LPT driver and speaks of Linux paths and the
@@ -34,6 +34,12 @@ To update, run the new setup over the installed version.
   Wine) and `usb2lt48.hex`, the firmware extension the LT48 server on Linux loads.
 
 ### Fixed
+
+- **Linux: the menu entry did nothing** when Linux runs from a removable
+  drive (a USB stick or external disk):
+  Wine named its folder in the entries through a drive letter. Setup now
+  puts the plain path into the menu entry and the desktop icon, a moment
+  after it closes.
 
 - **USB full speed (12 Mbit/s)**, as on a USB 1.1 port or hub: a reply of
   exactly 64 bytes could get stuck.

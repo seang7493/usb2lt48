@@ -48,6 +48,7 @@ XP_API = {
         WideCharToMultiByte WriteConsoleW WriteFile WriteProcessMemory lstrcmpA
         GetModuleHandleExW InitializeSListHead InterlockedFlushSList
         GetLocalTime GetProcessTimes
+        CreateToolhelp32Snapshot Process32First Process32Next
         DecodePointer EncodePointer
     """,                        # last line: XP SP2
     "advapi32.dll": """

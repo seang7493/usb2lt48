@@ -806,8 +806,8 @@ can hang until the adapter is unplugged.
   tried with a quiet install and uninstall under Wine); the shim's
   "link to the LT48 server failed" box asks whether lt48d still runs;
   the release's tools zip gains `lt48_extract.exe` and `usb2lt48.hex`.
-  **Before the next release:** run the Linux walkthrough again with the
-  release's own files (XP builds). A second copy of the application hung
+  The walkthrough again with the release's own files: done
+  (walkthrough 2, below). A second copy of the application hung
   under Wine (the LT48 server served one client at a time): fixed in
   lt48d 0.2, below.
 - **The burner is now the LT48 server** (owner, 2026-12-08): daemon
@@ -856,6 +856,27 @@ can hang until the adapter is unplugged.
   client got IN_USE while the first ran clean; other connections' processes
   took the EEPROM image from its file ("EEPROM not read"). **Not yet
   tried:** the Abort box on Windows.
+- **Linux walkthrough 2** (2026-12-08, owner; findings, "Linux
+  walkthrough 2"): the release candidate's files (1.0.215) on the
+  bare-metal Ubuntu PC; **LabTool-48 programmed and verified** the 29EE010
+  under Wine through lt48d (socket-activated). `docs/linux.md` reordered:
+  `wineboot --init`, then the DPI with `winecfg` before setup (owner's
+  decision: winecfg, no value picked for the user); the tools zip
+  unpacked (lt48d needs `usb2lt48.hex`; the DLL's copy is Windows only);
+  no DLL copy with the new setup; the `dosdevices/e:` WINEPREFIX check as
+  a main step (Wine's winemenubuilder wrote it again); full paths for the
+  unit files; `u48burnerd.service` upgrade note. lt48d stops cleanly on
+  SIGHUP. Open: one hang closing the first copy after a second copy's
+  Abort (IN pipe errors, not reproduced with `-v`); lt48d idle exit and a
+  bundled extension (ideas); uninstall leaves Wine's menu entry.
+  **Setup repairs Wine's menu entries** (same day): winemenubuilder
+  writes them only after setup ends, through the first drive letter
+  reaching the Wine folder; setup's installed copy runs
+  `--fix-wine-entries` after it and puts the part before `/dosdevices/`
+  in. `tools/usb2lt48_setup/test_wine_entries.c`; tried under WSL with an
+  `e:` link to `/` (test and quiet install), not yet on the native PC.
+  The cause (owner, to be checked against their notes): that PC boots
+  Linux from a removable drive, and Wine gives it a letter besides `Z:`.
 
 ## Next steps
 
@@ -864,7 +885,7 @@ can hang until the adapter is unplugged.
    Hub, other USB traffic and CPU load: not run (owner: outside our
    control). More of the application
    through the shim (owner runs it): programming a device: done once
-   (2026-12-08, below); EPROMs, MCUs and under Wine not yet. The XP build
+   (2026-12-08, below), and under Wine (walkthrough 2); EPROMs and MCUs not yet. The XP build
    is made and checked (2026-11-30), not yet run on XP.
 2. USB faults: done and tried with real bumps and unplugs (findings,
    2026-11-27). Decided: an unrecoverable USB fault looks to the
