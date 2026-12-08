@@ -1,0 +1,21 @@
+# systemd user socket: starts the LT48 server when the application first
+# connects (socket activation). systemd listens on the port; lt48d takes
+# the socket over when it starts.
+#
+# Install (docs/linux.md, "Running it", step 2), with lt48d.service beside it:
+#   mkdir -p ~/.config/systemd/user
+#   cp server/lt48d.socket server/lt48d.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now lt48d.socket
+#
+# Keep this address as it is: the LT48 server listens on 127.0.0.1 only.
+# Another port also needs USB2LT48_SERVER=127.0.0.1:PORT for the application.
+
+[Unit]
+Description=LT48 server (lt48d) socket: starts it when the application connects
+
+[Socket]
+ListenStream=127.0.0.1:48480
+
+[Install]
+WantedBy=sockets.target

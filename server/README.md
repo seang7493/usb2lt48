@@ -19,7 +19,8 @@ T.B.D. in the draft, 48480 a working value.
 | File | What |
 |---|---|
 | `lt48d.c` | the server |
-| `lt48d.service` | systemd user service: starts the server at login (`docs/linux.md`, "Running it") |
+| `lt48d.socket` | systemd user socket: starts the server when the application first connects (socket activation; `docs/linux.md`, "Running it") |
+| `lt48d.service` | systemd user service: the server, started by `lt48d.socket`, or at login when enabled alone |
 | `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does. POSIX sockets on Linux, Winsock on Windows: the shim DLL's remote back end (`shim/README.md`, "Two back ends") |
 | `test/test_msgpack.c` | the MessagePack codec (`tools/common/u48_msgpack.c`, our own: nothing third-party in the repository, and the shim's XP client will need it too) |
 | `test/test_server_protocol.c` | the server's answers to wrong and unusual requests; loopback only, the Driver Board stays off |

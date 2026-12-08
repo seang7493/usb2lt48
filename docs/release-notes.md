@@ -22,7 +22,8 @@ To update, run the new setup over the installed version.
   and verified a chip on a PC running Linux, and DataMan-48 under WSL2
   starts, finds the programmer and recovers from unplugging the adapter.
   Not tried yet for programming a device. Setting it up is still by hand;
-  the LT48 server can run as a systemd user service. Under Wine, setup no
+  the LT48 server can run as a systemd user service, started when the
+  application connects. Under Wine, setup no
   longer asks for the USB2LPT driver and speaks of Linux paths and the
   applications menu.
 - **`usb2lt48_tools.zip`** now also holds `lt48_extract.exe` (takes the

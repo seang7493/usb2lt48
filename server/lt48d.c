@@ -29,7 +29,9 @@
  *   written (U48Transfer.written; draft 0.4).
  *
  * The port is T.B.D. in the draft: 48480 is a working value. Listens on
- * 127.0.0.1 only.
+ * 127.0.0.1 only. Started by systemd socket activation (lt48d.socket), it
+ * takes the listening socket systemd passes (LISTEN_PID, LISTEN_FDS: fd 3)
+ * and --port does nothing; started any other way it opens its own.
  *
  * Usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]
  *   --resume-wait: how long a transfer waits for an adapter that dropped
@@ -55,6 +57,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -753,11 +756,43 @@ static void stop_children(void)
     }
 }
 
+/* systemd_socket - the listening socket systemd passed (socket activation:
+   LISTEN_PID is this process, LISTEN_FDS 1, the socket is fd 3), or -1 if
+   none was passed. The variables are removed, so the connection processes
+   do not see them. Written from the documented protocol (sd_listen_fds(3)),
+   without libsystemd. */
+static int systemd_socket(void)
+{
+    const char *pid = getenv("LISTEN_PID"), *fds = getenv("LISTEN_FDS");
+    int n, type = 0, listening = 0;
+    socklen_t len;
+    if (!pid || !fds || strtol(pid, NULL, 10) != (long)getpid()) return -1;
+    n = atoi(fds);
+    unsetenv("LISTEN_PID");
+    unsetenv("LISTEN_FDS");
+    unsetenv("LISTEN_FDNAMES");
+    if (n != 1) {
+        log_line("systemd passed %d sockets; expected 1 (one ListenStream in lt48d.socket)\n", n);
+        return -1;
+    }
+    len = sizeof type;
+    getsockopt(3, SOL_SOCKET, SO_TYPE, &type, &len);
+    len = sizeof listening;
+    getsockopt(3, SOL_SOCKET, SO_ACCEPTCONN, &listening, &len);
+    if (type != SOCK_STREAM || !listening) {
+        log_line("the socket systemd passed is not a listening stream socket\n");
+        return -1;
+    }
+    fcntl(3, F_SETFD, FD_CLOEXEC);
+    return 3;
+}
+
 int main(int argc, char **argv)
 {
     struct sockaddr_in a;
     struct sigaction sa;
     int port = DEFAULT_PORT, s, one = 1, i;
+    char where[80];
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
@@ -777,16 +812,26 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     u48_log = log_line;          /* the session's lines end in a newline */
 
-    s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0) { perror("socket"); return 1; }
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_port = htons((uint16_t)port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);         /* 127.0.0.1 only (draft 3) */
-    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 4) != 0) {
-        perror("bind/listen");
-        return 1;
+    s = getenv("LISTEN_FDS") ? systemd_socket() : -1;
+    if (s >= 0) {
+        socklen_t len = sizeof a;
+        memset(&a, 0, sizeof a);
+        getsockname(s, (struct sockaddr *)&a, &len);
+        snprintf(where, sizeof where, "%s:%u (socket from systemd)", inet_ntoa(a.sin_addr),
+                 ntohs(a.sin_port));
+    } else {
+        s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0) { perror("socket"); return 1; }
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        memset(&a, 0, sizeof a);
+        a.sin_family = AF_INET;
+        a.sin_port = htons((uint16_t)port);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);     /* 127.0.0.1 only (draft 3) */
+        if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 4) != 0) {
+            perror("bind/listen");
+            return 1;
+        }
+        snprintf(where, sizeof where, "127.0.0.1:%d", port);
     }
     {
         /* the EEPROM images, shared by the connection processes */
@@ -796,7 +841,7 @@ int main(int argc, char **argv)
             snprintf(folder, sizeof folder, "%s/lt48d", run);
             u48_usb_linux_keep_images_in(folder);
         }
-        log_line("%s listening on 127.0.0.1:%d, extension %s, EEPROM images %s%s\n", SERVER_NAME, port,
+        log_line("%s listening on %s, extension %s, EEPROM images %s%s\n", SERVER_NAME, where,
                  hex_path, run && *run ? run : "in memory only (no XDG_RUNTIME_DIR)",
                  run && *run ? "/lt48d" : "");
     }

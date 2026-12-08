@@ -819,6 +819,13 @@ can hang until the adapter is unplugged.
   findings keep the old names in entries before this date. Wire-level
   names (methods, fields) did not change.
 
+- **Socket activation for lt48d** (2026-12-08): `server/lt48d.socket`
+  (ListenStream 127.0.0.1:48480) starts `lt48d.service` at the first
+  connection; lt48d takes fd 3 when LISTEN_PID/LISTEN_FDS name it
+  (`systemd_socket`, no libsystemd) and binds its own socket otherwise.
+  Tried under WSL with a test copy of the units: the service inactive
+  until `test_server_protocol` connected, then 34 checks pass. Not tried
+  on native Linux. `docs/linux.md` now installs the socket unit.
 - **lt48d 0.2: a process per connection; Abort in the shim**
   (2026-12-08, owner): `lt48d` forks on accept (up to 32; the parent
   never touches libusb), so a second client is answered at once: the

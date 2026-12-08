@@ -165,21 +165,28 @@ winetricks -q mfc42
 
    An LT48 server started this way stops when you log out, so after every login
    it has to be started again, or the application says that no LT48 server
-   answers. To start it at every login instead, install it as a systemd
-   user service (from the repository root; tried on Ubuntu 26.04):
+   answers. Instead, let systemd start it when the application first
+   connects (socket activation; from the repository root):
 
    ```
    mkdir -p ~/.config/systemd/user
-   cp server/lt48d.service ~/.config/systemd/user/
+   cp server/lt48d.socket server/lt48d.service ~/.config/systemd/user/
    systemctl --user daemon-reload
-   systemctl --user enable --now lt48d
+   systemctl --user enable --now lt48d.socket
    ```
 
-   It runs the same command as above, from `~/usb2lt48-run/` (edit
-   `ExecStart` in the copied file if yours is elsewhere). Its log:
-   `journalctl --user -u lt48d -f`. Stop it (`systemctl --user stop
-   lt48d`) before running a tool that opens the adapter itself, such
-   as the loader or a stress test; `disable` stops it starting at login.
+   systemd then listens on port 48480 from every login and starts the LT48
+   server with the first connection; it runs the same command as above,
+   from `~/usb2lt48-run/` (edit `ExecStart` in the copied
+   `lt48d.service` if yours is elsewhere). Its log: `journalctl --user -u
+   lt48d -f`. Before running a tool that opens the adapter itself, such
+   as the loader or a stress test, stop it (`systemctl --user stop
+   lt48d`); the application's next connection starts it again. `systemctl
+   --user disable --now lt48d.socket` turns this off. If you installed
+   `lt48d.service` alone before (started at login), that still works;
+   to change over, `systemctl --user disable --now lt48d` first. Socket
+   activation was tried under WSL (Ubuntu 26.04), not yet on a PC running
+   Linux.
 3. Start the application:
    - installed by `usb2lt48_setup`: from the applications menu, or from its
      folder with `wine <Name>.exe` (the launcher named after the
