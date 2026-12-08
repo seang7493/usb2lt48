@@ -1,0 +1,110 @@
+#!/bin/sh
+# SysV init script for the LT48 server (lt48d), for systems without
+# systemd. With systemd, use lt48d.socket and lt48d.service instead.
+#
+# Install (as root; docs/linux.md, step 7, "Without systemd"):
+#   cp ~/usb2lt48/server/lt48d.init /etc/init.d/lt48d
+#   chmod 755 /etc/init.d/lt48d
+#   echo 'LT48D_USER=you' > /etc/default/lt48d
+#   update-rc.d lt48d defaults        (Debian, Devuan; others: chkconfig
+#                                      --add lt48d, or their own tool)
+#   /etc/init.d/lt48d start
+#
+# It runs lt48d as LT48D_USER (who must be in plugdev, for the adapter),
+# from LT48D_DIR (default: that user's ~/usb2lt48-run, where docs/linux.md
+# puts lt48d and usb2lt48.hex). Set both in /etc/default/lt48d (Debian
+# style) or /etc/sysconfig/lt48d (Red Hat style). lt48d logs to syslog
+# (ident lt48d, facility daemon). It listens on 127.0.0.1:14848 for every
+# user of this PC.
+#
+# Stop it before a tool that opens the adapter itself (the loader, the
+# stress tests):  /etc/init.d/lt48d stop
+
+### BEGIN INIT INFO
+# Provides:          lt48d
+# Required-Start:    $local_fs $remote_fs $syslog
+# Required-Stop:     $local_fs $remote_fs $syslog
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: LT48 server for the LT48 programmer under Wine
+### END INIT INFO
+
+LT48D_USER=
+LT48D_DIR=
+[ -r /etc/default/lt48d ] && . /etc/default/lt48d
+[ -r /etc/sysconfig/lt48d ] && . /etc/sysconfig/lt48d
+
+RUN_DIR=/run/lt48d                  # the PID file and the EEPROM images
+[ -d /run ] || RUN_DIR=/var/run/lt48d
+PIDFILE=$RUN_DIR/lt48d.pid
+STOP_WAIT=10                        # seconds: each connection leaves the mode first
+
+# running - 0 if the PID file names a running lt48d
+running() {
+    [ -r "$PIDFILE" ] || return 1
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null \
+        && [ "$(cat /proc/"$pid"/comm 2>/dev/null)" = lt48d ]
+}
+
+start() {
+    if [ -z "$LT48D_USER" ]; then
+        echo "lt48d: set LT48D_USER in /etc/default/lt48d" >&2
+        exit 6                      # LSB: not configured
+    fi
+    home=$(getent passwd "$LT48D_USER" | cut -d: -f6)
+    if [ -z "$home" ]; then
+        echo "lt48d: no user $LT48D_USER" >&2
+        exit 6
+    fi
+    dir=${LT48D_DIR:-$home/usb2lt48-run}
+    if running; then
+        echo "lt48d is already running"
+        return 0
+    fi
+    if [ ! -x "$dir/lt48d" ]; then
+        echo "lt48d: $dir/lt48d not found (LT48D_DIR)" >&2
+        exit 5                      # LSB: not installed
+    fi
+    mkdir -p "$RUN_DIR" && chown "$LT48D_USER" "$RUN_DIR" && chmod 700 "$RUN_DIR" || exit 1
+    rm -f "$PIDFILE"
+    echo "Starting lt48d"
+    "$dir/lt48d" --daemon --user "$LT48D_USER" --pidfile "$PIDFILE" \
+        --image-dir "$RUN_DIR" --extension "$dir/usb2lt48.hex"
+}
+
+stop() {
+    if ! running; then
+        echo "lt48d is not running"
+        rm -f "$PIDFILE"
+        return 0
+    fi
+    echo "Stopping lt48d"
+    kill -TERM "$pid"
+    n=0
+    while kill -0 "$pid" 2>/dev/null && [ $n -lt $STOP_WAIT ]; do
+        sleep 1
+        n=$((n + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "lt48d: did not stop within $STOP_WAIT s" >&2
+        return 1
+    fi
+    rm -f "$PIDFILE"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart|force-reload) stop && start ;;
+    status)
+        if running; then
+            echo "lt48d is running (PID $pid)"
+            exit 0
+        fi
+        echo "lt48d is not running"
+        exit 3 ;;
+    *)
+        echo "usage: $0 {start|stop|restart|force-reload|status}" >&2
+        exit 2 ;;
+esac

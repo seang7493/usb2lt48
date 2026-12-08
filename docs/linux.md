@@ -284,6 +284,27 @@ winetricks -q mfc42
    still works; to change over to the socket, `systemctl --user disable
    --now lt48d` first.
 
+   **Without systemd** (SysV init, as on Devuan or Slackware; **untried**
+   on such a system, tried under WSL as an ordinary user): the script
+   `server/lt48d.init` starts the LT48 server at boot, for the whole PC,
+   as the user you name (who must be in `plugdev`, step 3), from that
+   user's `~/usb2lt48-run`. As root:
+
+   ```
+   cp ~/usb2lt48/server/lt48d.init /etc/init.d/lt48d
+   chmod 755 /etc/init.d/lt48d
+   echo 'LT48D_USER=you' > /etc/default/lt48d
+   update-rc.d lt48d defaults
+   /etc/init.d/lt48d start
+   ```
+
+   (`update-rc.d` on Debian-like systems; elsewhere `chkconfig --add
+   lt48d` or the system's own tool.) `LT48D_DIR=` in the same file
+   points it elsewhere. Its log goes to syslog (ident `lt48d`);
+   `/etc/init.d/lt48d status`, `stop` and `restart` do the rest. Other
+   init systems can run `lt48d` with the same options as the script
+   (`server/README.md`).
+
    Or start the LT48 server by hand, in a terminal of its own, and leave
    it running (Ctrl+C stops it; it also stops when the terminal closes or
    you log out):

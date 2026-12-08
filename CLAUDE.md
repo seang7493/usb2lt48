@@ -895,6 +895,11 @@ can hang until the adapter is unplugged.
   screen height if unset (>= 1600: 192, >= 1200: 144), before setup,
   since Wine reads it only at its start; tried under WSL only.
   Open: what removed the `f:` link once.
+- **lt48d without systemd** (2026-12-08, owner): `--daemon`, `--pidfile`,
+  `--syslog`, `--user`, `--image-dir`, and `server/lt48d.init` (SysV,
+  system-wide as `LT48D_USER`). Tried under WSL as an ordinary user;
+  not as root, on a SysV system or with the adapter (findings, same
+  title).
 
 ## Next steps
 

@@ -41,12 +41,30 @@
  *
  * SIGINT (Ctrl+C), SIGTERM and SIGHUP (its terminal closed) stop it
  * cleanly: each connection process leaves the mode and releases its
- * adapter. It opens no log file (everything goes to stderr), so there is
- * nothing to reopen on SIGHUP.
+ * adapter. It opens no log file (everything goes to stderr, or syslog),
+ * so there is nothing to reopen on SIGHUP.
  *
  * Usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]
+ *              [--daemon] [--pidfile FILE] [--syslog] [--user NAME]
+ *              [--image-dir DIR]
  *   --resume-wait: how long a transfer waits for an adapter that dropped
  *   out, to carry on with it (default 3000 ms; usbipd under WSL is slower)
+ * For init systems other than systemd (a SysV init script: lt48d.init):
+ *   --daemon     once listening, goes into the background (fork, new
+ *                session, working folder /, stdin/stdout/stderr to
+ *                /dev/null) and logs to syslog; errors before that (a port
+ *                in use, a bad user) still go to stderr with exit code 1
+ *   --pidfile    the listening process's PID is written there (by the
+ *                parent with --daemon, so it exists when lt48d returns);
+ *                removed when it stops cleanly
+ *   --syslog     log to syslog (ident lt48d, facility daemon) instead of
+ *                stderr; --daemon implies it
+ *   --user       started as root: becomes this user (its groups too, for
+ *                plugdev) before anything else; the pidfile and image
+ *                folder must then be writable by that user
+ *   --image-dir  the folder for the EEPROM images (default
+ *                $XDG_RUNTIME_DIR/lt48d; without either, memory only:
+ *                each connection reads the EEPROM again)
  * Build (from the repository root, Linux):
  *   gcc -Wall -Wextra -O2 -I shim -I tools/linux -I tools/common
  *       -o /tmp/usb2lt48/lt48d server/lt48d.c shim/u48_session.c
@@ -69,6 +87,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <grp.h>
+#include <limits.h>
+#include <pwd.h>
+#include <syslog.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -100,6 +122,7 @@ static pid_t children[MAX_CLIENTS];         /* the parent's: one per connection,
 static int verbose;
 static const char *hex_path = "build/usb2lt48.hex";
 static int resume_wait_ms = -1;         /* --resume-wait: -1 = the transport's default */
+static int use_syslog;                  /* --syslog, --daemon */
 
 /* One client connection: one session (draft 3). */
 typedef struct {
@@ -171,6 +194,17 @@ static void log_line(const char *format, ...)
     va_list ap;
     struct timespec t;
     struct tm tm;
+    if (use_syslog) {                   /* syslog adds time and PID; no newline */
+        char text[1024];
+        size_t n;
+        va_start(ap, format);
+        vsnprintf(text, sizeof text, format, ap);
+        va_end(ap);
+        n = strlen(text);
+        if (n && text[n - 1] == '\n') text[n - 1] = 0;
+        syslog(LOG_INFO, "%s", text);
+        return;
+    }
     clock_gettime(CLOCK_REALTIME, &t);
     localtime_r(&t.tv_sec, &tm);
     fprintf(stderr, "%02d:%02d:%02d.%03ld [%ld] ", tm.tm_hour, tm.tm_min, tm.tm_sec, t.tv_nsec / 1000000,
@@ -859,12 +893,90 @@ static int systemd_socket(void)
     return 3;
 }
 
+/* become_user - started as root: takes on user name's IDs and groups
+   (plugdev for the adapter). Returns 0 with a message on stderr if it
+   cannot. */
+static int become_user(const char *name)
+{
+    struct passwd *pw = getpwnam(name);
+    if (!pw) {
+        fprintf(stderr, "lt48d: no user %s\n", name);
+        return 0;
+    }
+    if (getuid() == pw->pw_uid && geteuid() == pw->pw_uid) return 1;    /* already */
+    if (initgroups(pw->pw_name, pw->pw_gid) != 0 || setgid(pw->pw_gid) != 0
+        || setuid(pw->pw_uid) != 0) {
+        fprintf(stderr, "lt48d: cannot become user %s (%s); --user needs root\n", name,
+                strerror(errno));
+        return 0;
+    }
+    return 1;
+}
+
+/* absolute - path made absolute against the working folder (--daemon
+   changes it to /). Returns a malloc'd copy, or path itself on failure. */
+static const char *absolute(const char *path)
+{
+    char here[PATH_MAX], *out;
+    if (!path || path[0] == '/' || !getcwd(here, sizeof here)) return path;
+    out = malloc(strlen(here) + strlen(path) + 2);
+    if (!out) return path;
+    sprintf(out, "%s/%s", here, path);
+    return out;
+}
+
+/* write_pidfile - pid into path. Returns 0 with a message on stderr if
+   it cannot. */
+static int write_pidfile(const char *path, pid_t pid)
+{
+    FILE *f = fopen(path, "w");
+    if (!f || fprintf(f, "%ld\n", (long)pid) < 0 || fclose(f) != 0) {
+        fprintf(stderr, "lt48d: cannot write %s (%s)\n", path, strerror(errno));
+        return 0;
+    }
+    return 1;
+}
+
+/* daemonize - into the background: the parent writes pidfile (if any)
+   with the child's PID and exits 0 (1 if it could not write it, after
+   stopping the child); the child leads a new session, works in /, has
+   stdin, stdout and stderr on /dev/null, and logs to syslog. */
+static void daemonize(const char *pidfile)
+{
+    pid_t pid;
+    int null;
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    if (pid < 0) {
+        perror("lt48d: fork");
+        exit(1);
+    }
+    if (pid > 0) {
+        if (pidfile && !write_pidfile(pidfile, pid)) {
+            kill(pid, SIGTERM);
+            _exit(1);
+        }
+        _exit(0);
+    }
+    setsid();
+    if (chdir("/") != 0) { /* / is always there */ }
+    null = open("/dev/null", O_RDWR);
+    if (null >= 0) {
+        dup2(null, 0);
+        dup2(null, 1);
+        dup2(null, 2);
+        if (null > 2) close(null);
+    }
+}
+
 int main(int argc, char **argv)
 {
     struct sockaddr_in a;
     struct sigaction sa;
-    int port = DEFAULT_PORT, s, one = 1, i;
-    char where[80];
+    int port = DEFAULT_PORT, s, one = 1, i, daemon_mode = 0;
+    const char *pidfile = NULL, *user = NULL, *image_dir = NULL;
+    char where[80], folder[PATH_MAX];
 
     /* the arguments are overwritten by the process title: keep copies */
     {
@@ -884,11 +996,23 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--extension") && i + 1 < argc) hex_path = argv[++i];
         else if (!strcmp(argv[i], "--resume-wait") && i + 1 < argc) resume_wait_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-v")) verbose = 1;
+        else if (!strcmp(argv[i], "--daemon")) daemon_mode = use_syslog = 1;
+        else if (!strcmp(argv[i], "--syslog")) use_syslog = 1;
+        else if (!strcmp(argv[i], "--pidfile") && i + 1 < argc) pidfile = argv[++i];
+        else if (!strcmp(argv[i], "--user") && i + 1 < argc) user = argv[++i];
+        else if (!strcmp(argv[i], "--image-dir") && i + 1 < argc) image_dir = argv[++i];
         else {
-            fprintf(stderr, "usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]\n");
+            fprintf(stderr, "usage: lt48d [--port N] [--extension HEX] [--resume-wait MS] [-v]\n"
+                            "             [--daemon] [--pidfile FILE] [--syslog] [--user NAME]\n"
+                            "             [--image-dir DIR]\n");
             return 2;
         }
     }
+    if (user && !become_user(user)) return 1;
+    hex_path = absolute(hex_path);      /* --daemon works in / */
+    pidfile = absolute(pidfile);
+    image_dir = absolute(image_dir);
+    if (use_syslog) openlog("lt48d", LOG_PID, LOG_DAEMON);
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;          /* no SA_RESTART: accept and recv return EINTR */
     sigaction(SIGINT, &sa, NULL);
@@ -907,30 +1031,30 @@ int main(int argc, char **argv)
                  ntohs(a.sin_port));
     } else {
         s = socket(AF_INET, SOCK_STREAM, 0);
-        if (s < 0) { perror("socket"); return 1; }
+        if (s < 0) { perror("lt48d: socket"); return 1; }
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
         memset(&a, 0, sizeof a);
         a.sin_family = AF_INET;
         a.sin_port = htons((uint16_t)port);
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);     /* 127.0.0.1 only (draft 3) */
         if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 4) != 0) {
-            perror("bind/listen");
+            perror("lt48d: bind/listen");
             return 1;
         }
         snprintf(where, sizeof where, "127.0.0.1:%d", port);
     }
+    if (daemon_mode) daemonize(pidfile);
+    else if (pidfile && !write_pidfile(pidfile, getpid())) return 1;
     {
         /* the EEPROM images, shared by the connection processes */
         const char *run = getenv("XDG_RUNTIME_DIR");
-        char folder[200];
-        if (run && *run) {
-            snprintf(folder, sizeof folder, "%s/lt48d", run);
-            u48_usb_linux_keep_images_in(folder);
-        }
+        folder[0] = 0;
+        if (image_dir) snprintf(folder, sizeof folder, "%s", image_dir);
+        else if (run && *run) snprintf(folder, sizeof folder, "%s/lt48d", run);
+        if (folder[0]) u48_usb_linux_keep_images_in(folder);
         set_title(NULL, "lt48d: listening on %s", where);
-        log_line("%s listening on %s, extension %s, EEPROM images %s%s\n", SERVER_NAME, where,
-                 hex_path, run && *run ? run : "in memory only (no XDG_RUNTIME_DIR)",
-                 run && *run ? "/lt48d" : "");
+        log_line("%s listening on %s, extension %s, EEPROM images %s\n", SERVER_NAME, where,
+                 hex_path, folder[0] ? folder : "in memory only (no XDG_RUNTIME_DIR)");
     }
 
     /* Each connection is served by a process of its own, so a second
@@ -948,7 +1072,7 @@ int main(int argc, char **argv)
         fd = accept(s, (struct sockaddr *)&peer, &len);
         if (fd < 0) {
             if (errno == EINTR) continue;
-            perror("accept");
+            log_line("accept failed (%s)\n", strerror(errno));
             break;
         }
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
@@ -984,6 +1108,7 @@ int main(int argc, char **argv)
     }
     close(s);
     stop_children();
+    if (pidfile) unlink(pidfile);
     log_line("stopped\n");
     return 0;
 }

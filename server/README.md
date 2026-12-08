@@ -21,6 +21,7 @@ the owner's (2026-12-08; first `u48usbd`, "the helper", then `u48burnerd`,
 | `lt48d.c` | the server |
 | `lt48d.socket` | systemd user socket: starts the server when the application first connects (socket activation; `docs/linux.md`, "Running it") |
 | `lt48d.service` | systemd user service: the server, started by `lt48d.socket`, or at login when enabled alone |
+| `lt48d.init` | SysV init script, for systems without systemd: runs the server as a chosen user, system-wide (`docs/linux.md`, "Without systemd") |
 | `u48_client.c/.h` | a client: hello, any request, and `u48c_transfer`, which takes and leaves a `U48Transfer` exactly as `u48_session_transfer` does. POSIX sockets on Linux, Winsock on Windows: the shim DLL's remote back end (`shim/README.md`, "Two back ends") |
 | `test/test_msgpack.c` | the MessagePack codec (`tools/common/u48_msgpack.c`, our own: nothing third-party in the repository, and the shim's XP client will need it too) |
 | `test/test_server_protocol.c` | the server's answers to wrong and unusual requests; loopback only, the Driver Board stays off |
@@ -57,10 +58,24 @@ gcc $F -o /tmp/usb2lt48/test_shim_stress shim/test/test_shim_stress.c server/u48
 gcc $F -o /tmp/usb2lt48/test_msgpack server/test/test_msgpack.c tools/common/u48_msgpack.c
 gcc $F -o /tmp/usb2lt48/test_server_protocol server/test/test_server_protocol.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_msgpack.c $L
 
-/tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops)
+/tmp/usb2lt48/lt48d [--port N] [--extension HEX] [-v]  (Ctrl+C stops; more options below)
 /tmp/usb2lt48/test_shim_stress --server 14848 --seconds 60   (ZIF socket empty)
 /tmp/usb2lt48/test_server_protocol 14848                     (adapter free)
 ```
+
+Options for init systems other than systemd (`lt48d.init` uses them):
+
+| Option | What |
+|---|---|
+| `--daemon` | once listening, into the background (new session, working folder `/`, standard files on `/dev/null`), logging to syslog; errors before that, such as the port in use, still go to the terminal with exit code 1 |
+| `--pidfile FILE` | the listening process's PID; with `--daemon` written before `lt48d` returns; removed when it stops cleanly |
+| `--syslog` | log to syslog (ident `lt48d`, facility daemon) instead of stderr; `--daemon` implies it |
+| `--user NAME` | started as root: becomes that user, with its groups (`plugdev` for the adapter), before anything else |
+| `--image-dir DIR` | the folder for the boot EEPROM images, shared by the connection processes (default `$XDG_RUNTIME_DIR/lt48d`; without either, memory only, and each connection reads the EEPROM again) |
+
+Relative paths are taken from the folder `lt48d` was started in. Under
+systemd none of these are needed: it keeps the process in the foreground,
+collects stderr in the journal and gives `XDG_RUNTIME_DIR`.
 
 `/tmp` in WSL's Ubuntu is a tmpfs, emptied when WSL stops the distribution
 a few seconds after the last command: build and run in one session, and

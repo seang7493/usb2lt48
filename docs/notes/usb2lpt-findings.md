@@ -3554,3 +3554,22 @@ the PC were cleaned up first; Wine's packages were already partly there.
   1920x1080 (96) and stand-in `xrandr` output for 3072x1728 (192, took
   effect), 2560x1440 (144), no `xrandr` (96), and a second run (left
   alone). Not yet on the Linux PC.
+
+## lt48d without systemd (2026-12-08)
+
+Owner: some users avoid systemd, so `lt48d` gains the usual daemon
+options (`--daemon`, `--pidfile`, `--syslog`, `--user`, `--image-dir`;
+`server/README.md`) and an example SysV init script,
+`server/lt48d.init` (LSB header; start, stop, restart, status; runs
+`lt48d` system-wide as `LT48D_USER` from `/etc/default/lt48d`, PID file
+and EEPROM images in `/run/lt48d`, owned by that user). The server binds
+before it goes into the background, so a port in use still fails at the
+terminal. Tried under WSL as an ordinary user (no sudo there, no
+adapter attached): daemon detached (own session, working folder `/`,
+stdin on `/dev/null`), the PID file right and removed on SIGTERM, log
+lines in the journal through syslog (one connection opened and closed),
+a second server failing with exit code 1 and no PID file, `--user` to
+another user without root refused; the init script with its run folder
+moved to `/tmp` and the same user: start, start again, status, restart,
+stop, stop again, with the LSB exit codes, under `sh` and `dash`. Not
+yet: as root with `--user`, on a SysV system, with the adapter.
