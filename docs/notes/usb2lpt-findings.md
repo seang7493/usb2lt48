@@ -3261,3 +3261,44 @@ Protocol; the shim's setting is `USB2LT48_SERVER` (launcher and stress
 test `--server`). Entries above this one keep the old names (`u48burnerd`,
 "the burner", `USB2LT48_BURNER`, `--burner`) as they were at the time;
 file paths in them point to the new places.
+
+## The application's port setting, `LptNum.dat` (2026-12-08)
+
+Seen by the owner in LabTool-48 4.67 (`wadv467.exe`); not yet checked
+against what the application sends to the driver. The port dialog has
+five radio buttons, "Auto select", LPT1, LPT2, LPT3 and "IO port", and
+an edit box for the port base address right after them. The application
+keeps the setting in a 10-byte file, `LptNum.dat`, written only when it
+closes (change a setting, close the application, then read the file).
+Little-endian fields:
+
+| Bytes | Field | Seen |
+|---|---|---|
+| 1-2 | the software version | 01D3h = 467 in every file |
+| 3-4 | the last port button: 0 LPT1, 1 LPT2, 2 LPT3, 3 IO port | 0, 2, 3 |
+| 5-6 | 1 while "Auto select" is the chosen button, else 0 | 1 (as installed), 0 |
+| 7-10 | the edit box's base address | 378h in every file (the default, never changed) |
+
+The files seen:
+
+| Setting | Bytes |
+|---|---|
+| Auto select (as installed) | `D3 01 00 00 01 00 78 03 00 00` |
+| LPT3, edit box 378 | `D3 01 02 00 00 00 78 03 00 00` |
+| IO port, edit box 378 | `D3 01 03 00 00 00 78 03 00 00` |
+
+With "Auto select" chosen the last port button stays in bytes 3-4 (LPT1
+as installed). The edit box's address is saved with every button; most
+likely it is used only with "IO port". Open, for a run with the shim's
+log (`USB2LT48_LOG`; it shows the plugin name `LTKP1`..`LTKP3` and the
+open data's base address at KP_OPEN):
+
+- which plugin and base address the application sends for each button,
+  for "IO port" in particular, and whether LPT3 sends 3BCh or the edit
+  box's 378h;
+- under "Auto select", which ports it tries and in what order.
+
+Why it matters: a map from the application's port choice to an adapter
+(LPT buttons by number, "IO port" by the typed address) would let a
+user pick between several adapters from the application's own dialog.
+An idea, not decided.
