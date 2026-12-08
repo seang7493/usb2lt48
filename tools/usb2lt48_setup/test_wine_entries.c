@@ -3,7 +3,7 @@
  * entries Wine writes for its shortcuts (fix_wine_prefix_text,
  * fix_wine_entries in usb2lt48_setup.c, which this file includes).
  *
- * Usage: test_wine_entries [--keep]
+ * Usage: test_wine_entries [--keep | --no-records]
  *   Always: the text repair on known good and bad .desktop lines.
  *   Under Wine also: makes a menu and a desktop shortcut named
  *   "USB2LT48 entry test" to this program and starts its second step as
@@ -11,14 +11,17 @@
  *   Wine writes the .desktop files once this process has ended; the
  *   second step then repairs them, prints and checks them, and removes the
  *   shortcuts and Wine's files as uninstall does (remove_wine_entries),
- *   checking they are gone (--keep leaves them all). Its output
+ *   checking they are gone (--keep leaves them all; --no-records first
+ *   drops Wine's records of the files, so they must be found by their
+ *   places, as when a record names a drive letter that is gone). Its output
  *   comes after the first step's; wait for it with "$WINESERVER -w".
  *   To see a bad path made and repaired, give the test Wine folder a
  *   second drive letter for /:  ln -s / "$WINEPREFIX/dosdevices/e:"
  *
  * Build (from the repository root, Windows):
  *   tools\msvc.cmd x86 cl /nologo /W4 /O2 /MT /D_CRT_SECURE_NO_WARNINGS
- *     /I tools\common /I tools\usb2lt48_setup /Fo:build\ /Fe:build\test_wine_entries.exe
+ *     /I tools\common /I tools\usb2lt48_setup /I build\shim /Fo:build\
+ *     /Fe:build\test_wine_entries.exe
  *     tools\usb2lt48_setup\test_wine_entries.c tools\common\is3_archive.c
  *     tools\common\usb2lpt_dev.c setupapi.lib user32.lib shell32.lib ole32.lib
  *     uuid.lib comdlg32.lib advapi32.lib
@@ -108,6 +111,33 @@ static void entry_paths(char entries[3][MAX_PATH * 2], char *menu_folder, char *
     sprintf(entries[2], "%s\\Desktop\\" TEST_NAME ".desktop", home);
 }
 
+/* forget_records - drops Wine's MenuFiles records made from link, leaving
+   the files (--no-records). */
+static void forget_records(const char *link)
+{
+    char file[MAX_PATH * 2], from[MAX_PATH * 2];
+    DWORD i = 0, file_size, from_size, type;
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Wine\\MenuFiles", 0,
+                      KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    for (;;) {
+        file_size = sizeof file;
+        from_size = sizeof from - 1;
+        if (RegEnumValueA(key, i, file, &file_size, NULL, &type, (BYTE *)from, &from_size)
+            != ERROR_SUCCESS)
+            break;
+        from[from_size] = 0;
+        if (type == REG_SZ && _stricmp(from, link) == 0
+            && RegDeleteValueA(key, file) == ERROR_SUCCESS) {
+            printf("     record dropped: %s\n", file);
+            continue;
+        }
+        i++;
+    }
+    RegCloseKey(key);
+}
+
 /* make_test_shortcuts - the first step: shortcuts made, the repair
    started to run after this process, as setup does. */
 static void make_test_shortcuts(void)
@@ -136,7 +166,8 @@ static void make_test_shortcuts(void)
 
 /* repair_and_check - the second step (--fix-wine-entries, started by the
    first): the repair as setup's, then the entries printed and checked. */
-static int repair_and_check(const char *name, int desktop, DWORD parent_pid, int keep)
+static int repair_and_check(const char *name, int desktop, DWORD parent_pid, int keep,
+                            int no_records)
 {
     char menu_folder[MAX_PATH], menu_link[MAX_PATH], desktop_link[MAX_PATH];
     char entries[3][MAX_PATH * 2];
@@ -151,6 +182,10 @@ static int repair_and_check(const char *name, int desktop, DWORD parent_pid, int
     }
     if (!keep) {                    /* as uninstall: shortcuts, then Wine's files */
         char home[MAX_PATH], menu_file[MAX_PATH * 2];
+        if (no_records) {
+            forget_records(menu_link);
+            forget_records(desktop_link);
+        }
         DeleteFileA(menu_link);
         RemoveDirectoryA(menu_folder);
         DeleteFileA(desktop_link);
@@ -177,14 +212,17 @@ static int repair_and_check(const char *name, int desktop, DWORD parent_pid, int
 int main(int argc, char **argv)
 {
     int keep = argc > 1 && strcmp(argv[argc - 1], "--keep") == 0;
+    int no_records = argc > 1 && strcmp(argv[argc - 1], "--no-records") == 0;
     quiet = 1;
     under_wine = running_under_wine();
     if (argc >= 5 && strcmp(argv[1], "--fix-wine-entries") == 0)  /* as setup's own step */
         return repair_and_check(argv[2], atoi(argv[3]), (DWORD)strtoul(argv[4], NULL, 10),
-                                getenv("U48_TEST_KEEP") != NULL);
+                                getenv("U48_TEST_KEEP") != NULL,
+                                getenv("U48_TEST_NO_RECORDS") != NULL);
     text_checks();
     if (under_wine) {
         if (keep) SetEnvironmentVariableA("U48_TEST_KEEP", "1");
+        if (no_records) SetEnvironmentVariableA("U48_TEST_NO_RECORDS", "1");
         make_test_shortcuts();
     } else {
         printf("(not under Wine: no shortcut check)\n");

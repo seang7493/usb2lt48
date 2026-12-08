@@ -53,6 +53,7 @@
 #include "is3_archive.h"
 #include "setup_resources.h"
 #include "usb2lpt_dev.h"
+#include "u48_version.h"    /* tools/make_version.py writes it into build\shim */
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <commdlg.h>
@@ -61,6 +62,7 @@
 #include <string.h>
 
 #define TITLE               "USB2LT48 Setup"
+#define PUBLISHER           "USB2LT48"          /* Add/Remove Programs; ProductName in VERSIONINFO */
 #define VENDOR_FOLDER       "USB2LT48"
 #define SETUP_COPY_NAME     "usb2lt48_setup.exe"
 #define SHIM_DLL_NAME       "usb2lt48.dll"
@@ -531,25 +533,55 @@ static int start_wine_entry_fix(const char *program, const char *name, int deskt
 }
 
 /*
- * is_wine_entry - 1 if the file at path is a .desktop file Wine wrote:
- * it starts with [Desktop Entry] and has a WINEPREFIX= in it.
+ * file_has - 1 if the file at path (at most ENTRY_MAX_SIZE bytes) starts
+ * with start and has needle in it.
  */
-static int is_wine_entry(const char *path)
+static int file_has(const char *path, const char *start, const char *needle)
 {
     static char text[ENTRY_MAX_SIZE + 1];
     HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     DWORD size, done;
-    int wine = 0;
+    int found = 0;
     if (file == INVALID_HANDLE_VALUE) return 0;
     size = GetFileSize(file, NULL);
     if (size != INVALID_FILE_SIZE && size <= ENTRY_MAX_SIZE
         && ReadFile(file, text, size, &done, NULL) && done == size) {
         text[size] = 0;
-        wine = strncmp(text, "[Desktop Entry]", 15) == 0 && strstr(text, "WINEPREFIX=") != NULL;
+        found = strncmp(text, start, strlen(start)) == 0 && strstr(text, needle) != NULL;
     }
     CloseHandle(file);
-    return wine;
+    return found;
+}
+
+/*
+ * is_wine_entry - 1 if the file at path is a .desktop file Wine wrote:
+ * it starts with [Desktop Entry] and has a WINEPREFIX= in it.
+ */
+static int is_wine_entry(const char *path)
+{
+    return file_has(path, "[Desktop Entry]", "WINEPREFIX=");
+}
+
+/*
+ * wine_config_folder - the folder that holds winemenubuilder's .menu files
+ * (menus\applications-merged): $XDG_CONFIG_HOME (a Linux path), else
+ * ~/.config, as a Windows path (MAX_PATH). Returns 0 if Wine does not give
+ * the home folder.
+ */
+static int wine_config_folder(char *out)
+{
+    char home[MAX_PATH], unix_config[MAX_PATH];
+    DWORD n = GetEnvironmentVariableA("XDG_CONFIG_HOME", unix_config, sizeof unix_config);
+    if (n > 0 && n < sizeof unix_config - 8 && unix_config[0] == '/') {
+        char *c;
+        sprintf(out, "\\\\?\\unix%s", unix_config);
+        for (c = out + 4; *c; c++) if (*c == '/') *c = '\\';
+        return 1;
+    }
+    if (!wine_home(home) || strlen(home) + 9 >= MAX_PATH) return 0;
+    sprintf(out, "%s\\.config", home);
+    return 1;
 }
 
 /*
@@ -596,8 +628,9 @@ static int remove_recorded_wine_files(const char *link)
  * same for every program, but in a test its records were gone and the
  * files still there when its process had ended, so it is not used). The
  * menu entry is also looked for where Wine writes it, in case the
- * recorded path went through a drive letter Wine no longer has. The
- * desktop icon is not recorded: it is removed if it is Wine's entry,
+ * recorded path went through a drive letter Wine no longer has; so is
+ * the .menu file, if it is Wine's and names this entry (left behind in
+ * "Linux walkthrough 3"). The desktop icon is not recorded: it is removed if it is Wine's entry,
  * like the menu entry found by place. The menu's USB2LT48 folder and its
  * .directory file go once the folder is empty (no other application of
  * ours left). Wine's shared wine-Programs / wine-wine .directory files
@@ -624,6 +657,15 @@ static void remove_wine_entries(const char *name)
         if (RemoveDirectoryA(path) || GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
             sprintf(path, "%s\\desktop-directories\\wine-Programs-" VENDOR_FOLDER ".directory", data);
             DeleteFileA(path);
+        }
+    }
+    if (wine_config_folder(data) && strlen(data) + strlen(name) + 64 < sizeof path) {
+        char entry[MAX_PATH];
+        sprintf(path, "%s\\menus\\applications-merged\\wine-Programs-" VENDOR_FOLDER "-%s.menu",
+                data, name);
+        if (strlen(name) + 64 < sizeof entry) {
+            sprintf(entry, "<Filename>wine-Programs-" VENDOR_FOLDER "-%s.desktop</Filename>", name);
+            if (file_has(path, "<!DOCTYPE Menu", entry)) DeleteFileA(path);
         }
     }
 }
@@ -661,6 +703,10 @@ static int register_uninstall(const char *name, const char *folder, const char *
     set_string(key, "UninstallString", text);
     set_string(key, "InstallLocation", folder);
     set_string(key, "DisplayIcon", icon);
+    set_string(key, "Publisher", PUBLISHER);
+    set_string(key, "DisplayVersion", U48_VER_TEXT);
+    set_dword(key, "VersionMajor", U48_VER_MAJOR);
+    set_dword(key, "VersionMinor", U48_VER_MINOR);
     set_dword(key, "NoModify", 1);
     set_dword(key, "NoRepair", 1);
     set_dword(key, "EstimatedSize", size_kb);

@@ -880,6 +880,21 @@ can hang until the adapter is unplugged.
   `e:` link to `/` (test and quiet install), not yet on the native PC.
   The cause (owner, to be checked against their notes): that PC boots
   Linux from a removable drive, and Wine gives it a letter besides `Z:`.
+- **Linux walkthrough 3** (2026-12-08, owner, release candidate 1.0.217;
+  findings, same title): **DataMan-48 programmed and verified** the
+  29EE010 under Wine. `/` is the second partition of a USB disk, so Wine
+  named it `F:` (the EFI partition took `E:`); the links stay after
+  `wineserver -k`. The repair worked with `F:`; GNOME's menu still ran
+  the pre-repair entry until a new login (docs now say so). Two-copy
+  hang not reproduced. Uninstall left Wine's `.menu` file: setup now
+  also removes it by place (`test_wine_entries --no-records`), and
+  writes Publisher / DisplayVersion into the Add/Remove entry. Docs:
+  wineboot's noise, a `sudo tee` line for the udev rule, any drive
+  letter. Wine's DPI (owner): the user still chooses it in `winecfg`;
+  docs step 2 first sets a readable starting `LogPixels` from `xrandr`'s
+  screen height if unset (>= 1600: 192, >= 1200: 144), before setup,
+  since Wine reads it only at its start; tried under WSL only.
+  Open: what removed the `f:` link once.
 
 ## Next steps
 

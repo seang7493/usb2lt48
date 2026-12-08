@@ -10,9 +10,9 @@ USB2LPT driver is needed on Linux.
 the real LT48 and Wine 10.0 on Ubuntu 26.04:
 
 - on a PC with Ubuntu 26.04.1 installed (no WSL, no virtual machine),
-  set up twice by following these steps: LabTool-48 read a chip,
-  programmed it and verified it, installed with `usb2lt48_setup.exe`
-  under Wine, with the LT48 server started by systemd when the
+  set up three times by following these steps: LabTool-48 and DataMan-48
+  each read a chip, programmed it and verified it, installed with
+  `usb2lt48_setup.exe` under Wine, with the LT48 server started by systemd when the
   application connects; a second copy of the application said the
   programmer was in use, and Abort ended it;
 - under WSL2 on Windows (the adapter passed to Linux with usbipd):
@@ -65,42 +65,64 @@ see.
 
 Wine sets up its folder, `~/.wine`, the first time it runs. That takes a
 minute or more and shows a small progress window, whose text may be too
-small to read. Do it on its own, so that it is not mistaken for our setup
-being slow (tried):
+small to read: leave it, it closes by itself. Do it on its own, so that it
+is not mistaken for our setup being slow (tried):
 
 ```
 wineboot --init
 ```
 
+It prints a dozen or more lines starting with `err:` (ole, rpcss,
+setupapi, rpc) and `init_peb`; on a first start they are normal, and the
+prompt may come back before the last of them.
+
 On a high-resolution screen everything Wine draws is tiny at its default
-of 96 DPI, our setup and the application included. Set the size before
-step 6, because a program reads it only when it starts (tried):
+of 96 DPI, our setup and the application included. Wine has no automatic
+setting, and GNOME's own scaling (125 %, say) is no guide, because Wine is
+not scaled with it. The size is yours to choose, with `winecfg`; but at 96
+DPI `winecfg` itself is too small to use. So first paste this into the
+same terminal: it gives Wine a readable starting size from the screen's
+height (at least 1600 pixels, as on 3K and 4K screens: 192,
+twice the default; at least 1200: 144; less: 96) and leaves a size you have
+already set alone (tried under WSL; **untried** on a real high-resolution
+screen):
 
 ```
-winecfg
+H=$(xrandr --current 2>/dev/null | awk '/\*/ { split($1, r, "x"); print r[2] + 0; exit }')
+D=96
+[ "${H:-0}" -ge 1200 ] && D=144
+[ "${H:-0}" -ge 1600 ] && D=192
+$WINESERVER -w
+if wine reg query 'HKCU\Control Panel\Desktop' /v LogPixels >/dev/null 2>&1; then
+    echo "Wine's DPI is already set: left alone"
+else
+    wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d $D /f >/dev/null
+    echo "Wine's DPI set to $D (screen height ${H:-unknown})"
+fi
+$WINESERVER -w
 ```
 
-On its **Graphics** tab, raise **Screen resolution** until the sample
-text is a comfortable size, then OK. On a 3K laptop screen about 192 to
-200 was right; GNOME's own scaling (125 %, say) is no guide, because Wine
-is not scaled with it. This applies to every program in the Wine folder,
-your other Wine programs too. It takes effect for programs started
-afterwards: close every Wine program first, or end them all with
-`$WINESERVER -k`.
+It must run before step 6: Wine takes the size only when it starts, and
+keeps it while any Wine program runs (the `$WINESERVER -w` lines wait for
+Wine to end). With several screens it goes by the first one `xrandr`
+lists.
 
-For a scripted install the same setting is (here 192):
-
-```
-wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 192 /f
-```
+Then choose your size: run `winecfg`, and on its **Graphics** tab set
+**Screen resolution** until the sample text is a comfortable size, then
+OK (on a 3K laptop screen 192 to 200 was right). The same works at any
+later time. This applies to every
+program in the Wine folder, your other Wine programs too, and takes
+effect for programs started afterwards: close every Wine program first,
+or end them all with `$WINESERVER -k`.
 
 ## 3. Access to the adapter
 
 Let your user open the adapter without root: save this rule as
-`/etc/udev/rules.d/60-usb2lpt.rules`
+`/etc/udev/rules.d/60-usb2lpt.rules` (writing there needs root; this
+command does it):
 
 ```
-SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="06b3", GROUP="plugdev", MODE="0660"
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="06b3", GROUP="plugdev", MODE="0660"' | sudo tee /etc/udev/rules.d/60-usb2lpt.rules
 ```
 
 then
@@ -179,13 +201,15 @@ Any one of these:
 
   Wine turns setup's shortcuts into the menu entry and the desktop icon a
   moment after setup closes. When Linux runs from a removable drive (a USB
-  stick or external disk), Wine gives that drive a letter too, and may
-  name the Wine folder in them through it
-  (`WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"`), which
-  exists only while Wine has that letter; setup then puts the plain path
-  in by itself (tried under WSL, with a drive letter added for the test).
-  The 1.0 setup and the release candidate of 2026-12-08 do not: check
-  with
+  stick or external disk), Wine gives that drive's partitions letters too
+  (`/` was `E:` on one such PC and `F:` on another, after the EFI
+  partition), and may name the Wine folder in them through one
+  (`WINEPREFIX="/home/you/.wine/dosdevices/f:/home/you/.wine"`), which
+  works only while Wine has that letter; setup then puts the plain path
+  in by itself (tried). **Log out and in before using the menu entry**:
+  the menu keeps the entry it read before the repair until then (the
+  desktop icon works at once). The 1.0 setup and release candidates before
+  1.0.217 do not repair the entries: check with
 
   ```
   grep WINEPREFIX ~/.local/share/applications/wine/Programs/USB2LT48/*.desktop ~/Desktop/*.desktop
@@ -297,11 +321,11 @@ presses Retry by itself when the adapter is back).
   `winetricks -q mfc42` is missing.
 - **The menu entry or desktop icon does nothing** (the pointer spins, then
   nothing): the Wine folder in its `Exec=` line, step 6. With a repaired
-  entry, the menu may still hold the copy it read first (**untried** on a
-  desktop: the repair follows Wine's entry within seconds): log out and
-  in. `journalctl
-  --user` shows `wine: chdir to /home/you/.wine/dosdevices/e:/... : No
-  such file or directory`. Starting from a terminal always works.
+  entry, the menu still holds the copy it read first (tried, GNOME): log
+  out and in. `journalctl --user` shows `wine: chdir to
+  /home/you/.wine/dosdevices/f:/... : No such file or directory` (any
+  letter), or Wine failing to start on a folder named
+  `F:\home\you\.wine`. Starting from a terminal always works.
 - **The desktop icon says "Untrusted Desktop File"** (GNOME): right-click
   it and choose Allow Launching, once.
 - **Everything is tiny:** step 2. A changed setting seems to do nothing
@@ -313,7 +337,7 @@ presses Retry by itself when the adapter is back).
   first save the LT48 server's log (`journalctl --user -u lt48d`) for a
   report.
 - **Paths:** Wine shows `/` as drive `Z:`, and may also give it another
-  letter (`E:` when Linux runs from a removable drive). `Z:/home/you/...` works
+  letter (`E:`, `F:` or later when Linux runs from a removable drive). `Z:/home/you/...` works
   either way.
 - **"The hooks could not be installed"**: the launcher's message names the
   reason; with Wine it is usually a DLL the application could not load

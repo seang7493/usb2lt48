@@ -3385,6 +3385,8 @@ repository; `docs/linux.md` was reordered from them.
   ~/.wine/dosdevices/`), and the root device listed as removable
   (`lsblk -o NAME,RM,MOUNTPOINT`). A PC booting from an internal disk
   should not be affected; the repair does not depend on the cause.
+  (Checked in walkthrough 3: a USB disk, not flagged removable; `/` got
+  `F:` there.)
 - **Uninstall leaves Wine's menu entry** behind (`LabTool-48.desktop`,
   and `~/.config/menus/applications-merged/wine-Programs-USB2LT48-LabTool-48.menu`):
   Wine does not remove them with the `.lnk` (seen in the same test).
@@ -3470,3 +3472,85 @@ Wine folders filled WSL's 1.9 GB `/tmp` tmpfs).
   leaves only the shared `.directory` files and the icons. Not tried on
   the native-Linux PC, nor with setup's own desktop shortcut (`--quiet`
   makes none).
+
+## Linux walkthrough 3 (2026-12-08)
+
+The owner's third run through `docs/linux.md` on the bare-metal Ubuntu
+26.04.1 PC, Wine 10.0, with the release candidate 1.0.217 (`4dc8e54`),
+extension 0.29, `lt48d` 0.2 started by `lt48d.socket`. Installed from
+the DataMan-48 installer this time (the owner picked it; not a setup
+matter). Notes of the run kept outside the repository. Earlier traces on
+the PC were cleaned up first; Wine's packages were already partly there.
+
+- **DataMan-48 read, programmed and verified the SST 29EE010** through
+  the LT48 server (131,072 bytes from `/dev/urandom`; program and the
+  application's two verify passes about 20 s). The port setting "Auto
+  Search" found the programmer.
+- **Why Wine had another letter for `/`** (walkthrough 2's question):
+  `/` is the second partition of a USB disk (`lsblk`: TRAN usb, HOTPLUG
+  1, but RM 0). Wine treats the whole disk as removable: `d::` the disk,
+  `e:` its first partition (the EFI partition, `/boot/efi`), `f:` the
+  second, `/`. So the letter for `/` depends on the partitions before it;
+  here `F:`, not `E:`. The `::` device links date from `wineboot`, the
+  `e:`/`f:` links from a later Wine start, and **they stay** after
+  `wineserver -k` with no Wine process left (walkthrough 2 found none
+  afterwards: not explained).
+- **The repair worked with `F:`**: setup's `--fix-wine-entries` left
+  both entries with the plain `WINEPREFIX`. The desktop icon started
+  DataMan-48 at once (after GNOME's Allow Launching).
+- **The menu entry failed until a new login**, though its file on disk
+  was repaired: GNOME Shell (scope `app-gnome-wine-Programs-USB2LT48-
+  DataMan-48`) ran the `Exec=` it had read before the repair. Touching or
+  re-creating a file in `applications` did not make it read again. The
+  first such start was worse than doing nothing: Wine took
+  `F:\home\<user>\.wine` for a new Wine folder and crashed ("failed to
+  update", shell32 unimplemented, "explorer process failed to start").
+  Later starts failed with `chdir to .../dosdevices/f:/... : No such file
+  or directory`: the `f:` link was gone (around that crash; `e:` was made
+  again at the same time) and came back with the next normal Wine start.
+  What removed it is not known (open). After logging out and in, the
+  menu entry started DataMan-48. `docs/linux.md` now tells the user to
+  log out and in before using the menu entry.
+- **Two copies, then closing the first** (walkthrough 2's hang): the
+  second copy got "in use", Abort ended it; the first went on (a verify
+  passed) and closed cleanly. Not reproduced.
+- **Uninstall** (`wine uninstaller`): the menu entry, the desktop icon
+  and `wine-Programs-USB2LT48.directory` went at once (Wine's open
+  Add/Remove window showed the entry until reopened: Wine's, cosmetic).
+  **Left behind: `~/.config/menus/applications-merged/wine-Programs-
+  USB2LT48-DataMan-48.menu`.** Why not known: setup deletes it through
+  Wine's `MenuFiles` record, which names it through the drive letter
+  Wine used (here `F:`); a missing record or the letter gone at that
+  moment would both leave it. Setup now also deletes it by its place if
+  it is Wine's and names this entry (`test_wine_entries --no-records`
+  under WSL with an `f:` link: passes). Not yet tried on the PC. If it
+  is left again, `wine reg query 'HKCU\Software\Wine\MenuFiles'` before
+  uninstalling shows the record.
+- **Add/Remove Programs showed no publisher or version**: setup now
+  writes `Publisher` ("USB2LT48"), `DisplayVersion` (its own version, as
+  in its VERSIONINFO), `VersionMajor` and `VersionMinor` (read back on
+  Windows 10).
+- **Docs**: `wineboot`'s progress window is unreadably small and it
+  prints a dozen `err:` lines on a first start (now said to be normal);
+  `winecfg` too opens tiny (owner: a sensible default from the start
+  would be better; below); the udev rule needed root to write (now a `sudo
+  tee` line); the second drive letter may be any letter.
+- **A readable starting DPI for Wine** (owner, 2026-12-08). The user
+  still chooses the size with `winecfg`, as walkthrough 2 decided; the
+  starting size only makes `winecfg` usable for that. Wine keeps the size
+  in `HKCU\Control Panel\Desktop`, `LogPixels` (what `winecfg` writes);
+  a fresh Wine folder has none there, only `wineboot`'s 96 under
+  `HKLM\System\CurrentControlSet\Hardware Profiles\Current\Software\Fonts`.
+  Under WSL: a value set while another Wine program ran did not reach a
+  program started then (96); after `wineserver -k` it did (a program
+  that is not DPI-aware came up scaled 2x, HORZRES 960 on a 1920 screen).
+  So setup cannot fix its own size, and the size must be set before it
+  runs. Wine's physical screen size is made up (508 mm for 1920 pixels,
+  exactly 96 DPI, where XWayland reports 0 mm), so only the resolution
+  can decide. `docs/linux.md` step 2 now has a snippet after `wineboot`:
+  `xrandr`'s current height, 1600 or more 192, 1200 or more 144, else
+  96, written only if the value is missing; then `winecfg` to choose.
+  Tried under WSL with the real
+  1920x1080 (96) and stand-in `xrandr` output for 3072x1728 (192, took
+  effect), 2560x1440 (144), no `xrandr` (96), and a second run (left
+  alone). Not yet on the Linux PC.

@@ -61,7 +61,7 @@ installer, ask for elevation and install for the wrong user.
    | `%LOCALAPPDATA%\Programs\USB2LT48\<Name>\` (XP: `Local Settings\Application Data\Programs\...`) | the Group1 files; `usb2lt48.dll`; `<Name>.exe`, the windowed launcher; `usb2lt48_setup.exe` (the uninstaller); `usb2lt48_installed.txt` (what was installed) |
    | Start menu, `USB2LT48\<Name>` | shortcut to the launcher, with the application's icon |
    | Desktop (if the user says yes) | the same shortcut |
-   | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\USB2LT48 <Name>` | the Add/Remove Programs entry |
+   | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\USB2LT48 <Name>` | the Add/Remove Programs entry (name, publisher "USB2LT48", setup's version, uninstall command, size) |
    | `HKCU\Software\USB2LT48\Adapters` | the adapter each program uses (written by the shim, removed on uninstall) |
 
    Running setup again over an installation replaces its files.
@@ -72,15 +72,18 @@ installer, ask for elevation and install for the wrong user.
    once setup has ended. On a PC where another drive letter also leads to
    `/` (Linux running from a removable drive, which Wine gives a letter)
    it names the Wine folder through that letter,
-   `WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"`, and the
-   entry does nothing when the letter is gone. So setup starts its
+   `WINEPREFIX="/home/you/.wine/dosdevices/e:/home/you/.wine"` (`e:`,
+   `f:` or another letter), and the entry does nothing when the letter is
+   gone. So setup starts its
    installed copy with `--fix-wine-entries NAME DESKTOP PID`, which waits
    for setup and for `winemenubuilder` to end and then puts the plain
    Wine folder into the entries (the part before `/dosdevices/`; entries
    already right are left alone). Tested with
    `tools/usb2lt48_setup/test_wine_entries.c` (build line in its header)
-   and a quiet install, under Wine 10.0 with an `e:` link to `/` added
-   to the test's Wine folder.
+   and a quiet install, under Wine 10.0 with an `e:` or `f:` link to `/`
+   added to the test's Wine folder; on the native-Linux PC with `/` as
+   `F:` (walkthrough 3). GNOME's menu keeps the entry it read before the
+   repair until the user logs out and in (`docs/linux.md`).
 6. Offers to start the application.
 
 The launcher is `shim/launcher/usb2lt48_run.c` built without a console.
@@ -151,9 +154,12 @@ shortcuts, which Wine itself leaves behind when a `.lnk` goes:
   `HKCU\Software\Wine\MenuFiles` with the `.lnk` they came from, and
   setup deletes those files and records (Wine's own `winemenubuilder -r`
   cleans up every program's stale entries the same way, but in a test its
-  files were still there when its process had ended). The menu entry is
-  also looked for where Wine writes it, in case the record went through a
-  drive letter Wine no longer has;
+  files were still there when its process had ended). Both are also
+  looked for where Wine writes them, in case the record went through a
+  drive letter Wine no longer has or is missing (walkthrough 3 found the
+  `.menu` file left behind): the menu entry if it is Wine's entry, the
+  `.menu` file (`$XDG_CONFIG_HOME` or `~/.config`) if it is Wine's
+  (`<!DOCTYPE Menu`) and names this entry;
 - the desktop icon (`<Name>.desktop` in `~/Desktop`), not recorded by
   Wine: removed if it is Wine's entry (`[Desktop Entry]` with
   `WINEPREFIX=`);
@@ -194,8 +200,11 @@ and the program's name, may be shared with another entry.
 - Uninstall under Wine 10.0 (WSL, 2026-12-08), each in a fresh Wine folder,
   with and without an `e:` link to `/`: `test_wine_entries` (menu and
   desktop shortcut, repair, removal) and a quiet LabTool-48 install and
-  uninstall left only Wine's shared `.directory` files and the icons. Not
-  yet on the native-Linux PC or with a desktop shortcut from setup itself
-  (`--quiet` makes none).
+  uninstall left only Wine's shared `.directory` files and the icons.
+  `test_wine_entries --no-records` (Wine's records dropped first, so the
+  files are found by place) passes with an `f:` link. On the native-Linux
+  PC (walkthrough 3, release candidate 1.0.217): menu entry, desktop icon
+  and `.directory` file removed, the `.menu` file left behind (fixed
+  since, not yet tried there).
 - Not yet: Windows XP (Add/Remove Programs entries under HKCU there are
   T.B.C.).
