@@ -48,7 +48,7 @@ typedef struct {
 } U48Transfer;
 
 /* U48Transfer.written. ReturnData: only the low byte of return_data was
-   replaced (the fixed-length TTs); ResumeData: the whole of it. The
+   replaced (the fixed-length TTs); ResumeData: only the low WORD. The
    LT48 Server RPC Protocol returns exactly these fields (draft 5.8).
    buffer_advance is always written. */
 #define U48_WROTE_RETURN_DATA       0x01

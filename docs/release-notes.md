@@ -61,6 +61,10 @@ To update, run the new setup over the installed version.
 - **USB full speed (12 Mbit/s)**, as on a USB 1.1 port or hub: a reply of
   exactly 64 bytes could get stuck.
 
+- **A test-vector timeout cleared the upper half of ReturnData_ResumeData.**
+  The resume position now goes into its low 16 bits only, the part used
+  for it; the rest of the field is left as the application set it.
+
 ### Tested
 
 - Full speed: 10 minutes with the LT48, 65 million bytes exchanged, every one

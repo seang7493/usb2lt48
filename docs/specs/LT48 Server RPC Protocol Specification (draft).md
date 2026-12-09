@@ -317,7 +317,8 @@ params: `[transfer_type, fields, out_data]`.
   application set them, under their names in [1], section 4. A client may
   leave out the fields its transfer type does not use; they count as 0.
   Fields that are only results (ReturnData, CheckBitsActual) are not sent.
-  - ResumeData: the resume transfer types of test vectors (3F, 41) only
+  - ResumeData: the resume transfer types of test vectors (3F, 41) only;
+    the server uses only its low WORD
   - PaddingByte, OpcodeByte, ParamByte_1, ParamByte_2, ParamByte_3:
     0..255. As on the old driver, which uses only the low byte of these
     DWORDs ([1], section 4), the server uses only the low byte of a larger
@@ -350,7 +351,7 @@ result: a map.
 | Key             | Type | Description
 |:----------------|:-----|:------------
 | dw_result       | int  | WD_KERNEL_PLUGIN_CALL.dwResult, as from the old driver
-| fields          | map  | The result fields the transfer wrote, each present only if it wrote it: ReturnData (one byte, 0..255), ResumeData, RequestSize, CheckFailed, CheckBitsActual. The client leaves the others as they are.
+| fields          | map  | The result fields the transfer wrote, each present only if it wrote it: ReturnData (one byte, 0..255), ResumeData (one WORD, 0..65535), RequestSize, CheckFailed, CheckBitsActual. The client leaves the others as they are.
 | buffer_advance  | int  | How far BufferPtr moved (may be negative, T.B.C.). The client adds it to BufferPtr.
 | in_offset       | int  | Where in_data starts, relative to BufferPtr before the call
 | in_data         | bin  | The bytes the transfer wrote into the buffer: one contiguous range. Empty for the transfer types that only read it.
@@ -363,8 +364,9 @@ The client then:
 1. writes the returned fields into the application's LtTransfer_t:
    ReturnData into the low byte of ReturnData_ResumeData only ([1],
    section 4: only that byte is used for ReturnData), ResumeData into the
-   whole field (owner, 2026-12-06: results carry only what the transfer
-   wrote, nothing the client sent is echoed);
+   low WORD only (only that WORD is used for ResumeData); the rest of the
+   field is left as it was (owner, 2026-12-06: results carry only what the
+   transfer wrote, nothing the client sent is echoed);
 2. copies in_data to BufferPtr + in_offset;
 3. adds buffer_advance to BufferPtr;
 4. returns dw_result.

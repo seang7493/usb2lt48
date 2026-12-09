@@ -116,9 +116,12 @@ typedef struct {
     int command_mode;       /* nCommand low */
 } RefPort;
 
-/* wait_until_not_busy: 0 if not busy, else the timeout code */
+/* wait_until_not_busy: 0 if not busy, else the timeout code; resume_pos
+   goes into the low WORD of ReturnData_ResumeData, the only part used for
+   ResumeData (driver spec section 4) */
 #define WAIT(code) do { if (port->lt->busy) { result = (code); goto timeout; } } while (0)
-#define WAIT_VEC(code, pos) do { if (port->lt->busy) { x->return_data = (u32)(pos); \
+#define WAIT_VEC(code, pos) do { if (port->lt->busy) { \
+                                    x->return_data = (x->return_data & 0xFFFF0000UL) | ((u32)(pos) & 0xFFFF); \
                                     result = (code); goto timeout; } } while (0)
 
 static void strobe(RefPort *port) { lt48_strobe(port->lt, port->bus, !port->command_mode); }
@@ -694,7 +697,7 @@ static int compare_run(int tt, RefTransfer *start, u32 seed, u32 *result_out, Re
         u32 cf = start->check_failed;
         u8 cba = start->check_bits_actual;
         if (ux.written & U48_WROTE_RETURN_DATA) rd = (rd & 0xFFFFFF00UL) | (ux.return_data & 0xFF);
-        if (ux.written & U48_WROTE_RESUME_DATA) rd = ux.return_data;
+        if (ux.written & U48_WROTE_RESUME_DATA) rd = (rd & 0xFFFF0000UL) | (ux.return_data & 0xFFFF);
         if (ux.written & U48_WROTE_REQUEST_SIZE) rs = ux.request_size;
         if (ux.written & U48_WROTE_CHECK_FAILED) cf = ux.check_failed;
         if (ux.written & U48_WROTE_CHECK_BITS_ACTUAL) cba = ux.check_bits_actual;

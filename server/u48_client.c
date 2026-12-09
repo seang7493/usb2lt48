@@ -388,14 +388,15 @@ u32 u48c_transfer(U48Client *c, int tt, U48Transfer *x, char *problem, int probl
     result = (u32)mp_get_int(r.result, "dw_result", 0);
     c->adapter_lost = mp_get_bool(r.result, "adapter_lost", 0);
     f = mp_map_get(r.result, "fields");
-    /* only the fields the transfer wrote; ReturnData is one byte */
+    /* only the fields the transfer wrote; ReturnData is one byte, ResumeData
+       one WORD (draft 5.8) */
     x->written = 0;
     if (mp_map_get(f, "ReturnData")) {
         x->return_data = (x->return_data & 0xFFFFFF00UL) | (u32)(mp_get_int(f, "ReturnData", 0) & 0xFF);
         x->written |= U48_WROTE_RETURN_DATA;
     }
     if (mp_map_get(f, "ResumeData")) {
-        x->return_data = (u32)mp_get_int(f, "ResumeData", 0);
+        x->return_data = (x->return_data & 0xFFFF0000UL) | (u32)(mp_get_int(f, "ResumeData", 0) & 0xFFFF);
         x->written |= U48_WROTE_RESUME_DATA;
     }
     if (mp_map_get(f, "RequestSize")) {

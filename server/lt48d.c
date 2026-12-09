@@ -653,7 +653,7 @@ static int m_transfer(Conn *c, uint32_t msgid, const MpVal *params)
         mp_w_str(&r, "dw_result"); mp_w_int(&r, result);
         mp_w_str(&r, "fields"); mp_w_map(&r, (uint32_t)n_fields);
         if (x.written & U48_WROTE_RETURN_DATA) { mp_w_str(&r, "ReturnData"); mp_w_int(&r, x.return_data & 0xFF); }
-        if (x.written & U48_WROTE_RESUME_DATA) { mp_w_str(&r, "ResumeData"); mp_w_int(&r, x.return_data); }
+        if (x.written & U48_WROTE_RESUME_DATA) { mp_w_str(&r, "ResumeData"); mp_w_int(&r, x.return_data & 0xFFFF); }
         if (x.written & U48_WROTE_REQUEST_SIZE) { mp_w_str(&r, "RequestSize"); mp_w_int(&r, x.request_size); }
         if (x.written & U48_WROTE_CHECK_FAILED) { mp_w_str(&r, "CheckFailed"); mp_w_int(&r, x.check_failed); }
         if (x.written & U48_WROTE_CHECK_BITS_ACTUAL) {

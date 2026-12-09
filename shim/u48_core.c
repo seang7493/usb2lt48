@@ -592,11 +592,11 @@ u32 u48_job_finish(U48Job *j, u8 *bus_byte)
         if (j->have_tested) WROTE(x, check_bits_actual, U48_WROTE_CHECK_BITS_ACTUAL, j->tested);
         if (w <= j->k0) {
             WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)n);
-            WROTE(x, return_data, U48_WROTE_RESUME_DATA, j->p0 + w);
+            WROTE(x, return_data, U48_WROTE_RESUME_DATA, (x->return_data & 0xFFFF0000UL) | ((j->p0 + w) & 0xFFFF));
         } else {
             u32 jj = w - j->k0 - 1;
             WROTE(x, request_size, U48_WROTE_REQUEST_SIZE, (u16)(n - jj / vs - 1));
-            WROTE(x, return_data, U48_WROTE_RESUME_DATA, jj % vs);
+            WROTE(x, return_data, U48_WROTE_RESUME_DATA, (x->return_data & 0xFFFF0000UL) | ((jj % vs) & 0xFFFF));
         }
         x->buffer_advance = (long)(off + w - 1);
         return timed_out(j, code);

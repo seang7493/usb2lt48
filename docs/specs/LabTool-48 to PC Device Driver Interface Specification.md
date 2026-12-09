@@ -425,7 +425,7 @@ The variable-length transfer types offer an efficient way to send and receive la
 
 **BufferPtr** indicates the memory byte backing the in-progress byte exchange, or if no byte is in-progress, it indicates the memory location to use for the next byte exchange. The memory is allocated by the user-space application and the user-space application is responsible for freeing it after the transfer returns. The kernel plugin does NOT validate the pointer before de-referencing it, it is the caller's responsibility to ensure this pointer always points to a sufficiently large allocation of memory. At the end of a successful transfer, **BufferPtr** points past the last valid byte in the caller's buffer and must not be de-referenced. **BufferPtr** is incremented after each byte exchange completes, i.e the Busy signal on the connector is low, and any associated reads performed. If a timeout occurs while waiting for the busy signal to go low, there will be a discrepancy between **BufferPtr** and **RequestSize**, wherein **RequestSize** has been decremented but **BufferPtr** has not yet been incremented, for the in-progress byte exchange. The memory referenced by **BufferPtr** will be Read by transfers that send data to the LT48, and Written by transfers that receive data from the LT48. One transfer type (1C, 38, 45) both Reads and Writes the buffer, replacing outgoing bytes with received bytes as the transfer progresses.
 
-**TestVecSize** is the number of bytes in a "vector", used by the vector-wise transfers. If the transfer operates with vectors, the total number of bytes pointed to by **BufferPtr** must be **RequestSize** multiplied by **TestVecSize**. **TestVecSize** has an allowable range of 1 to 0x7FFF. In the kernel driver, for each vector, a local variable is used to count from 0 up to **TestVecSize** as each byte exchange occurs. The local variable is incremented after each byte exchange completes and when it counts to **TestVecSize**, any end-of-vector processing is performed, such as an assertion test. If a timeout occurs while waiting for the busy signal to go low, the current value of the local variable is saved in **ReturnData_ResumeData** and a timeout error code is returned. The resume transfer type uses this value to resume the transfer in the correct location. If a timeout does NOT occur, **ReturnData_ResumeData** is not modified from whatever value was passed in.
+**TestVecSize** is the number of bytes in a "vector", used by the vector-wise transfers. If the transfer operates with vectors, the total number of bytes pointed to by **BufferPtr** must be **RequestSize** multiplied by **TestVecSize**. **TestVecSize** has an allowable range of 1 to 0x7FFF. In the kernel driver, for each vector, a local variable is used to count from 0 up to **TestVecSize** as each byte exchange occurs. The local variable is incremented after each byte exchange completes and when it counts to **TestVecSize**, any end-of-vector processing is performed, such as an assertion test. If a timeout occurs while waiting for the busy signal to go low, the current value of the local variable is saved in **ReturnData_ResumeData.lowWord** and a timeout error code is returned. The resume transfer type uses this value to resume the transfer in the correct location. If a timeout does NOT occur, **ReturnData_ResumeData** is not modified from whatever value was passed in.
 
 **CheckFailed** is a boolean value that indicates if an assertion test failed, for the transfer types that implement this. For these transfers, data is read back from the LT48 that contains assertion pass/fail bits. If a bit is '1', the assertion passes, if the bit is '0', the assertion fails. If an assertion fails the transfer is immediately aborted and **CheckFailed** is set to TRUE (1). One transfer type (18, 34, 41) only ever looks at the least significant bit. Another transfer type (11, 2D, 3F) may use any set of bits in the byte as assertion pass/fail bits. In this case **CheckBitsIgnore** selects which bits to use for assertion testing. If a bit in **CheckBitsIgnore** is a '1', the corresponding bit in the returned data is NOT used for assertion testing. The actual returned data used for assertion testing is saved to **CheckBitsActual** so the caller can determine exactly which assertion test(s) failed. The assertion tests may occur, either at the end of each vector or after every byte exchange. See the individual transfer descriptions for details.
 
@@ -495,7 +495,7 @@ The following sections describe each variable-length transfer type. There are th
         for (;;) {
             if (busy_flag_not_set()) break;
             if (timeout_condition_satisfied()) {
-                ReturnData_ResumeData = resume_pos;
+                ReturnData_ResumeData.lowWord = resume_pos;
                 longjmp(timeout_env, return_timeout)
             }
         }
@@ -518,7 +518,7 @@ The following sections describe each variable-length transfer type. There are th
 
 #### 4.3.2. TransferType 11, 2D, 3F - Send test vectors with periodic assertion testing
 
-    int16 current_pos = ReturnData_ResumeData; /* speculative - ignored if not resumption */
+    int16 current_pos = ReturnData_ResumeData.lowWord; /* speculative - ignored if not resumption */
     
     wait_until_not_busy( return_timeout = 2 );
     select_mode( DEFAULT_MODE );
@@ -558,7 +558,7 @@ The following sections describe each variable-length transfer type. There are th
 
 #### 4.3.4. TransferType 18, 34, 41 - Send test vectors with continuous assertion testing
 
-    int16 current_pos = ReturnData_ResumeData;  /* speculative - ignored if not resumption */
+    int16 current_pos = ReturnData_ResumeData.lowWord;  /* speculative - ignored if not resumption */
 
     wait_until_not_busy( return_timeout = 2 );
     select_mode( DEFAULT_MODE );
