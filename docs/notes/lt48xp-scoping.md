@@ -86,6 +86,7 @@ table). Only the rows the owner has described are filled in.
 | 10 | nAck | Intr | PD6 | in | T.B.D. |
 | 13 | Select | (user defined) | PD4 | in | T.B.D. |
 | 15 | nError | (user defined) | PD3 | in | T.B.D. |
+| 18 | Ground | Ground | (ground) | ground | cable-inserted detect in the 48XP (47K to 5 V): must be grounded |
 
 ### Protocol
 
@@ -141,6 +142,7 @@ the owner's description above.
 | 15 | BackData 1 | unknown |
 | 16 | nCommand | nInit: unknown |
 | 17 | BackMux | nAStrb: Command Mode writes |
+| 18 | Ground | Ground, also the 48XP's cable-inserted detect |
 
 Reading a whole byte on the data lines makes BackData and BackMux
 unnecessary, and the strobes take over nCommand's job, which leaves
@@ -211,8 +213,95 @@ T.B.D.: minimum and maximum times the device needs or guarantees.
 Almost certainly 5 V logic (owner, 2026-12-11). Whether its data
 outputs are push-pull or open collector is not known (driver board
 section). Pull-ups on its inputs: assumed as on the LT48 (TENTATIVE;
-the board design depends on them, driver board section). T.B.D.: input
-thresholds, behaviour while unpowered.
+the board design depends on them, driver board section), and now
+supported by a partial schematic (below). T.B.D.: input thresholds,
+behaviour while unpowered.
+
+**A partial hand-drawn schematic** (someone else's, found and read by
+the owner, 2026-12-11; not complete, not verified; nothing from it is
+copied here beyond these observations):
+
+- **1K pull-ups to 5 V, RF bypass capacitors and protection diode
+  arrays on most (perhaps all) of the parallel port signals.** The
+  arrays are marked SP720 (16-pin package; owner, 2026-12-11). That suggests the PC
+  side is expected to drive open collector, as on the LT48. The 48XP's
+  own drivers are not on the schematic.
+- **A series resistor on every DB25 line** (current limiting), marked
+  "220". The owner reads that as the EIA three-digit code, 22 x 10^0 =
+  **22 ohm**, not 220 ohm (TENTATIVE): 220 ohm against 1K pull-ups would
+  not work even with a real PC port (below).
+- **Order from the connector inwards:** RF bypass capacitor and series
+  resistor first, then the 1K pull-up on the 48XP's logic side.
+- **The other interface connects to all four control lines and all five
+  status lines**; what it does with them cannot be seen. There is at
+  least one 74HCT07 (open-drain buffer, TTL input levels) with most
+  gates undocumented.
+- **Pin 18, normally a ground, is a cable-inserted detect:** pulled up
+  to 5 V through 47K inside the 48XP, going to logic that is not traced.
+  A PC cable grounds it. The owner's reading: plugging in the parallel
+  cable disables another interface of the hardware that would otherwise
+  drive the data bus with a strong transceiver. Very promising, not
+  guaranteed.
+
+What it means for the driver board (ours):
+
+- The pull-up premise now has evidence: 1K to 5 V is what the LT48 has
+  on its inputs (parallel spec section 3), so the open-drain design and
+  the 100K/200K divider to PD2 work as drawn for the LT48.
+- **Pin 18 must be grounded on the 48XP side of the board**, as it is
+  (J2 pins 18..25 to GND). Without it the 48XP may keep the other
+  interface on and fight the data bus.
+- **Sink current:** 5 V / 1K = 5 mA per line held low, at most 12 lines
+  (8 data, 4 control) = 60 mA, all through the board's ground to the
+  48XP's: well within a 74LVC06A output (24 mA rated), and none of it
+  from PD1.
+- **The SP720** (Littelfuse, now SP720ABG; public datasheet): 14
+  inputs, each clamped to the array's V+ or V- pin when driven about one
+  diode drop beyond it; about 3 pF per input. It adds little to the
+  edges. Its V+ is on the 48XP's 5 V rail (owner, 2026-12-11).
+- **Edges:** each line rises through 1K into the bypass capacitor, the
+  SP720 (about 3 pF) and the cable. The capacitor values are not known
+  and may never be (small ceramics; one would have to come off the
+  board to be measured, owner). With 1 nF the rise would be about 2 us
+  (1K x 1 nF x 2.2, 10..90 %), much slower than the LT48's (about
+  0.45 us at 0 m). The pin timing (strobe width, data setup, the time
+  after a strobe before the next read) has to allow for it. Without
+  removing a capacitor (ours): on a 48XP, the 10..90 % rise time of a
+  released line divided by 2.2 x 1K gives the line's total capacitance,
+  bypass capacitor included; the timing needs only that.
+- **Unpowered 48XP** (corrected by the owner, 2026-12-11): the other
+  interface's drivers have body diodes to the 48XP's real rail, which may
+  be 0 V. The SP720's V+ is on that 5 V rail too (owner), so with the
+  48XP off it clamps every protected line at about one diode drop above
+  0 V: another path into the dead rail. Anything that pulls a line high then feeds that rail. The
+  board never drives a 48XP line high (open drain, 74LVC541A inputs
+  only), so the board itself is safe. The status lines are the
+  exception: they go straight to the FX2 (as on the LT48 board), so
+  whatever pulls the adapter's side high reaches the 48XP through the
+  series resistor. In the pin mode the adapter's pull-up transistor is
+  off and the FX2 pins are inputs; with it on (stock firmware, outside
+  the pin mode) each status line could feed up to about
+  (5 V - 0.6 V) / 4.7K = 0.9 mA into the dead rail (the series resistor
+  hardly matters), 4.5 mA for all five. The LT48 is exposed in the same
+  way (parallel spec section 3 asks to limit current into an unpowered
+  LT48).
+- **The series resistor and the low level:** the pull-ups are on the
+  48XP's logic side of the series resistor (owner), so holding a line
+  low leaves a divider at the 48XP's logic: 1K from 5 V against the
+  series resistor plus the open-drain output (about 15 ohm).
+  - With 22 ohm: 5 V x 37 / 1037 = about 0.18 V. Fine for any input,
+    TTL levels (VIL 0.8 V) included.
+  - With 220 ohm it would be about 0.95 V, above a TTL-level VIL, and a
+    real PC port would do worse: a push-pull data line at about 0.5 V
+    sinking 3.7 mA would leave about 1.3 V. That is why the owner reads
+    the marking as 22 ohm.
+  - To confirm on a 48XP (measure one resistor, or the low level at the
+    logic).
+- **The other interface's 74HCT07 on the control lines**, if that is
+  where it sits, is open drain too: a wired AND with the board's
+  outputs, no damage, but a line it held low would look like a strobe
+  to the 48XP. The cable-inserted detect (pin 18) presumably releases
+  it.
 
 ## The software side
 
@@ -663,11 +752,85 @@ Detection (TENTATIVE, from the working assumption): if the 48XP pulls
 its nWrite input (pin 1) up as the LT48 pulls nStrobe up, the LT48
 board's divider to PD2 works unchanged on the 48XP side of the board.
 **The design rests on the 48XP's pull-ups** (owner, 2026-12-11: proceed
-as if they are there). Without them it falls apart: the board's only
+as if they are there; a partial schematic since shows 1K to 5 V on most
+signals, Electrical section). Without them it falls apart: the board's only
 power comes through the connector pins from the FX2 (PD1), which cannot
 supply pull-ups or high-side drivers. The only way round would be a new
 board holding the driver and the USB2LPT as one unit. A first thing to
 check on a 48XP.
+
+## Measuring the timing without a scope (ours, proposal, 2026-12-11)
+
+No 48XP is at hand, and a scope may not be (owner). The FX2 can time its
+own pins: one instruction cycle is 83 ns, and a sweep of firmware
+variants or delay values, one sample per run (as `tools/timing_sweep.py`
+does for the LT48), resolves a crossing to about one cycle. Three
+steps, each usable without a scope:
+
+1. **A loopback plug, no 48XP** (to build and check the board and the
+   firmware first). A DB25 plug on the board's 48XP side that stands in
+   for the 48XP's line: per line 22 ohm in series, then 1K to 5 V and a
+   chosen capacitor (100 pF .. 2.2 nF, to cover the unknown bypass
+   capacitors). The 5 V comes from outside (a USB supply), never from
+   the board. The control outputs and one data line are wired back to
+   the five status pins (10, 11, 12, 13, 15), which reach the FX2
+   directly. The FX2 pulls a line low, releases it and finds the cycle
+   at which the status input first reads high: rise time to the FX2's
+   VIH (2.0 V) for each capacitor, and the board's own fall times. It
+   also exercises the decode, the latch and the turnaround with real
+   pull-ups. No strobe reaches anything that could act on it.
+2. **The data lines' capacitance on a real 48XP, no strobes.** Through
+   the 74LVC541A the board can read the 48XP's data lines back: write
+   direction, all data bits 0, then turn the board around (E inactive:
+   the drivers let go; D = 1; E active: the 74LVC541A reads). Sweep the
+   delay from the release to a single sample and find when each bit
+   first reads 1. With an RC rise towards 5 V, the time t to the
+   74LVC541A's threshold Vt (about half its supply, 1.7 V) gives
+   RC = t / ln(5 / (5 - Vt)), about t / 0.42, and C = RC / 1K. Rough
+   (the threshold is not exact), but enough for the 150 % margin rule.
+   No strobe is made, so the 48XP takes no byte (assuming, as on the
+   LT48, that it ignores the data lines without a strobe). The control
+   lines are not read back; they presumably carry the same parts.
+3. **Round trips on a real 48XP** (the owner's idea). The FX2 times the
+   strobe's release to Busy (PError low) and back to ready (PError
+   high), the 48XP's own response, and a margin sweep shortens each
+   delay until bytes are lost or changed. That needs a command whose
+   result shows that every byte arrived as sent (on the LT48: echo and
+   the test handlers, soft opcodes 71h/72h). Whether the 48XP's command
+   interpreter has such commands: T.B.D. (owner).
+
+Step 2 gives the one unknown that cannot be read off the board (the
+bypass capacitors) without risk; step 1 needs no 48XP at all; step 3
+sets the final delays.
+
+## Testing with someone else's 48XP (owner, 2026-12-11)
+
+Everything above is tentative, but the owner thinks it can be made to
+work. Without a 48XP on the owner's desk, the timing would be found by
+giving 48XP owners a range of firmware builds with different timings and
+asking which works best.
+
+What that needs (ours, for later):
+
+- **One program that runs the whole test unattended** and writes one
+  report to send back: the board checks, the data lines' capacitance
+  (step 2 above), then each timing variant in turn, with pass or fail
+  and counts. Testers do not build anything: the variants ship
+  prebuilt, as `tools/timing_sweep.py` builds them for the LT48, or one
+  test build takes its delays as values at run time (slower loops are
+  fine for a test).
+- **Safe for the tester's 48XP:** generous delays first and shorter
+  ones after, a stop at the first sign of a byte out of step, the ZIF
+  socket empty, and only bytes that are harmless if a strobe is lost or
+  doubled (as the LT48 sweep's contact check).
+- **Reports at the behaviour level**, which fits the clean-room
+  principle: pass/fail per variant, measured times and counts, the
+  capture file if asked for (`USB2LT48_CAPTURE`).
+- **Or remotely:** a tester could run lt48d with the 48XP and let the
+  owner run the sweep over the network, the use the LT48 server over
+  the network was meant for (`broader-platform-support.md`, "Over the
+  network"; nothing of that is built: the LT48 server listens on
+  127.0.0.1 only).
 
 ## Open questions
 
@@ -691,11 +854,17 @@ From the owner's description (2026-12-11):
 6. **Timing:** strobe width, data setup before the strobe and hold after
    it, the time from the end of a read to the next write turning the
    data lines into outputs, and any time limit on Busy.
-7. **Electrical:** 5 V logic? Input thresholds, pull-ups on the 48XP
-   side, and what the 48XP does with its inputs while unpowered.
-8. **Detection and power:** is there a pin that reads high only when a
-   powered 48XP is connected, as the LT48's nStrobe pull-up does for
-   PD2?
-9. **The connector and cable:** the same DB25 and grounds as the LT48?
+7. **Electrical:** in part (partial schematic, owner, 2026-12-11): 1K
+   pull-ups to 5 V on the logic side, RF bypass capacitors, SP720
+   protection arrays and series resistors marked "220" (22 ohm, owner's
+   reading, TENTATIVE) on most or all lines. Open: confirm 22 ohm; each
+   line's capacitance (from its rise time on a 48XP; the capacitors
+   themselves may never be known); the 48XP's own data drivers.
+8. **Detection and power:** in part: with a 1K pull-up on pin 1 the LT48
+   board's divider to PD2 works. Open: confirm pin 1 has one.
+9. **The connector and cable:** DB25; pin 18 is a cable-inserted detect
+   (47K to 5 V in the 48XP) and must be grounded by the PC side. Open:
+   what that logic switches, and whether the other ground pins are
+   plain grounds.
 10. **The encoding:** answered (owner, 2026-12-11): the senses and
     address reads are degrees of freedom, set when the logic is fitted.
