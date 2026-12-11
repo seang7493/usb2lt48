@@ -318,6 +318,12 @@ transfer type tables).
   - LTKPBn: the port in IEEE 1284 "Byte" mode (commonly called
     bidirectional).
   - LTKPEn: the port in EPP mode (assumed, not yet verified).
+- Version string (owner, 2026-12-11), from TT 2Fh (Kernel Plugin
+  Version, driver interface spec 4.1.3) through VersionInfoPtr: number
+  163 (decimal), text "LTKPB1 Driver V1.63 for ADVANTECH EQUIPMENT
+  CORP." (the LT48's: 158, "LTKP1 Driver V1.58 ..."). Ours: a shim for the
+  48XP would answer with the name of the plug-in the application opened
+  (LTKPBn or LTKPEn).
 - T.B.D.: the driver names passed in KP_OPEN, and how the application
   picks B or E.
 
