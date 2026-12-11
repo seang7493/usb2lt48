@@ -947,3 +947,12 @@ can hang until the adapter is unplugged.
    and a thought bubble: a programming instrument (library + programmer +
    LT48, clean-room, community library):
    `docs/notes/broader-platform-support.md`.
+5. The LabTool-48XP (owner, 2026-12-11): out of scope for now, but in
+   the LT48's situation (unsupported WinDriver driver; the 48UXP stays
+   out, still sold). Needs a new driver board. Scoping note
+   `docs/notes/lt48xp-scoping.md`, filled from the owner's
+   behaviour-level description only (clean room). Preferred board
+   design: 74LVC02A NOR logic, 74LVC06A open-drain drivers, 74LVC541A
+   read buffer; rests on the 48XP having pull-ups. Schematics are drawn
+   by the owner, not put in the repository by Claude; nothing is built
+   until there is evidence the 48XP works as described.
