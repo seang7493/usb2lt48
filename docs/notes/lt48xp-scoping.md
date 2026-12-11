@@ -216,16 +216,78 @@ thresholds, behaviour while unpowered.
 
 ## The software side
 
-T.B.D.: which application and version, the WinDriver version, which
-driver calls it makes. Best found by a pass-through capture on a PC with
-a real parallel port and the original driver:
+Source: the owner (2026-12-11), from the 32-bit code, unless marked
+otherwise. Names are the driver interface spec's (section 3 and the
+transfer type tables).
+
+### Driver and plug-ins
+
+- Still WinDriver 5.05.
+- The kernel plug-ins are now **LTKPBn.sys** and **LTKPEn.sys**, n = 1..3
+  (the LT48's were LTKPn). Both drive the same hardware; they differ in
+  the port modes they support:
+  - LTKPBn: the port in IEEE 1284 "Byte" mode (commonly called
+    bidirectional).
+  - LTKPEn: the port in EPP mode (assumed, not yet verified).
+- T.B.D.: the driver names passed in KP_OPEN, and how the application
+  picks B or E.
+
+### LtTransfer_t
+
+Same fields as the LT48's, but **BufferPtr is 64 bits**, so every field
+after it is 4 bytes further on. Offsets (ours, from the driver spec's
+layout; the 48XP column follows from the owner's description):
+
+| Field | LT48 | 48XP |
+|---|---|---|
+| ConfigTimeout_BaseAddr | 00h | 00h |
+| VersionInfoPtr (32 bits, unchanged) | 04h | 04h |
+| ReturnData_ResumeData | 08h | 08h |
+| PaddingByte .. ParamByte_3, unused_20 | 0Ch..20h | 0Ch..20h |
+| BufferPtr | 24h, 32 bits | 24h, 64 bits |
+| TestVecSize | 28h | 2Ch |
+| RequestSize | 2Ah | 2Eh |
+| CheckFailed | 2Ch | 30h |
+| CheckBitsActual | 30h | 34h |
+| CheckBitsIgnore | 31h | 35h |
+
+- In the 32-bit code the upper 32 bits of BufferPtr are not used.
+- BufferPtr at 24h is not on an 8-byte boundary, so the structure is
+  packed (ours: a deduction from the offsets).
+- Presumed by the owner (TENTATIVE): on 64-bit systems
+  ReturnData_ResumeData is also the upper 32 bits of VersionInfoPtr.
+- ReturnData_ResumeData seems to be used more often than on the LT48.
+
+### Transfer types
+
+- **Only second-generation transfer types** are implemented (1Dh..45h
+  on the LT48; the first generation, 01h..1Ch, is gone).
+- Five new ones:
+
+| TT | What it does (owner) |
+|---|---|
+| 46h | vectored write with a single-bit test, similar to 34h (the difference is not known yet) |
+| 47h | resume for 46h |
+| 48h | fixed length: send the opcode, return the status register image |
+| 49h | fixed length: send ParamByte_1, return the status register image |
+| 4Ah | return the status register image |
+
+Details to follow (owner).
+
+### Finding out more
+
+A pass-through capture on a PC with a real parallel port and the
+original driver would show the calls the application makes:
 
 ```
 build\usb2lt48_run.exe --passthrough --capture 48xp.pcapng <application>
 ```
 
-(Pass-through has so far been tried only with `\\.\NUL` standing in for
-the driver.)
+The shim records the plug-in name from KP_OPEN as given, and each
+LtTransfer_t as raw bytes too, but decodes it with the LT48's layout:
+for the 48XP, fields after BufferPtr would be decoded 4 bytes off until
+the capture code knows the layout above. (Pass-through has so far been tried only with
+`\\.\NUL` standing in for the driver.)
 
 ## Driver board: requirements
 
