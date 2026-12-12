@@ -421,6 +421,7 @@ void u48_driver_if_init(void)
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
     }
     if (GetEnvironmentVariableA("USB2LT48_XP_ON_LT48", path, sizeof path)) xp_on_lt48 = strcmp(path, "1") == 0;
+    if (GetEnvironmentVariableA("USB2LT48_XP_RUN", path, sizeof path)) guard.allowed = _strtoui64(path, NULL, 16);
     n = GetEnvironmentVariableA("USB2LT48_VERSION_TEXT", version_texts, sizeof version_texts);
     if (n >= sizeof version_texts) version_texts[0] = 0;
     if (xp_on_lt48) {
@@ -461,7 +462,9 @@ void u48_driver_if_init(void)
                    U48_VER_FULL, u48_capture_on() ? " (capturing)" : "",
                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         if (xp_on_lt48)
-            log_printf("USB2LT48_XP_ON_LT48: the 48XP's software on an LT48, harmless commands and FPGA bytes only\n");
+            log_printf("USB2LT48_XP_ON_LT48: the 48XP's software on an LT48, harmless commands, data RAM and FPGA bytes only\n");
+        if (xp_on_lt48 && guard.allowed)
+            log_printf("USB2LT48_XP_RUN: the program with fingerprint %016I64X may be run\n", guard.allowed);
         if (xp_on_lt48 && version_texts[0])
             log_printf("USB2LT48_VERSION_TEXT: the version string given is \"%s\"\n", version_texts);
         if (status_set) log_printf("USB2LT48_STATUS: the status register reads %02lX\n", (unsigned long)status_value);
@@ -1413,6 +1416,7 @@ static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
     LtTransferXp_t *t = call->pData;
     U48Transfer x;
     U48Guard next;
+    u32 writes_done;
     call->dwResult = 2;
     if (!xp_on_lt48 || use_server || !usb || in_transfer || !u48_usb_ready(usb)) return;
     memset(&x, 0, sizeof x);
@@ -1447,16 +1451,26 @@ static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
         if (why != guard_told) {            /* the application retries for seconds */
             if (guard.lost) log_printf("GUARD: an earlier transfer failed, nothing more is sent\n");
             else if (why < 0) log_printf("GUARD: TT %02X not sent (its kind, or its bytes do not fit the command)\n", tt);
+            else if (why == 0x39 || why == 0x3A || why == 0x42 || why == 0x43)
+                log_printf("GUARD: TT %02X not sent: opcode %02X, memory %04lX, %lu byte(s)\n", tt, (unsigned)why,
+                           (unsigned long)guard.address, (unsigned long)guard.length);
             else log_printf("GUARD: TT %02X not sent: opcode %02X\n", tt, (unsigned)why);
         }
         guard_told = why;
         return;
     }
     guard_told = -2;
+    if (next.memory_ops != guard.memory_ops)    /* never the bytes: they may be the vendor's code */
+        log_printf("Memory %s: %04lX, %lu byte(s)\n", next.op == 0x39 || next.op == 0x42 ? "write" : "read",
+                   (unsigned long)next.address, (unsigned long)next.length);
     in_transfer = 1;
     call->dwResult = u48_session_transfer(&session, tt, &x);
     in_transfer = 0;
+    writes_done = guard.writes_done;
     u48_guard_done(&guard, &next, tt, call->dwResult, &x);
+    if (guard.writes_done != writes_done)
+        log_printf("Memory written: %04lX, fingerprint %016I64X%s\n", (unsigned long)guard.entry, guard.fingerprint,
+                   guard.ready ? " (may be run)" : "");
     if (version_texts[0] && next.want_count && !guard.want_count && !guard.lost) replace_version(&x);
     t->up_to_buffer[2] = x.return_data;
     t->BufferPtr += (DWORD)x.buffer_advance;

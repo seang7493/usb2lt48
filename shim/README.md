@@ -196,18 +196,21 @@ software up to its demo mode on Windows 10 (`docs/notes/lt48xp-scoping.md`).
 
 `USB2LT48_XP_ON_LT48=1` (an experiment, owner's idea): the 48XP's
 software talks to a real LT48 on the USB adapter. Its transfers are
-translated to the LT48's structure and sent only if every byte belongs to
-a harmless command (`u48_guard.h`: NOP, echo, version string, EEPROM read,
-LEDs, delays, resets) or is an FPGA byte, which moves socket pins: **keep
-the ZIF socket empty**. EEPROM write, memory, DAC, routing and pin commands
-and the data after them are never sent: they end as timeouts, with a
-`GUARD:` line in the log. The port's EPP registers (base + 3 and + 4)
-reach the LT48 the same way, and its status register reads A0 (ready).
-`USB2LT48_VERSION_TEXT=text` with it gives the software that text in
-place of the LT48's Firmware
-Version String (the LT48 is asked all the same); `A|B|C` gives a text for
-each port the software searches (378h, 3BCh, 278h). `test_guard.exe` tests the guard, `test_guard.exe hw` on the
-LT48.
+translated to the LT48's structure and sent only if every byte belongs
+to a harmless command (`u48_guard.h`: NOP, echo, version string, EEPROM
+read, LEDs, delays, resets, reads and writes of the data RAM
+4800h..BFFFh) or is an FPGA byte, which moves socket pins: **keep the
+ZIF socket empty**. EEPROM write, other memory, DAC, routing and pin
+commands, anything that runs code and the data after them are never
+sent: they end as timeouts, with a `GUARD:` line in the log.
+`USB2LT48_XP_RUN` = a fingerprint (16 hex digits, FNV-1a; the log gives
+each memory write's) allows running the one program with it. The port's
+EPP registers (base + 3 and + 4) reach the LT48 the same way, and its
+status register reads A0 (ready). `USB2LT48_VERSION_TEXT=text` with it
+gives the software that text in place of the LT48's Firmware Version
+String (the LT48 is asked all the same); `A|B|C` gives a text for each
+port the software searches (378h, 3BCh, 278h). `test_guard.exe` tests
+the guard, `test_guard.exe hw` on the LT48.
 
 Then run the same steps in the application through the shim with
 `--capture shim.pcapng`, and compare:

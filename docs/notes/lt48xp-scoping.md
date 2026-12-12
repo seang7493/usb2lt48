@@ -732,6 +732,44 @@ If the write is let through, what it writes may be the vendor's program
 code: look at addresses, lengths and commands only, never at the bytes
 (clean room).
 
+### Tenth run: the 20 bytes are a small program (2026-12-12)
+
+With writes to the data RAM (4800h..BFFFh) let through (owner; running
+code still refused), right after finding the programmer:
+
+1. TT 36h: 39h (XMem Write Array), B000h, 20 bytes; then TT 36h with the
+   20 bytes, both right.
+2. TT 36h: 3Bh (Call Address), 5 bytes with its address: refused by our
+   guard, retried for 1 s.
+3. TT 2Eh: 1 byte read, refused once.
+
+So the software loads a 20-byte program, calls it and reads one byte it
+returns. What the program does and what the byte means is not known (its
+bytes were not looked at: clean room). Guess: it tells models apart, the
+48XP from the 48UXP for example. Without the answer the software went on
+as before, with an XP/UXP programmer found (ninth run).
+
+### Eleventh run: the whole start-up, the program included (2026-12-12)
+
+The owner looked at the 20 bytes: safe to run, a small challenge to the
+FPGA, perhaps against clones (owner's guess). The guard can now run one
+program approved by its fingerprint (`USB2LT48_XP_RUN`, shim/README.md);
+the same program came again, so it does not change from run to run.
+
+- The LT48 ran it and returned 00h, in step afterwards. Nothing was
+  refused until the EEPROM write at the exit. "Worked fine" (owner).
+- **The LT48 passed the check.** The program branches back when the check
+  fails (owner): it waits for something, or more likely hangs on purpose.
+  Here it returned at once, so the check held; 00h is what it returns
+  then.
+- A programmer that failed would stay in the loop with Busy high, so every
+  later transfer would time out until a reset (a deduction, not seen). The
+  ninth and tenth runs do not show that case: there the program never
+  ran, and the LT48 went on answering.
+- The start-up ends there: no FPGA image, voltage or relay command until
+  a device is worked on.
+- The LT48's EEPROMs are unchanged.
+
 ## Driver board: requirements
 
 To be derived from the description above. Questions it must answer:

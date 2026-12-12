@@ -27,6 +27,17 @@ static void check(int ok, const char *what)
     if (!ok) { failures++; printf("FAIL %s\n", what); }
 }
 
+/* A program of our own for the LT48 (20 bytes, for B000h): saves A and DPTR,
+   writes 5Ah to B014h, restores them, returns. And its fingerprint. */
+static const char own_program[] = "\xC0\xE0\xC0\x82\xC0\x83\x90\xB0\x14\x74\x5A\xF0\xD0\x83\xD0\x82\xD0\xE0\x22\x00";
+
+static unsigned long long fingerprint(const char *p, int n)
+{
+    unsigned long long h = 0xCBF29CE484222325ull;
+    while (n--) h = (h ^ (u8)*p++) * 0x100000001B3ull;
+    return h;
+}
+
 /* ---- Without hardware --------------------------------------------------------- */
 static U48Guard g;
 
@@ -62,7 +73,7 @@ static int ends_after_next(void)
 
 static void without_hardware(void)
 {
-    static const int allowed[] = { 0x00, 0x3E, 0x40, 0x49, 0x4C, 0x4E, 0x4F, 0x50, 0x51 };
+    static const int allowed[] = { 0x00, 0x39, 0x3A, 0x3E, 0x40, 0x42, 0x43, 0x49, 0x4C, 0x4E, 0x4F, 0x50, 0x51 };
     int op, i, round;
 
     for (op = 0; op < 256; op++) {              /* every opcode, by itself */
@@ -92,6 +103,53 @@ static void without_hardware(void)
         check(pass(0x1D, 0, 0, 0, 0, NULL, 0, 0) && pass(0x2C, 0, 0, 0, 0, "\x02\x06", 2, 0), "FPGA bytes after a NOP");
     }
     check(!pass(0x36, 0, 0, 0, 0, "\x4C\x55\x00\x3F", 4, 0) && g.blocked == 0x3F, "a write after an echo");
+    {   /* memory: only the data RAM, 4800..BFFF */
+        static const struct { const char *bytes; int ok; } headers[] = {
+            { "\x39\xAA\x55\x00\xB0\x13\x00", 1 }, { "\x3A\xAA\x55\x00\xB0\x13\x00", 1 },
+            { "\x39\xAA\x55\x00\x48\xFF\x77", 1 },    /* all of it: 4800, 7800h bytes */
+            { "\x39\xAA\x55\x00\x48\x00\x78", 0 },    /* one more */
+            { "\x39\xAA\x55\xFF\xBF\x00\x00", 1 }, { "\x39\xAA\x55\xFF\xBF\x01\x00", 0 },
+            { "\x39\xAA\x55\xFF\x47\x00\x00", 0 }, { "\x39\xAA\x55\x00\x40\x00\x00", 0 },
+            { "\x39\xAA\x55\x00\xC0\x00\x00", 0 }, { "\x3A\xAA\x55\x00\xC8\x00\x00", 0 },
+            { "\x39\xAA\x55\x00\xB0\xFF\xFF", 0 }, { "\x39\xAA\x54\x00\xB0\x13\x00", 0 },
+        };
+        for (i = 0; i < (int)(sizeof headers / sizeof headers[0]); i++) {
+            u48_guard_reset(&g);
+            if (pass(0x36, 0, 0, 0, 0, headers[i].bytes, 7, (u8)headers[i].bytes[6]) != headers[i].ok) {
+                failures++;
+                printf("FAIL memory header %d\n", i);
+            }
+        }
+        u48_guard_reset(&g);
+        check(pass(0x36, 0, 0, 0, 0, "\x39\xAA\x55\x00\xB0\x13\x00", 7, 0) && g.address == 0xB000 && g.length == 20
+              && pass(0x2C, 0, 0, 0, 0, NULL, 19, 0) && ends_after_next(), "memory write of 20 bytes");
+        check(!pass(0x1D, 0x3B, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x3C, 0, 0, 0, NULL, 0, 0)
+              && !pass(0x1D, 0x3D, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x75, 0, 0, 0, NULL, 0, 0), "running code");
+        check(pass(0x36, 0, 0, 0, 0, "\x42\x00\xB0\x11", 4, 0x11) && pass(0x36, 0, 0, 0, 0, "\x43\x00\xB0", 3, 0xB0)
+              && ends_after_next(), "memory, single bytes");
+        check(!pass(0x36, 0, 0, 0, 0, "\x42\x00\xC0\x11", 4, 0), "a DAC written as memory");
+        u48_guard_reset(&g);
+    }
+    {   /* running: only the allowed program, where it was written */
+        const char *write = "\x39\xAA\x55\x00\xB0\x13\x00", *run = "\x3B\xAA\x55\x00\xB0";
+        char other[20];
+        g.allowed = fingerprint(own_program, 20);
+        u48_guard_reset(&g);
+        check(!pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run before it is written");
+        check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, own_program, 20, 0), "program written");
+        check(!pass(0x36, 0, 0, 0, 0, "\x3B\xAA\x55\x01\xB0", 5, 0xB0), "run one byte further on");
+        check(pass(0x36, 0, 0, 0, 0, run, 5, 0xB0) && ends_after_next(), "run, one byte read");
+        check(pass(0x36, 0, 0, 0, 0, "\x42\x05\xB0\x11", 4, 0x11) && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run, changed since");
+        memcpy(other, own_program, 20);
+        other[10] ^= 1;
+        check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, other, 20, 0)
+              && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0) && g.blocked == 0x3B, "run another program");
+        g.allowed = 0;
+        u48_guard_reset(&g);
+        check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, own_program, 20, 0)
+              && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run with none allowed");
+        u48_guard_reset(&g);
+    }
     check(!pass(0x36, 0, 0, 0, 0, "\x50\xAA\x3F", 3, 0), "a wrong confirmation byte");
     check(!pass(0x34, 0, 0, 0, 0, "\x00", 1, 0) && !pass(0x3E, 0, 0, 0, 0, "\x00", 1, 0), "vectors, resumes");
     {
@@ -182,6 +240,11 @@ static void on_the_lt48(void)
     DWORD returned, count = 0;
 
     SetEnvironmentVariableA("USB2LT48_XP_ON_LT48", "1");
+    {
+        char text_fp[20];
+        sprintf(text_fp, "%016I64X", fingerprint(own_program, 20));
+        SetEnvironmentVariableA("USB2LT48_XP_RUN", text_fp);
+    }
     dll = LoadLibraryA("usb2lt48.dll");
     if (!dll) { check(0, "usb2lt48.dll"); return; }
     create = (CreateFileA_t)GetProcAddress(dll, "U48_CreateFileA");
@@ -214,6 +277,26 @@ static void on_the_lt48(void)
         }
     }
     printf("Version (%lu bytes): \"%s\"\n", count, (char *)text);
+    {
+        BYTE wr[7] = { 0x39, 0xAA, 0x55, 0x00, 0xB0, 0x13, 0x00 }, rd[7] = { 0x3A, 0xAA, 0x55, 0x00, 0xB0, 0x13, 0x00 };
+        BYTE dac[7] = { 0x39, 0xAA, 0x55, 0x00, 0xC0, 0x00, 0x00 }, run[5] = { 0x3B, 0xAA, 0x55, 0x00, 0xB0 };
+        BYTE data[20], got[20] = { 0 };
+        int k;
+        for (k = 0; k < 20; k++) data[k] = (BYTE)(0x91 + 7 * k);
+        check(transfer(0x36, 0, 0, wr, 7, NULL) == 1 && transfer(0x2C, 0, 0, data, 20, NULL) == 1
+              && transfer(0x36, 0, 0, rd, 7, NULL) == 1 && transfer(0x2E, 0, 0, got, 20, NULL) == 1
+              && memcmp(data, got, 20) == 0, "data RAM written and read back");
+        check(transfer(0x36, 0, 0, dac, 7, NULL) == 2 && transfer(0x36, 0, 0, run, 5, NULL) == 2,
+              "a DAC and a call refused");
+        {   /* our program, allowed below; then one strobe for its "answer", a
+               plain FPGA byte here, as ours returns none */
+            BYTE clear[4] = { 0x42, 0x14, 0xB0, 0x00 }, peek[3] = { 0x43, 0x14, 0xB0 }, mark = 0, answer;
+            check(transfer(0x36, 0, 0, clear, 4, NULL) == 1 && transfer(0x36, 0, 0, wr, 7, NULL) == 1
+                  && transfer(0x36, 0, 0, (void *)own_program, 20, NULL) == 1 && transfer(0x36, 0, 0, run, 5, NULL) == 1
+                  && transfer(0x2E, 0, 0, &answer, 1, NULL) == 1 && transfer(0x36, 0, 0, peek, 3, NULL) == 1
+                  && transfer(0x2E, 0, 0, &mark, 1, NULL) == 1 && mark == 0x5A, "our own program runs");
+        }
+    }
     check(eeprom_read(before), "EEPROM read");
     {
         DWORD spec[2] = { 0x378, 20000 };
