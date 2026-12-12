@@ -318,6 +318,14 @@ transfer type tables).
   - LTKPBn: the port in IEEE 1284 "Byte" mode (commonly called
     bidirectional).
   - LTKPEn: the port in EPP mode (assumed, not yet verified).
+  - The plug-ins switch the port into their mode themselves, through
+    the ECP Extended Control Register (ECR); it need not be set up in
+    the BIOS. They do not check whether the mode is there: LTKPBn sets
+    bidirectional mode and (presumably) LTKPEn EPP mode, blindly (owner,
+    2026-12-12). On a port without that mode the write has no effect, or
+    a wrong one, and nothing tells the application. For the shim this
+    changes nothing: the FX2 makes the EPP cycles itself, whatever mode
+    the application asks for.
 - Version string (owner, 2026-12-11), from TT 2Fh (Kernel Plugin
   Version, driver interface spec 4.1.3) through VersionInfoPtr: number
   163 (decimal), text "LTKPB1 Driver V1.63 for ADVANTECH EQUIPMENT
@@ -325,7 +333,21 @@ transfer type tables).
   48XP would answer with the name of the plug-in the application opened
   (LTKPBn or LTKPEn).
 - T.B.D.: the driver names passed in KP_OPEN, and how the application
-  picks B or E.
+  picks B or E. There is no user setting for it (owner, 2026-12-12).
+  Ways to find out, all at the behaviour level (ours):
+  - **Through the shim, no 48XP needed:** the shim logs the name of every
+    KP_OPEN, whatever it is (`usb2lt48_run --log FILE`). With the adapter
+    unplugged the open fails (Ignore in the box), so the log shows the
+    first name the application tries, and whether it tries the other
+    one, or another n, after a failure.
+  - **On a PC with the real driver:** a pass-through capture ("Finding
+    out more", below) shows the name in normal use.
+  - **What it could depend on:** a file the application or its installer
+    writes (as the LT48's port setting, `LptNum.dat`, findings), a
+    registry value, the Windows version, which plug-ins are installed,
+    or the port address. Process Monitor (file and registry activity at
+    start-up) would show what it reads; changing that one thing and
+    looking at the KP_OPEN name again would confirm it.
 
 ### LtTransfer_t
 
@@ -711,6 +733,15 @@ single NOR.
 The 74LVC541A is the read buffer. Its two enables are ANDed inside it
 (both low to drive), so it needs no gate: 1nOE = nEi (low while
 enabled), 2nOE = Lb (low while reading).
+
+**Address reads are possible:** iAS and iDS do not look at the latched
+direction, so in the read direction a strobe with D = 0 gives nAStrb
+alone (nWrite stays high), an EPP address read, and the 74LVC541A takes
+whatever the 48XP puts on the data lines. The 48XP's software never
+makes one, and whether the 48XP drives the lines then is not known (the
+owner's guess, above: both strobes make its nOutputEnable). Blocking
+them would take a gate (none is spare in five 74LVC02A) and gain
+nothing: left as they are (owner, 2026-12-12).
 
 Twenty NOR gates: exactly five 74LVC02A. Eight packages in all (2 x
 74LVC06A, 1 x 74LVC541A, 5 x 74LVC02A), against nine for the preferred
