@@ -177,6 +177,17 @@ device name as the WinDriver device instead (a later WinDriver version);
 its IOCTLs are recognised only if they have the same codes. Recording adds
 a little time to every call (each record is flushed to disk at once).
 
+The LabTool-48XP's software (not supported, but its calls can be
+recorded) has a larger `LtTransfer_t`: `BufferPtr` is 64 bits and the
+fields after it are 4 bytes further on. The DLL reads it that way once a
+plug-in LTKPBn or LTKPEn is opened, knows the 48XP's new transfer types
+46h to 4Ah, and records 54 bytes instead of 52, which is how the readers
+tell the layouts apart. `USB2LT48_LAYOUT` = `48XP` or `LT48` sets it by
+hand. The plug-in's version answer (TT 2Fh) goes into the log. Without
+`--passthrough` the shim records the 48XP's transfers but does not run
+them: each ends as a timeout, nothing written. Test, no hardware:
+`python shim\test\test_capture.py`. Not yet run with the 48XP's software.
+
 Then run the same steps in the application through the shim with
 `--capture shim.pcapng`, and compare:
 

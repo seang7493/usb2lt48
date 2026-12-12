@@ -403,9 +403,14 @@ build\usb2lt48_run.exe --passthrough --capture 48xp.pcapng <application>
 ```
 
 The shim records the plug-in name from KP_OPEN as given, and each
-LtTransfer_t as raw bytes too, but decodes it with the LT48's layout:
-for the 48XP, fields after BufferPtr would be decoded 4 bytes off until
-the capture code knows the layout above. (Pass-through has so far been tried only with
+LtTransfer_t as raw bytes too. Since 2026-12-12 it knows the 48XP's
+layout above and the new transfer types, chosen by the plug-in's name
+(LTKPBn / LTKPEn) or by `USB2LT48_LAYOUT=48XP` if the name in KP_OPEN
+turns out different (`shim/README.md`, "The real driver, for
+comparison"). For 46h and 47h it records the buffer as for 34h and 41h,
+which is an assumption. The plug-in's name is logged even if the open is
+refused. Builds older than this decode the fields after BufferPtr 4 bytes
+off and cut off the last two. (Pass-through has so far been tried only with
 `\\.\NUL` standing in for the driver.)
 
 ## Driver board: requirements

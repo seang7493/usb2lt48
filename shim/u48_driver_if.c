@@ -150,6 +150,25 @@ typedef struct {
     BYTE unused_33;
 } LtTransfer_t;
 
+/* The LabTool-48XP's LtTransfer_t (docs/notes/lt48xp-scoping.md): BufferPtr
+   is 64 bits, so every field after it is 4 bytes further on. Only for the
+   log and the capture: the shim does not run the 48XP's transfers. */
+#pragma pack(push, 1)
+typedef struct {
+    DWORD up_to_buffer[9];          /* as LtTransfer_t, up to unused_20 */
+    DWORD BufferPtr;
+    DWORD BufferPtrHigh;            /* not used by the 32-bit software */
+    WORD TestVecSize;
+    WORD RequestSize;
+    DWORD CheckFailed;
+    BYTE CheckBitsActual;
+    BYTE CheckBitsIgnore;
+} LtTransferXp_t;
+#pragma pack(pop)
+typedef char lt_transfer_size_check[sizeof(LtTransfer_t) == 52 ? 1 : -1];
+/* a size of its own: the capture's readers tell the layouts apart by it */
+typedef char lt_transfer_xp_size_check[sizeof(LtTransferXp_t) == 54 ? 1 : -1];
+
 /* What the application is told (driver spec 3.1 and 4.1.3). It wants a
    framework version of at least 505, and cuts the plug-in text at " for". */
 #define FRAMEWORK_VERSION   505
@@ -283,6 +302,24 @@ DWORD WINAPI U48_SetOptions(DWORD new_options)
     return old;
 }
 
+/* The LtTransfer_t layout the application uses: the LT48's, or the 48XP's
+   (layout_xp). USB2LT48_LAYOUT = LT48 or 48XP sets it; otherwise it follows
+   the plug-in opened: LTKPBn and LTKPEn are the 48XP's, LTKPn the LT48's. */
+static int layout_xp;
+static int layout_fixed;
+
+static void choose_layout(const char *plugin)
+{
+    char name[100];
+    int i;
+    if (layout_fixed) return;
+    safe_string(name, sizeof name, plugin);
+    layout_xp = 0;
+    for (i = 0; name[i]; i++)
+        if (_strnicmp(name + i, "LTKPB", 5) == 0 || _strnicmp(name + i, "LTKPE", 5) == 0) layout_xp = 1;
+    if (layout_xp) log_printf("  a LabTool-48XP plug-in: LtTransfer_t read in the 48XP's layout\n");
+}
+
 /* Pass-through (USB2LT48_PASSTHROUGH): the shim takes nothing over. The
    WinDriver device (\\.\WINDRVR, or the name given) goes to the real
    driver, and its calls are recorded as the shim's own are, transfers
@@ -347,6 +384,10 @@ void u48_driver_if_init(void)
         passthrough = 1;
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
     }
+    if (GetEnvironmentVariableA("USB2LT48_LAYOUT", path, sizeof path) && path[0]) {
+        if (_stricmp(path, "48XP") == 0) layout_xp = layout_fixed = 1;
+        else if (_stricmp(path, "LT48") == 0) layout_fixed = 1;
+    }
     if (!passthrough) choose_back_end();
     u48_capture_init(passthrough ? "pass-through to the real driver"
                      : use_server ? "USB2LT48 through an LT48 server" : "USB2LT48 over USB");
@@ -360,6 +401,8 @@ void u48_driver_if_init(void)
                    "(times: seconds since the program started)\n",
                    U48_VER_FULL, u48_capture_on() ? " (capturing)" : "",
                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        if (layout_fixed)
+            log_printf("USB2LT48_LAYOUT: LtTransfer_t read in the %s layout\n", layout_xp ? "48XP's" : "LT48's");
         if (passthrough)
             log_printf("Pass-through: %s goes to the real driver, recorded; the USB2LPT adapter is not used\n",
                        passthrough_name);
@@ -926,6 +969,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
                    (unsigned long)timeout);
         if (kp->pcDriverPath)
             log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
+        choose_layout(kp->pcDriverName);
     }
     if (use_server && !remote_session) {
         remote_session = 1;
@@ -976,8 +1020,38 @@ static int tt_class(int tt)
 {
     switch (tt) {
     case 0x0E: case 0x2A: case 0x0F: case 0x2B: case 0x13: case 0x2F: return 2;
+    case 0x46: case 0x47: case 0x48: case 0x49: case 0x4A:
+        return layout_xp ? 1 : 0;               /* new with the 48XP */
     default: return u48_is_hardware_tt(tt) ? 1 : 0;
     }
+}
+
+/* Copies the application's LtTransfer_t, in either layout, into the LT48's.
+   raw (sizeof(LtTransferXp_t) bytes, the larger) gets the bytes as they are.
+   Returns 1, or 0 with *t cleared if it is not readable. */
+static DWORD lt_raw_size(void)
+{
+    return layout_xp ? sizeof(LtTransferXp_t) : sizeof(LtTransfer_t);
+}
+
+static int read_lt_transfer(LtTransfer_t *t, BYTE *raw, const void *from)
+{
+    memset(t, 0, sizeof *t);
+    if (u48_safe_copy(raw, from, lt_raw_size()) != lt_raw_size()) return 0;
+    if (!layout_xp) {
+        memcpy(t, raw, sizeof *t);
+    } else {
+        LtTransferXp_t x;
+        memcpy(&x, raw, sizeof x);
+        memcpy(t, x.up_to_buffer, sizeof x.up_to_buffer);
+        t->BufferPtr = (BYTE *)(ULONG_PTR)x.BufferPtr;
+        t->TestVecSize = x.TestVecSize;
+        t->RequestSize = x.RequestSize;
+        t->CheckFailed = x.CheckFailed;
+        t->CheckBitsActual = x.CheckBitsActual;
+        t->CheckBitsIgnore = x.CheckBitsIgnore;
+    }
+    return 1;
 }
 
 /* ---- Transfers in the log and the capture (shim and pass-through) ------------ */
@@ -999,15 +1073,15 @@ typedef struct {
 static void tt_begin(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
 {
     LtTransfer_t t;
+    BYTE raw[sizeof(LtTransferXp_t)];
     int tt = (int)call->dwMessage, cls = tt_class(tt);
-    int have = u48_safe_copy(&t, call->pData, sizeof t) == sizeof t;
+    int have = read_lt_transfer(&t, raw, call->pData);
     memset(c, 0, sizeof *c);
-    if (!have) memset(&t, 0, sizeof t);
     c->buffer_in = t.BufferPtr;
     c->request_size_in = t.RequestSize;
     if (have && cls == 0) {
         log_printf("TT %02X: not defined; BufferPtr %p\n", tt, (void *)t.BufferPtr);
-        log_hex("LtTransfer_t", &t, sizeof t);
+        log_hex("LtTransfer_t", raw, lt_raw_size());
         log_hex("at BufferPtr (may never have been set)", t.BufferPtr, 64);
     }
     if (!u48_capture_on()) return;
@@ -1020,14 +1094,15 @@ static void tt_begin(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
         x.buffer = t.BufferPtr;
         x.test_vec_size = t.TestVecSize;
         x.request_size = t.RequestSize;
-        c->extent = u48_buffer_extent(tt, &x);
+        /* 46h / 47h: test vectors like 34h and its resume 41h */
+        c->extent = u48_buffer_extent(tt == 0x46 ? 0x34 : tt == 0x47 ? 0x41 : tt, &x);
     }
     c->call = u48_capture_call();
     u48_cap_start(U48_CAP_TT_BEGIN, c->call);
     u48_cap_u32(call->hKernelPlugIn);
     u48_cap_u32(call->dwMessage);
     u48_cap_u32((DWORD)cls);
-    u48_cap_sized(call->pData, sizeof t);
+    u48_cap_sized(call->pData, lt_raw_size());
     u48_cap_u32(c->extent);
     u48_cap_sized(have ? t.BufferPtr : NULL, cls == 0 ? 64 : 0);
     u48_cap_send();
@@ -1041,8 +1116,9 @@ static void tt_begin(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
 static void tt_end(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
 {
     LtTransfer_t t;
+    BYTE raw[sizeof(LtTransferXp_t)];
     int tt = (int)call->dwMessage;
-    if (u48_safe_copy(&t, call->pData, sizeof t) == sizeof t)
+    if (read_lt_transfer(&t, raw, call->pData))
         log_printf("TT %02X op %02X p %02X %02X %02X pad %02X rs %u vs %u -> %lu rd %08lX rs %u cf %lu\n",
                    tt, (unsigned)t.OpcodeByte & 0xFF, (unsigned)t.ParamByte_1 & 0xFF,
                    (unsigned)t.ParamByte_2 & 0xFF, (unsigned)t.ParamByte_3 & 0xFF,
@@ -1061,7 +1137,7 @@ static void tt_end(TtCapture *c, const WD_KERNEL_PLUGIN_CALL *call)
         u48_cap_start(U48_CAP_TT_END, c->call);
         u48_cap_u32(call->dwMessage);
         u48_cap_u32(call->dwResult);
-        u48_cap_sized(call->pData, sizeof t);
+        u48_cap_sized(call->pData, lt_raw_size());
         u48_cap_u32(c->extent);
         u48_cap_u32(n);
         u48_cap_bytes(c->before, n);
@@ -1250,6 +1326,10 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
     default:
         if (!u48_is_hardware_tt(tt)) {
             call->dwResult = TT_UNDEFINED_RESULT;
+        } else if (layout_xp) {
+            /* Another structure and another programmer: only recorded
+               (nothing is sent, nothing written), a first-wait timeout */
+            call->dwResult = 2;
         } else if (remote_session) {
             remote_transfer(call, t, tt);
         } else if (!usb || in_transfer || !u48_usb_ready(usb)) {
@@ -1384,25 +1464,40 @@ static void record_ioctl_end(DWORD call, HANDLE h, DWORD code, BOOL ok, DWORD er
 
 /* Pass-through, after a call on the real WinDriver device: what the
    program asked and what the driver answered, as the shim logs its own */
-static void log_real_driver(DWORD code, const void *in, DWORD in_size)
+static void log_real_driver(DWORD code, const void *in, DWORD in_size, BOOL ok)
 {
     if (code == IOCTL_1A_KP_OPEN && in_size >= sizeof(WD_KERNEL_PLUGIN)) {
         WD_KERNEL_PLUGIN kp;
         LTPortSpec_t spec;
         char name[100], path[MAX_PATH];
         if (u48_safe_copy(&kp, in, sizeof kp) != sizeof kp) return;
-        log_printf("KP_OPEN %s (real driver) -> hKernelPlugIn %lu\n",
-                   safe_string(name, sizeof name, kp.pcDriverName), (unsigned long)kp.hKernelPlugIn);
+        log_printf("KP_OPEN %s (real driver) -> hKernelPlugIn %lu%s\n",
+                   safe_string(name, sizeof name, kp.pcDriverName), (unsigned long)kp.hKernelPlugIn,
+                   ok ? "" : ", refused");
         if (kp.pcDriverPath) log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp.pcDriverPath));
+        choose_layout(kp.pcDriverName);
         if (u48_safe_copy(&spec, kp.pOpenData, sizeof spec) == sizeof spec)
             log_printf("  open data: base %lX, timeout %lu\n", (unsigned long)spec.PortIoBaseAddress,
                        (unsigned long)spec.PortInitialTimeout);
-    } else if (code == IOCTL_0F_WINDRIVER_VERSION && in_size >= sizeof(WD_VERSION)) {
+    } else if (ok && code == IOCTL_0F_WINDRIVER_VERSION && in_size >= sizeof(WD_VERSION)) {
         WD_VERSION v;
         if (u48_safe_copy(&v, in, sizeof v) != sizeof v) return;
         v.cVer[sizeof v.cVer - 1] = 0;
         log_printf("WINDRIVER_VERSION (real driver): %lu \"%s\"\n", (unsigned long)v.dwVer, v.cVer);
     }
+}
+
+/* The plug-in's own version answer (TT 13h / 2Fh), from the real driver */
+static void log_real_plugin_version(const WD_KERNEL_PLUGIN_CALL *call)
+{
+    LtTransfer_t t;
+    BYTE raw[sizeof(LtTransferXp_t)];
+    WD_VERSION v;
+    if (call->dwMessage != 0x13 && call->dwMessage != 0x2F) return;
+    if (!read_lt_transfer(&t, raw, call->pData)) return;
+    if (u48_safe_copy(&v, t.VersionInfoPtr, sizeof v) != sizeof v) return;
+    v.cVer[sizeof v.cVer - 1] = 0;
+    log_printf("  plug-in version (real driver): %lu \"%s\"\n", (unsigned long)v.dwVer, v.cVer);
 }
 
 /* An IOCTL on another device (not the shim's): to Windows, recorded. On
@@ -1428,6 +1523,7 @@ static BOOL other_ioctl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, LPVOID o
     if (transfer) {
         u48_safe_copy(&kcall, in, sizeof kcall);        /* dwResult, from the driver */
         tt_end(&cap, &kcall);
+        if (ok) log_real_plugin_version(&kcall);
         if (!ok) log_printf("  KP_CALL refused by the driver: error %lu\n", (unsigned long)error);
     }
     if (!transfer) {
@@ -1437,7 +1533,7 @@ static BOOL other_ioctl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, LPVOID o
                    overlapped ? ", OVERLAPPED" : "", ok ? "ok" : "error", (unsigned long)error, (unsigned long)n);
         log_hex("input", in, in_size);
         if (ok) log_hex("output", out, n < out_size ? n : out_size);
-        if (windriver && ok) log_real_driver(code, in, in_size);
+        if (windriver) log_real_driver(code, in, in_size, ok);
     }
     if (call) record_ioctl_end(call, h, code, ok, error, n, in, in_size, out, out_size);
     SetLastError(error);

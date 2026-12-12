@@ -6,6 +6,8 @@ rem   usb2lt48_run.exe   starts LT48WDR.exe with the shim (shim mode)
 rem   test_shim.exe      layer 1/2 tests: core and session against a reference
 rem                      model of the old driver (no hardware)
 rem   test_adapters.exe  which adapter the shim uses, with simulated adapters
+rem   test_capture.exe   the pass-through capture in both LtTransfer_t layouts
+rem                      (no hardware; read by shim\test\test_capture.py)
 rem   test_shim_hw.exe   talks to the LT48 through the DLL (normal-DLL mode)
 rem   test_shim_stress.exe  LT48 stress test through the DLL (test plan 7.2)
 rem   test_shim_fpga.exe FPGA loopback stress test through the DLL (no pin driven)
@@ -41,6 +43,7 @@ rem The DLL: the USB back end, and the remote one (an LT48 server: server\u48_cl
 call %MSVC% cl %CL_FLAGS% /I shim /I server /LD /Fe:%OUT%\usb2lt48.dll %CORE% shim\u48_usb.c shim\u48_notice.c shim\u48_driver_if.c shim\u48_capture.c shim\u48_hook.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c server\u48_client.c tools\common\u48_msgpack.c %OUT%\shim\usb2lt48.res /link /DEF:shim\usb2lt48.def %SUBSYS_WIN% setupapi.lib user32.lib ws2_32.lib || exit /b 1
 call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim.exe shim\test\test_shim.c %CORE% || exit /b 1
 call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_adapters.exe shim\test\test_adapters.c advapi32.lib || exit /b 1
+call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_capture.exe shim\test\test_capture.c || exit /b 1
 call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_hw.exe shim\test\test_shim_hw.c || exit /b 1
 call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_stress.exe shim\test\test_shim_stress.c || exit /b 1
 call %MSVC% cl %CL_FLAGS% /Fe:%OUT%\test_shim_fpga.exe shim\test\test_shim_fpga.c || exit /b 1

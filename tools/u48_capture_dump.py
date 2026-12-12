@@ -79,11 +79,22 @@ class Reader:
         return self.b[self.at:]
 
 
+LT48XP_SIZE = 54    # the LabTool-48XP's LtTransfer_t; the LT48's is 52
+
+
+def lt_unpack(b):
+    """The fields of an LtTransfer_t in the LT48's order, from either layout
+    (the 48XP's BufferPtr is 64 bits, its upper half dropped), or None"""
+    if len(b) == LT48XP_SIZE:
+        return struct.unpack('<IIIIIIIIIIxxxxHHIBB', b)
+    return struct.unpack_from('<IIIIIIIIIIHHIBB', b) if len(b) >= 52 else None
+
+
 def lt_transfer(b):
-    if len(b) < 52:
+    f = lt_unpack(b)
+    if not f:
         return 'LtTransfer_t (%d bytes): %s' % (len(b), hexs(b))
-    f = struct.unpack_from('<IIIIIIIIIIHHIBB', b)
-    return ('cfg/base %X ret/resume %08X pad %02X op %02X p %02X %02X %02X buf %08X vs %u rs %u cf %u cba %02X cbi %02X'
+    return ('[48XP] ' if len(b) == LT48XP_SIZE else '') + ('cfg/base %X ret/resume %08X pad %02X op %02X p %02X %02X %02X buf %08X vs %u rs %u cf %u cba %02X cbi %02X'
             % (f[0], f[2], f[3] & 0xFF, f[4] & 0xFF, f[5] & 0xFF, f[6] & 0xFF, f[7] & 0xFF, f[9], f[10], f[11],
                f[12], f[13], f[14]))
 

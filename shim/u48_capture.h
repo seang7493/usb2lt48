@@ -25,7 +25,8 @@
  *               u32 m, m bytes of the output buffer
  *   TT_BEGIN    u32 hKernelPlugIn, u32 TT (dwMessage), u32 class (0 not
  *               defined, 1 hardware, 2 configuration), u32 n, n bytes
- *               LtTransfer_t (52), u32 extent, u32 m, m bytes at BufferPtr
+ *               LtTransfer_t (52; 54: the LabTool-48XP's layout, BufferPtr
+ *               64 bits, the fields after it 4 bytes further), u32 extent, u32 m, m bytes at BufferPtr
  *               (undefined TTs only: up to 64 bytes of what the buffer may
  *               hold; it may never have been set)
  *   TT_END      u32 TT, u32 dwResult, u32 n, n bytes LtTransfer_t after,

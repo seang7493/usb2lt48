@@ -26,15 +26,15 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from u48_capture_dump import blocks, Reader  # noqa: E402
+from u48_capture_dump import blocks, lt_unpack, Reader  # noqa: E402
 
 FIELDS = ('cfg', 'verptr', 'ret', 'pad', 'op', 'p1', 'p2', 'p3', 'unused', 'bufptr', 'vs', 'rs', 'cf', 'cba', 'cbi')
 
 
 def lt_fields(b):
-    if len(b) < 52:
+    v = lt_unpack(b)
+    if not v:
         return None
-    v = struct.unpack_from('<IIIIIIIIIIHHIBB', b)
     d = dict(zip(FIELDS, v))
     for k in ('pad', 'op', 'p1', 'p2', 'p3'):
         d[k] &= 0xFF

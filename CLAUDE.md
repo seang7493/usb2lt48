@@ -113,6 +113,8 @@ tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common 
 build\usb2lpt_probe.exe --list | --no-timing | --overlapped   (also --force-firmware)
 tools\build_shim.cmd                          shim DLL, launcher and tests (32-bit)
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
+python shim\test\test_capture.py [build\xp]    the pass-through capture in the LT48's and the 48XP's
+                                              LtTransfer_t layouts (no hardware)
 build\test_adapters.exe                       which adapter the shim uses, simulated adapters (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
 build\lt48_debug.exe ["dac vccp 5.00V" "connect vccp 40" ...]   LT48 hardware debugging: DACs,

@@ -111,11 +111,14 @@ local function lt_transfer(tvb, tree, at)
     local o = { f.lt_cfg, f.lt_ver, f.lt_ret, f.lt_pad, f.lt_op, f.lt_p1, f.lt_p2, f.lt_p3 }
     for i, fld in ipairs(o) do t:add_le(fld, tvb(at + 4 * (i - 1), 4)) end
     t:add_le(f.lt_buf, tvb(at + 36, 4))
-    t:add_le(f.lt_vs, tvb(at + 40, 2))
-    t:add_le(f.lt_rs, tvb(at + 42, 2))
-    t:add_le(f.lt_cf, tvb(at + 44, 4))
-    t:add(f.lt_cba, tvb(at + 48, 1))
-    t:add(f.lt_cbi, tvb(at + 49, 1))
+    -- 54 bytes: the LabTool-48XP's layout, BufferPtr 64 bits (upper half not used)
+    local x = n == 54 and 4 or 0
+    if x > 0 then t:append_text(" (48XP layout)") end
+    t:add_le(f.lt_vs, tvb(at + 40 + x, 2))
+    t:add_le(f.lt_rs, tvb(at + 42 + x, 2))
+    t:add_le(f.lt_cf, tvb(at + 44 + x, 4))
+    t:add(f.lt_cba, tvb(at + 48 + x, 1))
+    t:add(f.lt_cbi, tvb(at + 49 + x, 1))
     return at + n
 end
 
