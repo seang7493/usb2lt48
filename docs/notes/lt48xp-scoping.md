@@ -958,6 +958,74 @@ So one board could serve all three, at the cost of two-nibble read speed
 and of a board on which a wrong strobe can reach nReset. The LT48 board
 stays the better one for the LT48.
 
+### A universal board with a switch (owner's idea, 2026-12-12)
+
+**A consideration only, not planned** (owner, 2026-12-12): probably not
+worth the complexity, as very few people would need it. Two separate
+boards stay the plan. The glitch question below concerns the 48XP board
+all the same.
+
+A switch on the 48XP board selects LT48 / 48LV or 48XP. Worked out on
+paper (ours; nothing built): it removes the limits of the section above,
+for two more ICs and the switch.
+
+**Four signals differ**, which is one quad 2:1 multiplexer (74LVC157A,
+always enabled, select = the switch). Net names as in the preferred
+design:
+
+| Where the output goes | 48XP position | LT48 position |
+|---|---|---|
+| driver of pin 14 | iDS | nEi: the pin follows PA1 (nReset) |
+| driver of pin 17 | iAS | nD: the pin follows PA3 (BackMux) |
+| the Lr input of the iWR and W1 gates | Lr | 0: always the write direction |
+| 74LVC541A 2nOE | Lb | 1: read buffer always off |
+
+- In the LT48 position every control line passes straight through, as on
+  the LT48 board. The data lines do too, except that they are released
+  (high) while nReset is low, when no strobe is made.
+- Checked by a truth table of the gates (static levels only, not the
+  switching): right for every input combination in both positions.
+- **The nCommand latch** (parallel spec 5.2) takes a sixth 74LVC02A, gated
+  by pin 11. On the 48XP pin 11 is low when it is ready, so the latch is
+  open then, and nInit stays high in any case. With it the LT48 loops need no
+  change; without it nCommand may only change after Busy falls.
+- **Ten ICs**: 6 x 74LVC02A, 2 x 74LVC06A, 74LVC541A, 74LVC157A. The LT48
+  board has three.
+
+**The switch is two ganged poles** (one DPDT slide switch, so the two can
+never disagree): the multiplexer's select, and where the 100K of PD0 goes:
+
+| Position | 100K from PD0 to | PD2 divider |
+|---|---|---|
+| LT48 | pin 1 (nStrobe), as the LT48 board | unchanged |
+| 48XP | pin 16 (PA2, nInit; rests high) | unchanged |
+
+- The FX2 sees which of the two lines PD0 follows while the board is
+  unpowered. This replaces the PD0/PD2 swap above, which would take a
+  third pole.
+- In the LT48 position the board looks like an LT48 board, so the present
+  extension should run on it as it is. In the 48XP position it answers
+  NO_DRIVER_BOARD.
+- The monitoring of PD0 works in both positions while the line it
+  follows rests high (not during an nInit pulse, if that turns out to be
+  the 48XP's reset).
+
+**Against it, or open:**
+
+- **The Busy/Intr swap for the GPIF** must be left out, or the LT48's
+  BackData 3 and 4 arrive crossed and its read loops have to change.
+- **Glitches when PD1 switches.** The 74LVC06A pulls low on a high input,
+  so a gate or multiplexer output that goes high for a moment as the
+  supply rises or falls is a low pulse at the programmer: on pin 1 a
+  strobe nobody sent. The LT48 board is simpler here: its 74LVC07A get
+  nStrobe from the FX2 directly, already high. This concerns the preferred 48XP
+  board as well. To check on the scope before anything else, as for the
+  LT48 board (findings, "No glitches on nReset or nStrobe"), USB suspend
+  included, where the board goes off and on with no reset after it.
+- **The switch can be wrong.** Set for the other software: caught
+  (ChangeOperatingMode flag, above). Set to match the software, but with
+  the other programmer plugged in: not caught.
+
 ## Measuring the timing without a scope (ours, proposal, 2026-12-11)
 
 No 48XP is at hand, and a scope may not be (owner). The FX2 can time its
