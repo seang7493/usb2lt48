@@ -471,6 +471,9 @@ PA2) passes through unchanged.
   - nStrobe low with Address true: nAStrb low (Command Mode).
   - nStrobe low with Address false: nDStrb low (Default Mode).
   - nWrite goes low with the strobe only in the write direction.
+    Changed 2026-12-12: nWrite is low for as long as OurOutputEnable is
+    active in the write direction ("nWrite follows the data drivers",
+    below).
 - **Every nStrobe pulse lies entirely inside an OurOutputEnable active
   pulse:** OurOutputEnable becomes active before nStrobe falls and
   becomes inactive only after nStrobe has risen again.
@@ -724,9 +727,8 @@ single NOR.
 | Lr | Rin, Lb | latch output: 1 = read (cross-coupled with Lb) |
 | Lb | Sin, Lr | NOT Lr: 0 = read |
 | nEi | E, E | NOT E |
-| W1 | nEi, Lr | enabled and writing |
+| W1 | nEi, Lr | enabled and writing; to 74LVC06A too: nWrite low |
 | X | W1, W1 | 0 = write drive on |
-| iWR | nS, Lr | to 74LVC06A: nWrite low on a write strobe |
 | iAS | nS, D | to 74LVC06A: nAStrb low on a strobe with D = 0 |
 | iDS | nS, nD | to 74LVC06A: nDStrb low on a strobe with D = 1 |
 | iINIT | PA2, PA2 | to 74LVC06A: nInit low when PA2 is low |
@@ -742,17 +744,17 @@ alone (nWrite stays high), an EPP address read, and the 74LVC541A takes
 whatever the 48XP puts on the data lines. The 48XP's software never
 makes one, and whether the 48XP drives the lines then is not known (the
 owner's guess, above: both strobes make its nOutputEnable). Blocking
-them would take a gate (none is spare in five 74LVC02A) and gain
+them would take a gate and gain
 nothing: left as they are (owner, 2026-12-12).
 
-Twenty NOR gates: exactly five 74LVC02A. Eight packages in all (2 x
+Nineteen NOR gates: five 74LVC02A with one spare. Eight packages in all (2 x
 74LVC06A, 1 x 74LVC541A, 5 x 74LVC02A), against nine for the preferred
-design. One gate is freed if the FX2 drives PA2 inverted (nInit then
+design. Another gate is freed if the FX2 drives PA2 inverted (nInit then
 straight from PA2 into a 74LVC06A input).
 
 Gate assignment: nD, Sin, Rin, nEi in one package; Lr, Lb (the
-cross-coupled pair together), W1, X in the next; the four strobe and
-nInit gates in the third; the data gates in the last two.
+cross-coupled pair together), W1, X in the next; the two strobe gates,
+the nInit gate and the spare (inputs tied) in the third; the data gates in the last two.
 
 Checked against the same rules:
 
@@ -770,7 +772,7 @@ Checked against the same rules:
   same way (off), so nothing glitches on.
 - **The read loop:** while reading, X is 1, so every data gate is 0 and
   its driver off, whatever the 74LVC541A puts on PB.
-- **Strobes** use Lr and D without E: nS pulses lie inside E pulses, and
+- **Strobes** use D without E: nS pulses lie inside E pulses, and
   D changes only while nS is high.
 
 Parts to confirm: 74LVC06A (hex inverter, open drain: Ioff and 5.5 V
@@ -780,6 +782,33 @@ The power-up argument settled for the 74LVC244A (above) holds for the
 74LVC541A too: it drives only PB, which the FX2 keeps as inputs while
 PD1 rises.
 
+**nWrite follows the data drivers** (owner, from IEEE 1284,
+2026-12-12): nWrite is low whenever the board drives the data lines,
+direction = write and enabled, which is W1. Until then it was low only
+during a write strobe (NOR(nS, Lr)), as the owner described the 48XP
+software's own cycle.
+
+- The standard (IEEE 1284-2000, EPP phases and events 56, 61 and 62): for a
+  write the host asserts nWrite, drives the data, then asserts the
+  strobe; it changes nWrite and the data only after the peripheral is
+  ready again.
+- **No race at the strobe's edges.** If the 48XP drives the data lines
+  while a strobe is low and nWrite is high (the owner's guess, above), an
+  nWrite arriving a little late, or leaving a little early, would look
+  like a read. Now it is settled before the strobe falls and stays until
+  after it has risen.
+- **Over several bytes** nWrite stays low if E stays active; the 48XP
+  software raises it after every byte. Whether the 48XP minds is not
+  known. If it does, the firmware drops E between bytes, once Busy has
+  cleared: no change to the board.
+- The software's shortcut is, the owner suspects (TENTATIVE), a "limp
+  home" option for ports without EPP: the application would pick the E
+  plug-in when EPP is available. From our side: the PC's EPP hardware
+  then makes the cycles, which end on nWait (pin 11) or a timeout, so the
+  48XP would be built for cycles in this order and most likely answers on
+  nWait. The firmware could then end a strobe on nWait going high, with a
+  time limit in case it never does.
+
 A four-package version (16 NOR gates) is possible if E only latches the
 direction and the drivers follow the latched direction alone, but then
 no state has both the FX2 and the board off PB, and every turnaround
@@ -787,9 +816,14 @@ relies on the FX2 and the 74LVC541A both putting FFh on PB at the
 switch, and on the 48XP not driving its data lines outside a read
 strobe. Not proposed.
 
-Detection (TENTATIVE, from the working assumption): if the 48XP pulls
-its nWrite input (pin 1) up as the LT48 pulls nStrobe up, the LT48
-board's divider to PD2 works unchanged on the 48XP side of the board.
+Detection (TENTATIVE, from the working assumption): the 100K from PD0 to
+pin 1 on the FX2 side stays as on the LT48 board. **The power sense (100K /
+200K divider to PD2) moves to pin 17, nAStrb, on the 48XP side** (owner,
+2026-12-12): pin 1 (nWrite) is now low for whole write phases, also while
+the firmware waits for Busy, and would read as a 48XP switched off.
+nAStrb is low only during a Command Mode strobe (high through data
+writes and reads), and the monitoring runs only while nS is high. It
+needs the 48XP to pull pin 17 up, as the partial schematic suggests.
 **The design rests on the 48XP's pull-ups** (owner, 2026-12-11: proceed
 as if they are there; a partial schematic since shows 1K to 5 V on most
 signals, Electrical section). Without them it falls apart: the board's only
@@ -805,7 +839,7 @@ can tell it from the LT48 board before switching PD1 on:
 
 | FX2 pin (DB25) | LT48 board | 48XP board |
 |---|---|---|
-| PD0 (21) | 100K to nStrobe, FX2 side | divider from pin 1, programmer side |
+| PD0 (21) | 100K to nStrobe, FX2 side | divider from pin 17 (nAStrb), programmer side |
 | PD2 (23) | divider from pin 1, programmer side | 100K to nStrobe, FX2 side |
 
 Worked through (ours; not tried):
@@ -916,6 +950,10 @@ connectors (they run straight through, so it is wiring only):
 
 ### The 48XP board with the LT48 and 48LV (ours, 2026-12-12)
 
+**Worked out before nWrite changed to W1** (2026-12-12, preferred design):
+pin 1 no longer follows nS, and the power sense is on pin 17. It would
+have to be worked through again.
+
 The LabTool-48 and 48LV share the main PCB and the parallel interface,
 as far as the owner knows; the LV upgrade kit turns a LabTool-48 into a
 48LV by swapping the top board and keeping the main board (owner,
@@ -959,6 +997,10 @@ and of a board on which a wrong strobe can reach nReset. The LT48 board
 stays the better one for the LT48.
 
 ### A universal board with a switch (owner's idea, 2026-12-12)
+
+**Worked out before nWrite changed to W1** (2026-12-12, preferred design):
+pin 1 no longer follows nS, and the power sense is on pin 17. It would
+have to be worked through again.
 
 **A consideration only, not planned** (owner, 2026-12-12): probably not
 worth the complexity, as very few people would need it. Two separate
@@ -1134,8 +1176,8 @@ From the owner's description (2026-12-11):
    reading, TENTATIVE) on most or all lines. Open: confirm 22 ohm; each
    line's capacitance (from its rise time on a 48XP; the capacitors
    themselves may never be known); the 48XP's own data drivers.
-8. **Detection and power:** in part: with a 1K pull-up on pin 1 the LT48
-   board's divider to PD2 works. Open: confirm pin 1 has one.
+8. **Detection and power:** in part: with a 1K pull-up on pin 17 (nAStrb)
+   the power-sense divider works. Open: confirm pin 17 has one.
 9. **The connector and cable:** DB25; pin 18 is a cable-inserted detect
    (47K to 5 V in the 48XP) and must be grounded by the PC side. Open:
    what that logic switches, and whether the other ground pins are
