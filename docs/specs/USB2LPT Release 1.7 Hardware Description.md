@@ -101,6 +101,10 @@ The **"Allocated function"** column has the signal label from [1].
 
 (5) PA7 controls a transistor that pulls up the pins on the FX2 side connector. Every pin there except the simulated ground pins (PD0..PD2) has a 4.7K resistor to a common node. When PA7 drives low, the transistor connects that node to 5V and pulls all these pins towards 5V. When PA6 and PA7 are inputs, the transistor is off and the common node is not driven: it sits at about the average voltage of all the pins on it, so a pin set as an input is pulled towards the levels of the others through its 4.7K. With the Driver Board powered, an undriven control or data pin can therefore drift through the 74LVC07A's input threshold and reach the LT48 as a level change (findings, "The phantom strobe of a USB suspend"). **DECIDED:** in USB2LT48_MODE the transistor is off (PA6 and PA7 inputs; Shim DLL to USB Protocol Specification, section 4.4.1). Every line is driven there, and with the transistor on each pin driving high would feed current from 5V into the 3.3V rail (see the CAUTION under footnote (1)): about 0.36mA per pin through 4.7K.
 
+(6) **Series resistors differ between adapters.** The adapter used for this project has a 100 Ohm current limiting resistor in series with each regular signal pin of the DB25 connector, but the simulated ground pins 21 to 23 (PD0..PD2) go straight to the FX2. The original USB2LPT design does not have these resistors, so adapters without them are probably in use. There, only the FX2's own output driver limits the current out of a signal pin. All measurements in this document were made on the adapter with the resistors. Adapters without them have not been tried.
+
+(7) **Pin 25 has a solder bridge** on the adapter used for this project: it connects DB25 pin 25 either to GND or to the common node of footnote (5), the 5V switched by PA7. Other adapters may not have it. **CAUTION** Pin 25 is a ground connection on regular parallel devices (including the LT48). With the bridge set to the common node, such a device shorts that node to ground, and the transistor shorts 5V to ground when PA7 switches it on. USB2LT48 does not use this option: in USB2LT48_MODE the transistor is off. The current the transistor can supply is T.B.D.
+
 Pin allocations have been made such that **PA** has the same bit layout as the traditional PC printer card CONTROL register, but there are no logic inversions from the register to the pin. **PD** has the same bit layout as the traditional PC printer card STATUS register, but there are no logic inversions from the pin to the register bit.
 
 ## 5. The Driver Board
@@ -181,3 +185,8 @@ Additions since 1.0 (2026-12-03):
 - **Footnote (5): PA7 switches a transistor** that pulls every pin on the
   FX2 side connector except PD0..PD2 towards 5 V through 4.7K; with PA6
   and PA7 inputs the transistor is off.
+- **Footnote (6): series resistors** (added 2026-12-12). The adapter used
+  for this project has 100 Ohm in series with each regular signal pin,
+  the original design has not.
+- **Footnote (7): the pin 25 solder bridge** (added 2026-12-12): GND or
+  the switched 5 V, on the adapter used for this project.
