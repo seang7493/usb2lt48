@@ -796,6 +796,105 @@ supply pull-ups or high-side drivers. The only way round would be a new
 board holding the driver and the USB2LPT as one unit. A first thing to
 check on a 48XP.
 
+### The GPIF option (ours, 2026-12-12; untried)
+
+The owner: the FX2's GPIF can make the EPP handshake in its state
+machine (untried), so the board might carry real EPP cycles with the
+handshake; and if the 48XP works with a standard EPP port it must at
+least fake the handshake. Even for the 48XP's pseudo-EPP cycles the GPIF
+could give faster turnarounds.
+
+- **It fits the encoding:** CTL0..2 are on the same DB25 pins as the
+  encoded lines (pin 1 nS, pin 14 E, pin 17 D; hardware description,
+  section 4), and the GPIF's 8-bit bus is PB0..7. A waveform can put D
+  out, raise E, pulse nS, wait on RDY0 (pin 11, nWait) and sample PB;
+  the board is unchanged.
+- **Gains:** GPIF states step at the interface clock (about 21 ns at 48
+  MHz, against 83 ns per CPU cycle), a strobe can end on a real nWait
+  edge, and a single-byte transaction is one register write.
+- **Limit:** the 48XP's Busy (PError, pin 12) reaches only PD5, not a
+  ready input, so the wait between bytes stays a CPU poll; unless the
+  signals are swapped (below). Where Busy is long (about 5 us per FPGA
+  byte on the LT48) the GPIF gains little.
+- **A real handshake is not proven** by the 48XP working with a standard
+  EPP port: if nWait never answers, the port ends the cycle on its own
+  timeout (around 10 us) and the byte still arrives. But the plug-in's
+  wait loop wants pin 11 low, EPP's "ready for the next cycle". The Busy
+  probe build (`tools/busy_probe.py`) samples PD7, which on the 48XP is
+  pin 11: unchanged, it would show whether and when nWait answers a
+  strobe.
+- **Cautions:** CTL0..2 and PA0/PA1/PA3 drive the same pins: hand over
+  with idle levels set in both places, never both enabled. IFCLK shares
+  pin 16 (nInit): the GPIF must run from the internal clock with the
+  IFCLK output off (IFCONFIG). CTL0..2 are not 5 V tolerant; they only
+  ever drive the board's 3.3 V logic.
+
+### Busy on a GPIF ready input: a swap on the board (ours, 2026-12-12)
+
+The 56-pin FX2 has two ready inputs, RDY0 (FX2-side pin 11, with PD7)
+and RDY1 (pin 10, with PD6). nWait already lands on RDY0. To let the GPIF
+poll Busy as well, the board crosses two status lines between its
+connectors (they run straight through, so it is wiring only):
+
+| 48XP side | Signal | FX2 side | FX2 input |
+|---|---|---|---|
+| pin 12 | PError (Busy) | pin 10 | PD6 / RDY1 |
+| pin 10 | Intr | pin 12 | PD5 |
+| pin 11 | nWait | pin 11 | PD7 / RDY0 |
+
+- Intr is the one to give up: the application's wait loop tests only
+  pins 11 and 12 (status bits 7 and 5).
+- The whole wait condition (pin 11 low and pin 12 high) is then one
+  GPIF decision point on RDY0 and RDY1 with the logic function
+  "not A and B" (from memory of the Technical Reference Manual: to be
+  checked).
+- TT 48h..4Ah return the status register image: bits 5 and 6 must be
+  swapped back (firmware or shim).
+
+### The 48XP board with the LT48 and 48LV (ours, 2026-12-12)
+
+The LabTool-48 and 48LV share the main PCB and the parallel interface,
+as far as the owner knows; the LV upgrade kit turns a LabTool-48 into a
+48LV by swapping the top board and keeping the main board (owner,
+2026-12-12).
+
+Not needed (owner): the LT48 board serves both, and it is much simpler.
+One point for it all the same: a board that works with every LT48
+parallel port would spare a user the question "which board do I
+choose?". The preferred 48XP board could serve both, with limits:
+
+| LT48 signal | Pin | On the 48XP board | For the LT48 |
+|---|---|---|---|
+| Data 1..8 | 2..9 | open drain while E is active, write direction | works |
+| nStrobe | 1 | nWrite: nS low, write direction | works |
+| nCommand | 16 | nInit, from PA2 | works; no nCommand latch |
+| nReset | 14 | nDStrb: nS low with D = 1 | a pulse only |
+| BackMux | 17 | nAStrb: nS low with D = 0 | low only while nS is low |
+| Busy, BackData | 11, 15, 13, 12, 10 | straight through | works |
+| Detection | 1 | 100K to PD0, PD2 divider | works: the LT48 pulls pin 1 up |
+
+- Every write-direction strobe must have D = 0: with D = 1 it would pull
+  nReset low as well. D = 0 also takes BackMux low during the strobe,
+  which the shipped high-nibble loop already does.
+- nReset alone: read direction (nWrite and the data drivers off), D = 1,
+  a pulse on nS. Enough for LT48_RESET (one pulse).
+- BackMux must be low when the FX2 samples, after Busy falls: an
+  address read cycle (read direction, D = 0, nS held low). Reading both
+  nibbles then turns the direction around on every byte: slower read
+  loops. Writes and the low nibble alone are unaffected (BackMux rests
+  high, bits 3..0).
+- No nCommand latch (parallel spec 5.2, optional): nCommand may change
+  only while Busy is low, with its setup before the strobe; the head
+  start (version 0.12) goes.
+- With the Busy/Intr swap, BackData 4 and 3 (pins 10, 12) swap too.
+- Needs a second set of pin-mode loops, and a way to know the device:
+  detection cannot tell them apart (a setting, or the plug-in name the
+  application opens).
+
+So one board could serve all three, at the cost of two-nibble read speed
+and of a board on which a wrong strobe can reach nReset. The LT48 board
+stays the better one for the LT48.
+
 ## Measuring the timing without a scope (ours, proposal, 2026-12-11)
 
 No 48XP is at hand, and a scope may not be (owner). The FX2 can time its
