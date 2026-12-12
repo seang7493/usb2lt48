@@ -69,6 +69,37 @@ So the length where it stops working lies **between 3 m and 10 m**; it
 was not narrowed down further. With the shipped delays every length up
 to 3 m passed its stress test.
 
+## What IEEE 1284 says
+
+IEEE Std 1284-2000 (the owner's copy; not in the repository) puts the
+2 m in its Level 1 electrical interface, the one for 5 V TTL drivers
+that matches the ports and devices already installed, which is what the
+FX2 port and the LT48 are:
+
+- **8.3.2, Level 1 device:** a Level 1 device must have enough voltage
+  and timing margin to work with at least 2 m of IEEE 1284 compliant
+  cable, against a device that only just meets the Level 1 minimums.
+- **8.3.2.2 h), receiver requirements:** the longest rise or fall time
+  is the one to expect from a 2 m cable, 120 ns between 0.8 V and
+  2.0 V. Item g) allows at most 50 pF of uncompensated circuit and
+  stray capacitance at a receiver.
+- **8.3.1, compliant cable:** 18 twisted pairs, double-shielded, at
+  most 107 pF/m per pair, 58 ns end-to-end delay; such cables are
+  labelled "IEEE Std 1284-2000 compliant".
+- **8.3.3, Level 2 device:** longer cables are the business of Level 2,
+  whose drivers are matched to the cable's impedance (reflected-wave
+  switching). Neither the FX2 port nor the LT48 is Level 2.
+- **Annex C, C.4.3.3, footnote 10:** the original PC parallel adapter's
+  control-line drivers sank only 7 mA at 0.8 V, short of Centronics;
+  the footnote holds that oversight largely responsible for the 2 m
+  restriction often associated with the PC parallel port.
+
+So the 2 m decided above is the standard's own Level 1 figure. Our
+measured rising edges (about 1.05 us at 1.8 m, from open-drain drivers
+against pull-ups, findings) are far slower than its 120 ns, so the
+cables that passed here passed on the FX2's delays, not on 1284
+margins; the standard says nothing about lengths beyond 2 m at Level 1.
+
 ## For long cables
 
 - Flexibility in placing the PC and the programmer.
