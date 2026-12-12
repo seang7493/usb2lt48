@@ -798,6 +798,67 @@ supply pull-ups or high-side drivers. The only way round would be a new
 board holding the driver and the USB2LPT as one unit. A first thing to
 check on a 48XP.
 
+### Telling the boards apart: PD0 and PD2 swapped (owner's idea, 2026-12-12)
+
+The 48XP board could swap the two detection lines, so that the firmware
+can tell it from the LT48 board before switching PD1 on:
+
+| FX2 pin (DB25) | LT48 board | 48XP board |
+|---|---|---|
+| PD0 (21) | 100K to nStrobe, FX2 side | divider from pin 1, programmer side |
+| PD2 (23) | divider from pin 1, programmer side | 100K to nStrobe, FX2 side |
+
+Worked through (ours; not tried):
+
+- **The detection toggles nStrobe with the board unpowered**, so only the
+  100K line follows it. The divider line stays still: high with a powered
+  programmer, low without. The line that follows names the board.
+- **A wrong pairing is refused both ways, with PD1 off.** The LT48
+  extension as it is now needs PD0 to follow, so it answers
+  NO_DRIVER_BOARD on a 48XP board; a 48XP build that needs PD2 to follow
+  does the same on an LT48 board. Either could test both lines and
+  report "the other board" instead.
+- **The protection stays:** both pins beside PD1 must still read high
+  before PD1 is driven. The currents when the stock firmware drives
+  PD0..PD2 low are the same, only on the other pin.
+- **Monitoring** swaps the same way: the 48XP build pulls PD2 low for a
+  moment to see that the board is there, and reads the programmer's power
+  on PD0.
+- **It names the board, not the programmer** on its far side: an LT48 on
+  a 48XP board, or a 48XP on an LT48 board, still looks right.
+
+### Choosing the board in ChangeOperatingMode (owner's idea, 2026-12-12)
+
+A new ChangeOperatingMode flag could say which board, and so which
+parallel protocol, the shim wants. The FX2 checks the board it finds
+against it and refuses the wrong one with a new ReturnCode. A proposal
+only: the shim spec is not changed.
+
+Worked through (ours):
+
+- **Flag:** bit 6 is the next free one: 0 = LT48 board, 1 = 48XP board.
+  0 keeps every existing shim and tool working. An extension without
+  48XP support already rejects bit 6 with BAD_PARAMETER and changes
+  nothing (shim spec 4.4.1, reserved bits).
+- **ReturnCode:** 0Ch is the next free one; name open (HARDWARE_MISMATCH,
+  owner's suggestion, or WRONG_DRIVER_BOARD, since only the board is
+  known). It means "the other board was found"; with no board at all it
+  stays NO_DRIVER_BOARD. As after that one, PD1 is off.
+- **The flag is needed before the pins are taken over:** the idle levels
+  differ (pin 14 rests high as the LT48's nReset, low as the 48XP
+  board's E).
+- **A change of the flag while the board is powered** must power it down
+  and detect again; today a re-entry keeps a powered board without
+  detection.
+- **Later detections** (after a USB suspend, monitoring) use the board
+  chosen at entry.
+- **LT48_RESET with the flag:** BAD_PARAMETER until the 48XP's reset is
+  known. **LOOPBACK:** no board, so nothing to check.
+- **One image or two:** the flag works with either. The protocol can be
+  chosen once per operation, where the pin loops are entered, so one
+  image need not cost anything per strobe. Room: the code ends at 356Dh
+  of at most 3FFFh, about 2.6 KB free, all in the second page.
+
 ### The GPIF option (ours, 2026-12-12; untried)
 
 The owner: the FX2's GPIF can make the EPP handshake in its state
