@@ -153,6 +153,11 @@ build\test_fpga_bus.exe compare | seq [--addr NN] HEX... | addrscan | illegal | 
 python tools\timing_sweep.py [--delay D] [--label CABLE]   margin test: firmware variants per
                                               cycle count; --set a=N,b=N --rounds R soaks one
 python firmware\test\measure_delays.py [HEX]  pin delays of a build in FX2 cycles
+tools\msvc.cmd x86 cl /nologo /W4 /O2 /D_CRT_SECURE_NO_WARNINGS /I tools\common /Fo:build\ /Fe:build\usb2lt48_busy_probe.exe tools\usb2lt48_busy_probe\usb2lt48_busy_probe.c tools\common\usb2lpt_dev.c tools\common\u48_ext.c
+python tools\busy_probe.py [--from N] [--to N] [--step N] [--samples N] [--label CABLE]
+                                              nStrobe released -> Busy high, by the FX2 itself
+                                              (SET_BUSY_PROBE builds; ZIF socket empty, shim not running)
+python firmware\test\test_busy_probe.py       emulator test of the probe builds
 ```
 
 Linux (WSL2 Ubuntu, adapter attached with `usbipd attach --wsl --busid

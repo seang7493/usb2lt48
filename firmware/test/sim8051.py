@@ -58,6 +58,8 @@ USBFRAMEL = 0xE685
 EP6FIFOBUF = 0xF800
 RESET_DIAG = 0x3F00          # extension: LT48_RESET diagnostics in XRAM
 RESET_DIAG_LEN = 10
+BUSY_PROBE = 0x3F30          # extension test builds (SET_BUSY_PROBE): two 32-bit counts
+BUSY_PROBE_LEN = 8
 
 
 def load_hex(path):
@@ -251,7 +253,9 @@ class CPU:
         if self.dptr == GPIFIDLECTL and self.hw:
             self.hw.idlectl = v
             return
-        if RESET_DIAG <= self.dptr < RESET_DIAG + RESET_DIAG_LEN or self.dptr in self.writable_code:
+        if (RESET_DIAG <= self.dptr < RESET_DIAG + RESET_DIAG_LEN
+                or BUSY_PROBE <= self.dptr < BUSY_PROBE + BUSY_PROBE_LEN
+                or self.dptr in self.writable_code):
             self.code[self.dptr] = v            # program/data RAM
             return
         if not EP6FIFOBUF <= self.dptr < EP6FIFOBUF + 0x400:

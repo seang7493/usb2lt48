@@ -3594,3 +3594,69 @@ earlier daemon and init-script checks pass unchanged. Not yet: a real
 inetd, OpenRC, runit, s6 or dinit. Decided (owner): `lt48d.service`
 stays always-on, without `--idle-exit`; the option is there for users
 who want it.
+
+## The Busy round trip, measured by the FX2 (2026-12-12)
+
+A test of the idea in `docs/notes/lt48xp-scoping.md`, "Measuring the
+timing without a scope", on the LT48: a `SET_BUSY_PROBE:N` build of the
+extension samples Busy once after every strobe of its send loop, N FX2
+cycles after the release of nStrobe (end of the `setb` to the start of the
+sampling `mov`), and counts the samples that saw Busy high
+(`tools/busy_probe.py`, `tools/usb2lt48_busy_probe`, emulator test
+`firmware/test/test_busy_probe.py`). The load is FPGA bytes FFh (pin 63,
+state 3: an input), which the LT48 finishes by itself. Cable: the 1.8 m
+cable (owner). Extension 0.29 otherwise as shipped. Repeated with 100,000
+samples per step from 3 to 8 cycles: the same edge.
+
+| N (cycles) | after the release | Busy high |
+|---|---|---|
+| 0..5 | 0..417 ns | 0 % (20,000 samples each) |
+| 6..54 | 500 ns .. 4.5 us | 100 % |
+| 62 | 5.17 us | 25.3 % (5,000 samples) |
+| 70 | 5.83 us | 0.9 % |
+| 78..110 | 6.5..9.2 us | 0 % |
+
+- **Busy rises between 5 and 6 cycles (417..500 ns) after the release, in
+  every sample**: no jitter at one-cycle resolution. The rise is the
+  hardware's (nStrobe through the pull-up and cable to the LT48's
+  threshold, the latch, Busy back), so it is fixed for a given cable;
+  finer than one cycle the sweep cannot say (+/- 1 cycle for where in the
+  `mov` the FX2 samples).
+- **Busy clears 4.6..5.6 us after the release** (10..90 %, 50 % at about
+  4.95 us): spread over about 1 us, as expected of the LT48's MCU, which
+  finishes an FPGA byte in software.
+- Against the scope at 1.8 m (above, "Timing characterisation at 0 m,
+  and per metre of cable"): Busy rose about 550 ns after the release, and
+  the hold variants put the LT48 taking the byte at 500..583 ns. The
+  probe sees Busy high at 500 ns already, about one cycle earlier: within
+  the +/- 1 cycle of where the FX2 samples inside its instruction (and of
+  when the `setb`'s pin change starts), so the two methods agree to about
+  one cycle.
+
+**At 0 m** (Driver Board plugged straight into the LT48, same day; 100,000
+samples per step from 0 to 12 cycles, 5,000 from 30 to 110):
+
+| N (cycles) | after the release | Busy high |
+|---|---|---|
+| 0..1 | 0..83 ns | 0 % |
+| 2 | 167 ns | 34.3 % |
+| 3..54 | 250 ns .. 4.5 us | 100 % |
+| 62 | 5.17 us | 25.0 % |
+| 70..110 | 5.8..9.2 us | 0 % |
+
+- **Busy rises 167..250 ns after the release** (50 % at about 187 ns,
+  interpolated), against 417..500 ns at 1.8 m: the cable adds about 0.25
+  us, about 0.15 us per metre. The scope (above) put the LT48 taking the
+  byte at 167..250 ns at 0 m and 500..583 ns at 1.8 m: the same brackets
+  as the probe at 0 m, one cycle apart at 1.8 m.
+- At 0 m the edge fell near a sample time, so one step (2 cycles) saw
+  Busy high in some samples and not others: the edge moves by less than
+  one cycle from strobe to strobe. Why (noise at the threshold, or the
+  LT48 timing Busy from its own clock) is not known.
+- **Busy clears at the same times as at 1.8 m** (10..90 % 4.59..5.57 us,
+  50 % 4.94 us), although the LT48 sees the strobe about 0.25 us earlier.
+  Not explained; the LT48's MCU may settle into step with the FX2's
+  strobe loop rather than with each edge.
+- So one cycle of resolution is enough to tell cables apart, and the
+  method needs nothing but the FX2: the same build could measure a 48XP's
+  lines.

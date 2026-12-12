@@ -451,6 +451,22 @@ TRACE_COUNT     MACRO   OFFSET          ; count one action (test builds only;
         pop     ACC
         ENDIF
         ENDM
+; Test builds only: SET_BUSY_PROBE:N samples Busy once after every strobe
+; of loop_send (data transfers with mid = wait, so FPGA bytes with the Final
+; schedules), exactly N FX2 cycles after nStrobe is released (from the end
+; of the setb to the start of the mov C,PIN_BUSY that samples; on the chip
+; +/- 1 cycle, as measure_delays.py says of every sample), and counts the
+; samples and those that saw Busy high: two 32-bit little-endian counts in
+; XRAM at BUSY_PROBE (+0 samples, +4 Busy high), cleared by the PC. A sweep
+; of N (tools/busy_probe.py) gives the time from the release to Busy rising
+; at the FX2: the round trip through the cable and the LT48, without a
+; scope (docs/notes/lt48xp-scoping.md, "Measuring the timing without a
+; scope"). The first strobe of an operation is not sampled. The counting
+; lengthens each strobe cycle; the pin timing is otherwise as shipped.
+BUSY_PROBE          EQU 3F30h
+        IFDEF SET_BUSY_PROBE
+BUSY_PROBE_HIGH     BIT     2Fh.4   ; the sample being counted
+        ENDIF
 ; After PD2 comes back high (the LT48 switched on again), the LT48 still
 ; counts as unpowered until PD2 has been high at every check for at least
 ; 500 ms (TENTATIVE; protocol spec 4.4.1): strobes in its first ~40 ms are
@@ -2510,6 +2526,11 @@ send_busy_low:
         mov     IOB, R3                 ; bits going low (the others are up)
         DELAY_CYCLES LOOP_SETUP_PAD, R6
         setb    PIN_NSTROBE             ; the LT48 takes the byte
+        IFDEF SET_BUSY_PROBE            ; test builds: Busy N cycles later
+        DELAY_CYCLES SET_BUSY_PROBE, R6
+        mov     C, PIN_BUSY
+        acall   busy_probe_count
+        ENDIF
         djnz    R5, send_next
         ljmp    last_strobe_sent
 send_next:
@@ -3577,6 +3598,41 @@ reset_store_steps:
         mov     A, R5
         movx    @DPTR, A
         ret
+
+        IFDEF SET_BUSY_PROBE
+; -----------------------------------------------------------------------------
+; busy_probe_count - count one Busy sample of loop_send (SET_BUSY_PROBE test
+; builds only)
+; In:  C = Busy as sampled
+; Out: the count of samples at BUSY_PROBE + 0 one higher, and if C was set
+;      the count of Busy-high samples at BUSY_PROBE + 4
+; Uses: A, C (DPTR kept: the reply header)
+; -----------------------------------------------------------------------------
+busy_probe_count:
+        mov     BUSY_PROBE_HIGH, C
+        push    DPL
+        push    DPH
+        mov     DPTR, #BUSY_PROBE
+        acall   probe_count_up          ; DPTR -> BUSY_PROBE + 4
+        jnb     BUSY_PROBE_HIGH, probe_counted
+        acall   probe_count_up
+probe_counted:
+        pop     DPH
+        pop     DPL
+        ret
+
+; probe_count_up - add 1 to the 32-bit little-endian count at DPTR
+; Out: DPTR four bytes on.  Uses: A, C
+probe_count_up:
+        setb    C                       ; addc with C set adds the 1
+        REPT    4
+        movx    A, @DPTR
+        addc    A, #0
+        movx    @DPTR, A
+        inc     DPTR
+        ENDM
+        ret
+        ENDIF
 
 ; =============================================================================
 ; The expected CRC: the last two bytes of the code, high byte first. Written

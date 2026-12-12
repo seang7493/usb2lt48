@@ -805,6 +805,13 @@ steps, each usable without a scope:
    the test handlers, soft opcodes 71h/72h). Whether the 48XP's command
    interpreter has such commands: T.B.D. (owner).
 
+Tried on the LT48 (2026-12-12; findings, "The Busy round trip, measured
+by the FX2"): the release to Busy rising, step 3's first half, with
+`tools/busy_probe.py`, 1.8 m cable. Busy rose between 5 and 6 cycles
+(417..500 ns) after the release in every sample (the scope: about
+550 ns), and cleared after 4.6..5.6 us. At 0 m: 167..250 ns, the
+same brackets as the scope's.
+
 Step 2 gives the one unknown that cannot be read off the board (the
 bypass capacitors) without risk; step 1 needs no 48XP at all; step 3
 sets the final delays.
