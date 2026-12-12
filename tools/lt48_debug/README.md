@@ -53,7 +53,7 @@ numbers and the pin lists swapped).
 | `shift vhh1a\|vhh1b B B B B` | writes a VHH shift register directly (OP_44, OP_45). **The first byte switches relays: keep it 0** |
 | `peek ADDR [N]` / `poke ADDR B ...` | external memory (OP_43/3A, OP_42/39): the DAC and relay registers of spec 9.4 |
 | `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh are listed as the last values written to the VHH shift registers, they follow `connect` but not `shift`; `ilimit` sets a bit in 2Ch |
-| `eeprom top\|bottom ADDR [N]` | reads a board EEPROM (OP_3E) |
+| `eeprom top\|bottom ADDR [N]` | reads N 16-bit words of a board EEPROM (OP_3E), two bytes each in the order they come |
 | `sense` | gentle sense of the socket pins (OP_47, 12 bytes) |
 | `leds [orange] [red] [green] \| off` | LEDs (OP_40) |
 | `version` | the firmware version string (OP_51) |
@@ -93,8 +93,6 @@ out of step; `reset` brings it back.
 Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
 (findings, "The LT48 debugging tool"). Still to be confirmed:
 
-- `eeprom`: Nn taken as a count of bytes. If it counts words, a read
-  leaves the LT48 out of step.
 - `ilimit`'s enable byte and `pullen`'s value are sent raw (which of 0 and
   15 is on is T.B.C.).
 

@@ -290,7 +290,7 @@ LABTOOL_OP_3A|AA,55,Xl,Xm,Nl,Nm,Do,...  - XMem Read Array
 LABTOOL_OP_3B|AA,55,Xl,Xm       - Call Address (identical to LABTOOL_OP_3C)
 LABTOOL_OP_3C|AA,55,Xl,Xm       - Call Address (identical to LABTOOL_OP_3B)
 LABTOOL_OP_3D|AA,55,Nn,Di,...   - Execute these Intel MCS-51 program bytes at XMem/CMem[04800h]
-LABTOOL_OP_3E|Es,Ea,Nn,Do,Do,...- EEPROM Read
+LABTOOL_OP_3E|Es,Ea,Nn,Do,Do,...- EEPROM Read (Nn counts 16-bit words: 2 x (Nn + 1) bytes are returned; measured)
 LABTOOL_OP_3F|AA,55,Es,Ea,Nn,Di,Di,...  - EEPROM Write
 LABTOOL_OP_40|Ld                - Set LEDs
 LABTOOL_OP_41|Tl,Tm,Di          - Start/Stop Oscillator on Pins 2b,2c,2d.(buggy - flawed ISR)(Timer value is half-microseconds).
@@ -621,3 +621,4 @@ Corrections and measurements since 1.0 (2026-12-03):
 - **The padding byte D0h (section 5.1)** is not harmless as FPGA data: it
   is pin number 52, state 0, and pulls socket pin 37 low. The claim that
   it helps recovery after lost synchronisation is removed.
+- **LABTOOL_OP_3E** counts 16-bit words, not bytes (measured 2026-12-12).

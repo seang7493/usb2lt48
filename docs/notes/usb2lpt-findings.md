@@ -3660,3 +3660,56 @@ samples per step from 0 to 12 cycles, 5,000 from 30 to 110):
 - So one cycle of resolution is enough to tell cables apart, and the
   method needs nothing but the FX2: the same build could measure a 48XP's
   lines.
+
+## LABTOOL_OP_3E counts words (2026-12-12)
+
+EEPROM Read's Nn is the number of 16-bit words minus one: 2 x (Nn + 1)
+bytes come back. Measured on the LT48 (top board, word 30h): after
+`3E 40 30 Nn`, k strobes of NOPs, then an echo. With Nn 0 the echo is
+right from k = 2 on, with Nn 1 from k = 4 on. Word 30h holds 64 39, word
+31h 00 00.
+
+Found the hard way: the first version of the guard for the 48XP's
+software (`shim/u48_guard.c`) took Nn as bytes, and its hardware test
+read 2 bytes of 4. The next command's first two bytes were taken as the
+missing reads and its last two, 30 01, as LABTOOL_OP_30 with P1 = 01, a
+VHH1A pulse, which then took its time from the next two strobes. That was
+straight after an LT48 reset, with no DAC set. Later reads, the EEPROM and
+the version string are as before. `lt48_debug eeprom` had the same fault
+(marked TENTATIVE there) and is fixed. Whether EEPROM Write (3Fh) counts
+words too is not tried.
+
+**What the EEPROMs hold** (owner, 2026-12-12): the application shows a
+usage counter, and switching relays counts up relay cycle counters, so
+the EEPROMs are written in normal use. That fits the 48XP software's
+start: it reads words 30h and 31h of the top board and then writes the
+same two. A backup of both
+EEPROMs of the owner's LT48 is in `third_party/` (not in the repository);
+expect the counters to differ from it after normal use.
+
+**Relay cycle counters, bottom board** (layout from the owner,
+2026-12-12): one DWORD per mechanical relay, two words each, least
+significant byte first as read. The pin is the command's pin index + 1;
+the pins are those the parallel spec lists for LABTOOL_OP_1C (VCCP) and
+LABTOOL_OP_1D (GND).
+
+| Word | Relay | Socket pin | Owner's LT48 |
+|---|---|---|---|
+| 20h | OP_1C (18h), VCCP | 25 | 342 |
+| 22h | OP_1C (21h), VCCP | 34 | 435 |
+| 24h | OP_1C (23h), VCCP | 36 | 269 |
+| 26h | OP_1C (25h), VCCP | 38 | 414 |
+| 28h | OP_1C (27h), VCCP | 40 | 547 |
+| 2Ah | OP_1C (2Bh), VCCP | 44 | 279 |
+| 2Ch | OP_1C (2Dh), VCCP | 46 | 637 |
+| 2Eh | OP_1D (0Eh), GND | 15 | 246 |
+| 30h | OP_1D (17h), GND | 24 | 42419 |
+| 32h | OP_1D (21h), GND | 34 | 246 |
+
+**The LT48's firmware counts the relay cycles itself** (owner), with no
+part played by the PC: OP_1C and OP_1D from any program count, our
+`lt48_debug` included. The words at 30h on the top board are different:
+the 48XP's software was seen asking for that write itself (3Fh).
+
+Top board, words 30h and 31h: 14692, presumably the usage counter (to
+be compared with what the application shows).

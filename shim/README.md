@@ -188,10 +188,26 @@ hand. The plug-in's version answer (TT 2Fh) goes into the log. Without
 answers the 48XP's software itself but only records: no adapter is
 opened, the plug-in version is 163, and every transfer ends as a timeout
 with nothing written. `USB2LT48_ECR` = a hex byte sets what the port's
-ECR (base + 402h) reads, else 0. That shows the plug-in it opens and its first
+ECR (base + 402h) reads, `USB2LT48_STATUS` what its status register
+(base + 1) reads (A0: ready, bits 7 and 5), else 0. That shows the plug-in it opens and its first
 calls, until it gives up on the programmer. Test, no hardware:
 `python shim\test\test_capture.py`. Tried with the 48XP's
 software up to its demo mode on Windows 10 (`docs/notes/lt48xp-scoping.md`).
+
+`USB2LT48_XP_ON_LT48=1` (an experiment, owner's idea): the 48XP's
+software talks to a real LT48 on the USB adapter. Its transfers are
+translated to the LT48's structure and sent only if every byte belongs to
+a harmless command (`u48_guard.h`: NOP, echo, version string, EEPROM read,
+LEDs, delays, resets) or is an FPGA byte, which moves socket pins: **keep
+the ZIF socket empty**. EEPROM write, memory, DAC, routing and pin commands
+and the data after them are never sent: they end as timeouts, with a
+`GUARD:` line in the log. The port's EPP registers (base + 3 and + 4)
+reach the LT48 the same way, and its status register reads A0 (ready).
+`USB2LT48_VERSION_TEXT=text` with it gives the software that text in
+place of the LT48's Firmware
+Version String (the LT48 is asked all the same); `A|B|C` gives a text for
+each port the software searches (378h, 3BCh, 278h). `test_guard.exe` tests the guard, `test_guard.exe hw` on the
+LT48.
 
 Then run the same steps in the application through the shim with
 `--capture shim.pcapng`, and compare:

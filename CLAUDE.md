@@ -115,6 +115,8 @@ tools\build_shim.cmd                          shim DLL, launcher and tests (32-b
 build\test_shim.exe [N] [SEED]                shim vs. reference model of the old driver (no hardware)
 python shim\test\test_capture.py [build\xp]    the pass-through capture in the LT48's and the 48XP's
                                               LtTransfer_t layouts (no hardware)
+build\test_guard.exe [hw]                     what the 48XP's software may send to an LT48
+                                              (USB2LT48_XP_ON_LT48, shim/README.md; hw: on the LT48)
 build\test_adapters.exe                       which adapter the shim uses, simulated adapters (no hardware)
 build\test_shim_hw.exe                        the real LT48 through the DLL (ZIF socket empty)
 build\lt48_debug.exe ["dac vccp 5.00V" "connect vccp 40" ...]   LT48 hardware debugging: DACs,
@@ -954,7 +956,12 @@ can hang until the adapter is unplugged.
    and a thought bubble: a programming instrument (library + programmer +
    LT48, clean-room, community library):
    `docs/notes/broader-platform-support.md`.
-5. The LabTool-48XP (owner, 2026-12-11): out of scope for now, but in
+5. The LabTool-48XP (owner, 2026-12-11): **its software runs against the
+   real LT48 through the shim** (2026-12-12, experiment,
+   `USB2LT48_XP_ON_LT48`): finds it as a 48XP in EPP mode and uses
+   LTKPE1; bus protocol, reset sequence and start-up are in the scoping
+   note. Guarded: no voltages, relays, memory or EEPROM writes, ZIF
+   socket empty. Support is out of scope for now, but the 48XP is in
    the LT48's situation (unsupported WinDriver driver; the 48UXP stays
    out, still sold). Needs a new driver board. Scoping note
    `docs/notes/lt48xp-scoping.md`, filled from the owner's

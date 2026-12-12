@@ -498,6 +498,240 @@ answered, which a shim that times everything out never shows.
 The program cannot leave the demo mode with a shim that times everything
 out, whatever the Windows version.
 
+### The 48XP's software on a real LT48 (2026-12-12)
+
+Owner's idea. `USB2LT48_XP_ON_LT48=1`, ECR 95h, LT48 firmware 2.20; only
+harmless commands are sent (`shim/u48_guard.h`). What the software did:
+
+| Time | Transfer | Result |
+|---|---|---|
+| 1.24 s | TT 36h `4C 55`, TT 37h 1 byte | the LT48's echo, 55 |
+| 1.24 s | TT 25h, Default Mode byte 02 | not sent (FPGA byte); retried for 1.0 s |
+| 2.25 s | 51h, AA, 55, 00, length, text | "LabTool-48 Firmware Version 2.20" |
+| 22.47 s | `3E 40 30 01`, TT 37h 4 bytes | 64 39 00 00 (14692) |
+| 22.47 s | `3F AA 55 40 30 01` | not sent (EEPROM write); retried for 2.0 s |
+| 24.56 s | KP_CLOSE for both plug-ins | a normal exit |
+
+- With no echo (the runs above) the Default Mode byte did not come: it
+  follows a good echo. On the LT48 it would be socket pin 1, state 2 (an
+  input, parallel spec section 6); what it means to a 48XP is not known.
+- Its timeout did not stop the software from asking for the version.
+- After the version nothing was sent for 20 s, until the two EEPROM
+  transfers just before the exit. The program was still in demo mode
+  (owner). Next: the same with the FPGA bytes let through (owner; the ZIF
+  socket is empty).
+- **Every hardware transfer still went to LTKPB1**, with a programmer
+  that answers and the ECR at 95h. LTKPE1 got only configuration (TT 2Fh).
+- The LT48's two EEPROMs were the same before and after (all 128 bytes).
+
+**Second run, FPGA bytes let through** (same day): the start-up test is
+four rounds of echo and one Default Mode byte: 55 / 02, AA / 06, 00 / 0A,
+FF / 0E. All four echoes were right. On the LT48 the four bytes are socket
+pins 1..4, state 2 (inputs); their replies are not read, only Busy is
+waited for. Then the version string twice: as before, and as TT 36h
+`51 AA 55`, TT 37h 1 byte (the length), TT 37h 33 bytes. The last was
+wrongly refused by our guard, which did not take the length from a
+buffer, and so was everything after it (fixed); the run says nothing
+about what the software does with two good version strings.
+
+**Third run, guard fixed** (same day): every start-up transfer succeeded,
+the four echo rounds and both version strings, all done 10 ms after the
+first echo. Then nothing was sent until the exit 2.2 s later (EEPROM read,
+and the EEPROM write, refused). So the software found a working programmer
+and went no further by itself. The version text, "LabTool-48 Firmware
+Version 2.20", is the last thing it read: most likely it is not the model
+it wants (TENTATIVE; the text a 48XP returns is not known). Still only
+LTKPB1.
+
+**Public reports agree** (forum.dataman.com, read 2026-12-12): with later
+software (8.3) an LT48 that answers "LabTool-48 firmware version 2.20"
+gets a message to upgrade the hardware to XP/UXP (viewtopic.php?p=10875,
+2015; p=20767, 2017, similar). Support there: the 48XP needs software 8.32
+or above and does not work with 4.67; firmware 1.9 is a 48, 2.0 and above
+a 48LV. So the software tells the models apart; by the version text or by
+something else is not known. No report of a 48XP's own text was found.
+
+**Next:** `USB2LT48_VERSION_TEXT` (shim/README.md) gives the software
+another version text; "LabTool-48XP Firmware Version 2.20" is a guess.
+
+**Fourth run, "LabTool-48XP Firmware Version 2.20"** (same day): the
+software read that text twice and then did exactly as in the third run:
+nothing more until the exit. So this text alone does not take it further.
+Either the text is still not the right one, or what stops it is not the
+text (the Windows version, the owner's explanation for demo mode, is one
+candidate).
+
+The owner, watching the screen: still demo mode. The software seems to do
+no more with the version text than show it (the DataMan edition with
+"LabTool" replaced by "DataMan"). So the text is not what keeps it in
+demo mode there (it does matter in the search for a programmer: eighth
+run, below). Next: the Windows
+XP compatibility layer again, this time with a programmer that answers
+(in the second run of the software every transfer timed out, so it could
+not have left demo mode whatever Windows it saw).
+
+**Fifth run, not the test it was meant to be** (same day): started with
+`__COMPAT_LAYER=WINXPSP3`, still demo mode (owner), but the log shows none
+of our settings: record only, nothing answered. Measured on Windows 10
+with a small program of ours: WINXPSP3, WINXPSP2 and WIN98 need an
+elevated start (CreateProcess error 740). Windows then starts the launcher
+again as administrator with a fresh environment, most likely without
+`__COMPAT_LAYER` too, so the program probably saw the real Windows. The
+second run of the software may have had the same fault. Layers that need
+no elevation and keep our settings, also through the launcher:
+
+| `__COMPAT_LAYER` | Version functions | Registry `CurrentVersion` |
+|---|---|---|
+| (none) | 6.2 | 6.3 |
+| WinXPSp3VersionLie | 5.1 SP3 | 6.3 |
+| WIN2000 | 5.0 | 5.0 |
+
+### Sixth run: past the Windows check, the search for a programmer (2026-12-12)
+
+With `__COMPAT_LAYER=WIN2000` the software did not complain about the
+Windows version (owner). It searched for its programmer, then said
+"Dataman-48XP/UXP not found" and went into demo mode. The search works on
+the port's registers directly, with no transfer (TT). At each of 378h,
+3BCh and 278h it makes three attempts:
+
+| Attempt | ECR | Control register, in order | Then |
+|---|---|---|---|
+| 1 | 94h (mode 100, EPP) | E4 EE EA EE E4, C4 | polls the status register, writes E4 4 times between the polls |
+| 2 | 35h (mode 001, byte mode) | E4 EE EA EE E4, C4 | polls the status register |
+| 3 | 14h (mode 000, standard) | 00 02 00 | waits 0.9 s, polls the status register |
+
+Each poll lasted about 0.24 s. The shim answered every status read with
+00h, so nothing could be found. After the first attempt's E4 it also
+writes 01h to the status register (the usual clearing of an EPP timeout).
+
+The control register values as pin levels (bits 0, 1 and 3 are inverted
+on the pins; names as an EPP port's):
+
+| Value | nWrite (1) | nDStrb (14) | nInit (16) | nAStrb (17) | Held for |
+|---|---|---|---|---|---|
+| E4 | high | high | high | high | 0.1 s |
+| EE | high | **low** | high | **low** | 0.1 s |
+| EA | high | **low** | **low** | **low** | 0.3 s |
+| EE | high | **low** | high | **low** | 0.1 s |
+| E4 | high | high | high | high | 0.1 s, then 0.3 s to C4 |
+
+C4 is E4 with bit 5 (direction) clear: the data lines driven.
+
+- So **the reset is made with both strobes and nInit low** (open question
+  3). Which part of it the 48XP needs (nInit alone, or only with both
+  strobes low) is not known; a board that can make the whole sequence
+  needs no answer.
+- Attempt 3 is the LT48's own reset (parallel spec, section 3): 02 is
+  nReset (pin 14) low, for 0.2 s, with nCommand (pin 16) low. It looks
+  for an LT48 there (seventh run).
+- The LEDs blinked because the shim takes control bit 1 going to 1 for
+  the LT48's nReset and resets it: nine times here.
+- The echo test and the version string came only after the message, at
+  the last port (278h): as in the earlier runs, part of the demo mode.
+
+Next: `USB2LT48_STATUS=A0`, the status register reads bits 7 and 5 set,
+the owner's condition for ready.
+
+### Seventh run: the 48XP's bus protocol, register by register (2026-12-12)
+
+With the status register reading A0h every poll ended at its first read,
+and each attempt went on to an echo test (4C, Di, 00, then read Do; Di =
+55, AA, 00, FF), still with direct port accesses. The shim did not pass
+these on, so every read gave 00 and the software again found nothing
+(owner). It does not stop at the first wrong echo. What it does:
+
+**Attempt 1, EPP mode** (ECR 94h). Before each access it polls the status
+register for ready.
+
+| Step | Port accesses |
+|---|---|
+| Command Mode byte | control C4, EPP address register (base + 3) written |
+| Default Mode byte | control C4, EPP data register (base + 4) written |
+| Read the reply | control E4 (data lines in), poll, EPP data register read |
+
+**Attempt 2, byte mode** (ECR 35h): the same bus cycles made by hand.
+
+| Step | Port accesses | Pins |
+|---|---|---|
+| Command Mode byte | C4; data register; CD; C4 | CD: nWrite and nAStrb low |
+| Default Mode byte | C4; data register; C7; C4 | C7: nWrite and nDStrb low |
+| Read the reply | E4; E6; data register read; E4 | E6: nDStrb low, nWrite high |
+
+**Attempt 3, standard mode** (ECR 14h): the LT48's protocol: 00 / 01 a
+Command Mode strobe, 04 / 05 a Default Mode strobe, then the reply as two
+status reads with BackMux (0C, then 04).
+
+What this confirms or adds:
+
+- The owner's description (Protocol, above): address write = Command
+  Mode, data write = Default Mode, data read = the reply; ready is status
+  bits 7 and 5 set, polled **before** each access. The software never
+  reads the EPP address register.
+- In byte mode **nWrite falls and rises in the same port write as the
+  strobe**, with the data put out one port write earlier, and nWrite is
+  high between strobes. So the 48XP takes a byte with no nWrite setup
+  before the strobe. A board whose nWrite is low all the time the data
+  lines are driven only makes it earlier.
+- The read comes after the last strobe and is no strobe of its own to the
+  command interpreter: an echo is three strobes and a read, as on the
+  LT48.
+- The direction bit is turned in a port write of its own before the read
+  strobe, and turned back after it.
+- The search uses no transfer (TT) at all.
+
+The shim now passes the EPP registers on to the LT48 through the guard
+(`USB2LT48_XP_ON_LT48`; echo tried on the LT48), and its status register
+reads A0h by itself.
+
+### Eighth run: the version text decides (2026-12-12)
+
+With the EPP registers reaching the LT48, the first attempt at each port
+passed all four echoes. The software then wrote the ECR (94h) again, read
+the Firmware Version String through the registers (51 AA 55 00, the
+length, then one 00 strobe and one read per byte), and after its last
+byte closed the port at once, without attempts 2 and 3, and went on to
+the next port. The same at 378h, 3BCh and 278h, then "not found" again
+(owner). Nothing comes between the last byte of the text and giving up,
+so **the search rejects the LT48 by its version text** (or by its
+length). Which text it accepts is not known.
+
+`USB2LT48_VERSION_TEXT` now works on this path too, with a text for each
+port ("A|B|C": 378h, 3BCh, 278h), three guesses in one run.
+
+### Ninth run: accepted as a 48XP, and LTKPE1 used (2026-12-12)
+
+With "LabTool-48XP Firmware Version 2.20" at the first port, the software
+stopped searching and reported an XP/UXP programmer with firmware 2.20
+(owner). It was found by attempt 1, EPP mode.
+
+- **From then on every hardware transfer went to LTKPE1**, the plug-in
+  opened first; LTKPB1 got only configuration (TT 2Fh). So in demo mode
+  it uses B, and with a programmer found in EPP mode E. With one found in
+  byte mode (attempt 2) presumably B (TENTATIVE). This settles what the
+  second run left open.
+- What it sent, with the opcodes' LT48 names:
+
+| Time | Transfer | Result |
+|---|---|---|
+| 3.30 s | TT 36h `39 AA 55 00 B0 13 00`: write 20 bytes to XMem B000h | refused by our guard, retried for 1 s |
+| 4.22 s | TT 2Eh, read 1 byte | refused (the command before it was), retried for 1 s |
+| 5.24 s | version string, EEPROM read (3Eh), the four echo rounds, version string twice | all right |
+| 17.2 s | EEPROM read, EEPROM write (3Fh) | the write refused, as before |
+
+- So right after finding the programmer it writes 20 bytes to the
+  programmer's RAM and then reads one byte back. What lies between (more
+  commands, perhaps a call of what it wrote) it skipped once the write
+  had failed. B000h is RAM on the LT48 too (parallel spec, section 9).
+- Nothing else of the 48XP's protocol differed from the LT48's so far.
+- The LT48's EEPROMs are still the same as before all runs.
+
+Settings of this run: `__COMPAT_LAYER=WIN2000`, `USB2LT48_XP_ON_LT48=1`,
+`USB2LT48_ECR=95`, `USB2LT48_VERSION_TEXT`.
+
+If the write is let through, what it writes may be the vendor's program
+code: look at addresses, lengths and commands only, never at the bytes
+(clean room).
+
 ## Driver board: requirements
 
 To be derived from the description above. Questions it must answer:

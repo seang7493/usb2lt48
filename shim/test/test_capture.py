@@ -27,7 +27,7 @@ def check(ok, what):
         print('FAIL', what)
 
 
-def run(build, plugin, device='\\\\.\\NUL', layout=None, ecr=None):
+def run(build, plugin, device='\\\\.\\NUL', layout=None, ecr=None, status=None):
     """(exit code, transfers, log text)"""
     with tempfile.TemporaryDirectory() as d:
         cap, log = os.path.join(d, 'c.pcapng'), os.path.join(d, 'l.txt')
@@ -39,6 +39,8 @@ def run(build, plugin, device='\\\\.\\NUL', layout=None, ecr=None):
             env['USB2LT48_LAYOUT'] = layout
         if ecr:
             env['USB2LT48_ECR'] = ecr
+        if status:
+            env['USB2LT48_STATUS'] = status
         exe = os.path.join(build, 'test_capture.exe')
         p = subprocess.run([exe, plugin, device], env=env, timeout=120)
         return p.returncode, compare.sections(cap)[-1][1], open(log, encoding='utf-8', errors='replace').read()
@@ -76,6 +78,8 @@ def main():
           'LTKPE1 without a driver: the adapter left alone')
     code, transfers, log = run(build, 'LTKPE1', SHIM, ecr='15')
     check(code == 0 and 'the ECR: 15' in log, 'USB2LT48_ECR=15: exit code %d' % code)
+    code, transfers, log = run(build, 'LTKPE1', SHIM, status='A0')
+    check(code == 0 and 'status register reads A0' in log, 'USB2LT48_STATUS=A0: exit code %d' % code)
     code, transfers, log = run(build, 'LTKP1')
     check(code == 0, 'LTKP1: exit code %d' % code)
     check_fields('LTKP1', transfers, lt48)

@@ -568,19 +568,21 @@ static int cmd_iram(int argc, char **argv)
 
 static int cmd_eeprom(int argc, char **argv)
 {
-    long address, count = 1;
-    BYTE p[3], out[MAX_READ];
+    long address, count = 1;        /* in 16-bit words, as the command's Nn */
+    BYTE p[3], out[2 * EEPROM_WORDS];
+    int i;
     if (argc < 3 || argc > 4) return -1;
     if (!_stricmp(argv[1], "top")) p[0] = EEPROM_TOP;
     else if (!_stricmp(argv[1], "bottom")) p[0] = EEPROM_BOTTOM;
     else { printf("  which EEPROM: top or bottom\n"); return 0; }
     if (!parse_number(argv[2], 0, EEPROM_WORDS - 1, &address)
-        || (argc == 4 && !parse_number(argv[3], 1, MAX_READ, &count)))
+        || (argc == 4 && !parse_number(argv[3], 1, EEPROM_WORDS, &count)))
         return -1;
-    /* TENTATIVE: Nn counts returned bytes */
     p[1] = (BYTE)address; p[2] = (BYTE)(count - 1);
-    if (!command(OP_EEPROM_READ, p, 3, out, (int)count)) return 0;
-    print_bytes((unsigned)address, out, (int)count);
+    if (!command(OP_EEPROM_READ, p, 3, out, 2 * (int)count)) return 0;
+    for (i = 0; i < count; i++)     /* the bytes in the order they come */
+        printf("%s%02X %02X", i % 8 ? "  " : i ? "\n  " : "  ", out[2 * i], out[2 * i + 1]);
+    printf("\n");
     return 1;
 }
 
@@ -677,7 +679,7 @@ static const Command commands[] = {
     { "peek",       cmd_peek,       "peek ADDR [N]                 read external memory (XMem)" },
     { "poke",       cmd_poke,       "poke ADDR B [B ...]           write external memory (DAC, relay registers)" },
     { "iram",       cmd_iram,       "iram ADDR [N]                 read internal RAM (28h..2Fh: shift registers)" },
-    { "eeprom",     cmd_eeprom,     "eeprom top|bottom ADDR [N]    read a board EEPROM (N bytes: TENTATIVE)" },
+    { "eeprom",     cmd_eeprom,     "eeprom top|bottom ADDR [N]    read a board EEPROM (N 16-bit words)" },
     { "sense",      cmd_sense,      "sense                         gentle sense of the socket pins (12 bytes)" },
     { "safe",       cmd_safe,       "safe                          back to the safe state (OP_49)" },
     { "raw",        cmd_raw,        "raw OP [B ...] [read N]       any command: opcode, bytes, bytes returned" },

@@ -85,10 +85,17 @@ int main(int argc, char **argv)
         {
             /* cmdTrans (0Ah read, 0Dh write a byte), port, 3 unused, data */
             DWORD read[6] = { 0x0A, 0x77A }, write[6] = { 0x0D, 0x77A, 1, 0, 0, 0x75 }, other[6] = { 0x0A, 0x37A };
+            DWORD status[6] = { 0x0A, 0x379 };
+            const char *st = getenv("USB2LT48_STATUS");
             const char *ecr = getenv("USB2LT48_ECR");
             DWORD want = ecr ? strtoul(ecr, NULL, 16) : 0;
             control(h, PORT_IO, read, sizeof read, NULL, 0, &returned, NULL);
             control(h, PORT_IO, other, sizeof other, NULL, 0, &returned, NULL);
+            control(h, PORT_IO, status, sizeof status, NULL, 0, &returned, NULL);
+            if (status[5] != (st ? strtoul(st, NULL, 16) : 0)) {
+                printf("status register %02lX\n", status[5]);
+                changed = 1;
+            }
             if (read[5] != want || other[5] != 0) {
                 printf("ECR %02lX, control register %02lX\n", read[5], other[5]);
                 changed = 1;

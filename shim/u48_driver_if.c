@@ -29,6 +29,7 @@
  */
 #include "u48_driver_if.h"
 #include "u48_usb.h"
+#include "u48_guard.h"
 #include "u48_client.h"
 #include "u48_notice.h"
 #include "u48_capture.h"
@@ -215,6 +216,15 @@ static int process_reset_done;  /* the LT48 was reset (or the reset given
    the application replaces it. */
 static int ecr_set;
 static DWORD ecr_value;
+/* USB2LT48_STATUS = hex byte: what a read of the port's status register
+   (base + 1) answers. The 48XP's software polls it for a ready programmer
+   after its reset (bits 7 and 5 set). Not set: 0, with USB2LT48_XP_ON_LT48
+   A0h (every access there waits for the LT48 itself). */
+#define STATUS_REGISTER     1
+#define EPP_ADDRESS_REGISTER 3
+#define EPP_DATA_REGISTER   4
+static int status_set;
+static DWORD status_value;
 #define CONTROL_NRESET      0x02
 
 static FILE *log_file;
@@ -315,6 +325,23 @@ DWORD WINAPI U48_SetOptions(DWORD new_options)
    the plug-in opened: LTKPBn and LTKPEn are the 48XP's, LTKPn the LT48's. */
 static int layout_xp;
 static int layout_fixed;
+/* USB2LT48_XP_ON_LT48=1: the 48XP's software against a real LT48 on the
+   USB adapter, an experiment. Its transfers are translated to the LT48's
+   layout and sent if the guard (u48_guard.h) lets them through; the others
+   end as timeouts. Both of its plug-ins reach the same LT48. */
+static int xp_on_lt48;
+static U48Guard guard;
+static int guard_told = -2;             /* the refusal last logged */
+/* USB2LT48_VERSION_TEXT with it: the Firmware Version String the software
+   gets in place of the LT48's. The shim then reads the LT48's string itself
+   as soon as its length has come, and answers the software's reads. Up to
+   three texts, separated by '|': for the ports 378h, 3BCh and 278h, which
+   the software searches in turn (the last one given for the rest). */
+static char version_texts[400];
+static const char *version_text = "";   /* for the port in use */
+static int version_byte = -1;           /* through the EPP registers: the byte
+                                           last returned; -1: ask the LT48 */
+static int version_left;                /* bytes of it still to be read (with the 0) */
 
 static void choose_layout(const char *plugin)
 {
@@ -378,6 +405,7 @@ static void choose_back_end(void)
 void u48_driver_if_init(void)
 {
     char path[MAX_PATH];
+    DWORD n;
     if (lock_ready) return;
     InitializeCriticalSection(&lock);
     lock_ready = 1;
@@ -391,6 +419,21 @@ void u48_driver_if_init(void)
     if (GetEnvironmentVariableA("USB2LT48_PASSTHROUGH", path, sizeof path) && path[0] && strcmp(path, "0")) {
         passthrough = 1;
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
+    }
+    if (GetEnvironmentVariableA("USB2LT48_XP_ON_LT48", path, sizeof path)) xp_on_lt48 = strcmp(path, "1") == 0;
+    n = GetEnvironmentVariableA("USB2LT48_VERSION_TEXT", version_texts, sizeof version_texts);
+    if (n >= sizeof version_texts) version_texts[0] = 0;
+    if (xp_on_lt48) {
+        status_set = 1;
+        status_value = 0xA0;
+    }
+    if (GetEnvironmentVariableA("USB2LT48_STATUS", path, sizeof path) && path[0]) {
+        char *end;
+        unsigned long v = strtoul(path, &end, 16);
+        if (end != path && !*end && v <= 0xFF) {
+            status_set = 1;
+            status_value = v;
+        }
     }
     if (GetEnvironmentVariableA("USB2LT48_ECR", path, sizeof path) && path[0]) {
         char *end;
@@ -417,6 +460,11 @@ void u48_driver_if_init(void)
                    "(times: seconds since the program started)\n",
                    U48_VER_FULL, u48_capture_on() ? " (capturing)" : "",
                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        if (xp_on_lt48)
+            log_printf("USB2LT48_XP_ON_LT48: the 48XP's software on an LT48, harmless commands and FPGA bytes only\n");
+        if (xp_on_lt48 && version_texts[0])
+            log_printf("USB2LT48_VERSION_TEXT: the version string given is \"%s\"\n", version_texts);
+        if (status_set) log_printf("USB2LT48_STATUS: the status register reads %02lX\n", (unsigned long)status_value);
         if (ecr_set) log_printf("USB2LT48_ECR: the ECR reads %02lX\n", (unsigned long)ecr_value);
         if (layout_fixed)
             log_printf("USB2LT48_LAYOUT: LtTransfer_t read in the %s layout\n", layout_xp ? "48XP's" : "LT48's");
@@ -988,7 +1036,7 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
         choose_layout(kp->pcDriverName);
     }
-    if (layout_xp) {
+    if (layout_xp && (!xp_on_lt48 || use_server)) {
         /* Another programmer: no adapter or LT48 server is opened and
            nothing is sent; the application's calls are only recorded */
         log_printf("  record only: the adapter is not used, every transfer ends as a timeout\n");
@@ -1014,6 +1062,9 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
            KP_CLOSE and KP_OPEN. */
         if (!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET))
             u48_session_request_reset(&session);
+        u48_guard_reset(&guard);
+        version_left = 0;
+        version_byte = -1;
         rc = u48_session_enter(&session);
         /* Perhaps an adapter used as a printer port: try the others */
         while (rc == RC_NO_DRIVER_BOARD && u48_usb_has_next(usb)) {
@@ -1316,6 +1367,104 @@ static void remote_transfer(WD_KERNEL_PLUGIN_CALL *call, LtTransfer_t *t, int tt
     t->BufferPtr += x.buffer_advance;
 }
 
+/* The text for the port in use: version_text */
+static void choose_version_text(void)
+{
+    static char chosen[128];
+    const char *p = version_texts, *end;
+    int skip = port_base == 0x3BC ? 1 : port_base == 0x278 ? 2 : 0;
+    size_t n;
+    while (skip-- && (end = strchr(p, '|')) != NULL) p = end + 1;
+    end = strchr(p, '|');
+    n = end ? (size_t)(end - p) : strlen(p);
+    if (n > sizeof chosen - 1) n = sizeof chosen - 1;
+    memcpy(chosen, p, n);
+    chosen[n] = 0;
+    version_text = chosen;
+}
+
+/* The length of the LT48's version string has just been read (the last byte
+   of *x): reads the string, and puts the length of version_text in *x. */
+static void replace_version(U48Transfer *x)
+{
+    U48Transfer own;
+    U48Guard next;
+    u8 text[256];
+    memset(&own, 0, sizeof own);
+    own.buffer = text;
+    own.request_size = (u16)guard.left;
+    if (!u48_guard_check(&guard, &next, 0x2E, &own)) return;
+    in_transfer = 1;
+    u48_guard_done(&guard, &next, 0x2E, u48_session_transfer(&session, 0x2E, &own), &own);
+    in_transfer = 0;
+    if (guard.lost) return;
+    choose_version_text();
+    version_left = (int)strlen(version_text) + 1;
+    if (x->buffer_advance > 0) x->buffer[x->buffer_advance - 1] = (u8)version_left;
+    else x->return_data = (x->return_data & ~0xFFUL) | (u32)version_left;
+    log_printf("The LT48's version string (%d bytes) replaced: \"%s\"\n", (int)own.buffer_advance, version_text);
+}
+
+/* A hardware transfer of the 48XP's software: recorded only, or with
+   USB2LT48_XP_ON_LT48 sent to the LT48 if the guard lets it through. A
+   first-wait timeout otherwise, with nothing written. */
+static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
+{
+    LtTransferXp_t *t = call->pData;
+    U48Transfer x;
+    U48Guard next;
+    call->dwResult = 2;
+    if (!xp_on_lt48 || use_server || !usb || in_transfer || !u48_usb_ready(usb)) return;
+    memset(&x, 0, sizeof x);
+    x.return_data = t->up_to_buffer[2];
+    x.padding_byte = (u8)t->up_to_buffer[3];
+    x.opcode_byte = (u8)t->up_to_buffer[4];
+    x.param[0] = (u8)t->up_to_buffer[5];
+    x.param[1] = (u8)t->up_to_buffer[6];
+    x.param[2] = (u8)t->up_to_buffer[7];
+    x.buffer = (u8 *)(ULONG_PTR)t->BufferPtr;
+    x.test_vec_size = t->TestVecSize;
+    x.request_size = t->RequestSize;
+    x.check_failed = t->CheckFailed;
+    x.check_bits_actual = t->CheckBitsActual;
+    x.check_bits_ignore = t->CheckBitsIgnore;
+    if (version_left) {                     /* reading the replaced string */
+        int n = t->RequestSize;
+        if ((tt != 0x2E && tt != 0x37) || n > version_left) {
+            log_printf("GUARD: TT %02X not sent: the version string is not read to its end\n", tt);
+            version_left = 0;
+            return;
+        }
+        memcpy(x.buffer, version_text + strlen(version_text) + 1 - version_left, n);
+        version_left -= n;
+        t->BufferPtr += (DWORD)n;
+        t->RequestSize = 0xFFFF;
+        call->dwResult = 1;
+        return;
+    }
+    if (!u48_guard_check(&guard, &next, tt, &x)) {
+        int why = guard.lost ? -3 : guard.blocked;
+        if (why != guard_told) {            /* the application retries for seconds */
+            if (guard.lost) log_printf("GUARD: an earlier transfer failed, nothing more is sent\n");
+            else if (why < 0) log_printf("GUARD: TT %02X not sent (its kind, or its bytes do not fit the command)\n", tt);
+            else log_printf("GUARD: TT %02X not sent: opcode %02X\n", tt, (unsigned)why);
+        }
+        guard_told = why;
+        return;
+    }
+    guard_told = -2;
+    in_transfer = 1;
+    call->dwResult = u48_session_transfer(&session, tt, &x);
+    in_transfer = 0;
+    u48_guard_done(&guard, &next, tt, call->dwResult, &x);
+    if (version_texts[0] && next.want_count && !guard.want_count && !guard.lost) replace_version(&x);
+    t->up_to_buffer[2] = x.return_data;
+    t->BufferPtr += (DWORD)x.buffer_advance;
+    t->RequestSize = x.request_size;
+    t->CheckFailed = x.check_failed;
+    t->CheckBitsActual = x.check_bits_actual;
+}
+
 static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
 {
     LtTransfer_t *t = call->pData;
@@ -1348,9 +1497,7 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
         if (tt_class(tt) == 0) {
             call->dwResult = TT_UNDEFINED_RESULT;
         } else if (layout_xp) {
-            /* Another structure and another programmer: only recorded
-               (nothing is sent, nothing written), a first-wait timeout */
-            call->dwResult = 2;
+            xp_transfer(call, tt);      /* another structure, another programmer */
         } else if (remote_session) {
             remote_transfer(call, t, tt);
         } else if (!usb || in_transfer || !u48_usb_ready(usb)) {
@@ -1451,8 +1598,46 @@ static void control_write(DWORD value)
     }
     log_printf("nReset asserted: resetting the LT48\n");
     in_transfer = 1;
+    u48_guard_reset(&guard);
+    version_left = 0;
+    version_byte = -1;
     if (u48_session_reset(&session) == RC_LT48_RESET_FAILED) show_problem(RESET_FAILED_TEXT);
     in_transfer = 0;
+}
+
+/* The 48XP's software tries the bus through the port's EPP registers
+   before it makes any transfer (docs/notes/lt48xp-scoping.md): an address
+   write is a Command Mode strobe, a data write a Default Mode strobe, a
+   data read the byte the LT48 returned last. With USB2LT48_XP_ON_LT48 they
+   go to the LT48 as such, through the guard. Returns the byte read. */
+static DWORD xp_epp_access(int reg, int write, DWORD value)
+{
+    U48Transfer x;
+    U48Guard next;
+    u32 result;
+    int tt = !write ? 0x29 : reg == EPP_ADDRESS_REGISTER ? 0x1D : 0x25;
+    if (!usb || remote_session || in_transfer || !u48_usb_ready(usb)) return 0;
+    if (!write && reg == EPP_ADDRESS_REGISTER) return 0;    /* never seen; no meaning known */
+    if (version_left && write) {            /* a strobe: the next byte of the replaced string */
+        version_byte = (u8)version_text[strlen(version_text) + 1 - version_left--];
+        return 0;
+    }
+    if (write) version_byte = -1;
+    else if (version_byte >= 0) return (DWORD)version_byte;
+    memset(&x, 0, sizeof x);
+    x.opcode_byte = x.param[0] = (u8)value;
+    if (!u48_guard_check(&guard, &next, tt, &x)) {
+        log_printf("GUARD: EPP %s %02lX not sent\n", reg == EPP_ADDRESS_REGISTER ? "address" : "data",
+                   (unsigned long)value);
+        return 0;
+    }
+    in_transfer = 1;
+    result = u48_session_transfer(&session, tt, &x);
+    in_transfer = 0;
+    u48_guard_done(&guard, &next, tt, result, &x);
+    if (version_texts[0] && next.want_count && !guard.want_count && !guard.lost) replace_version(&x);
+    if (result != 1) log_printf("EPP access: result %lu\n", (unsigned long)result);
+    return result == 1 && !write ? x.return_data & 0xFF : 0;
 }
 
 /* ---- IOCTL records ------------------------------------------------------------------ */
@@ -1625,8 +1810,18 @@ BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, 
                        (unsigned long)tr[i].dwPort, (unsigned long)tr[i].Data);
             if (ecr && tr[i].cmdTrans == WP_BYTE) ecr_value = tr[i].Data & 0xFF;
             if (tr[i].cmdTrans == RP_BYTE) {
-                tr[i].Data = ecr ? ecr_value : 0;
+                tr[i].Data = ecr ? ecr_value
+                           : status_set && port_base && tr[i].dwPort == port_base + STATUS_REGISTER ? status_value : 0;
                 if (ecr) log_printf("  the ECR: %02lX\n", (unsigned long)ecr_value);
+            }
+            if (xp_on_lt48 && layout_xp && port_base && (tr[i].cmdTrans == RP_BYTE || tr[i].cmdTrans == WP_BYTE)
+                && (tr[i].dwPort == port_base + EPP_ADDRESS_REGISTER || tr[i].dwPort == port_base + EPP_DATA_REGISTER)) {
+                int write = tr[i].cmdTrans == WP_BYTE;
+                DWORD got = xp_epp_access((int)(tr[i].dwPort - port_base), write, tr[i].Data & 0xFF);
+                if (!write) {
+                    tr[i].Data = got;
+                    log_printf("  EPP data read: %02lX\n", (unsigned long)got);
+                }
             }
             if (tr[i].cmdTrans == WP_BYTE && port_base && tr[i].dwPort == port_base + CONTROL_REGISTER)
                 control_write((DWORD)(tr[i].Data & 0xFF));
