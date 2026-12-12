@@ -15,6 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import u48_capture_compare as compare  # noqa: E402
 
+SHIM = '\\\\.\\WINDRVR'     # the shim answers itself, recording only
+
 failures = 0
 
 
@@ -25,14 +27,18 @@ def check(ok, what):
         print('FAIL', what)
 
 
-def run(build, plugin, device='\\\\.\\NUL', layout=None):
+def run(build, plugin, device='\\\\.\\NUL', layout=None, ecr=None):
     """(exit code, transfers, log text)"""
     with tempfile.TemporaryDirectory() as d:
         cap, log = os.path.join(d, 'c.pcapng'), os.path.join(d, 'l.txt')
         env = {k: v for k, v in os.environ.items() if not k.startswith('USB2LT48_')}
-        env.update(USB2LT48_CAPTURE=cap, USB2LT48_LOG=log, USB2LT48_PASSTHROUGH=device)
+        env.update(USB2LT48_CAPTURE=cap, USB2LT48_LOG=log)
+        if device != SHIM:
+            env['USB2LT48_PASSTHROUGH'] = device
         if layout:
             env['USB2LT48_LAYOUT'] = layout
+        if ecr:
+            env['USB2LT48_ECR'] = ecr
         exe = os.path.join(build, 'test_capture.exe')
         p = subprocess.run([exe, plugin, device], env=env, timeout=120)
         return p.returncode, compare.sections(cap)[-1][1], open(log, encoding='utf-8', errors='replace').read()
@@ -63,6 +69,13 @@ def main():
         check_fields(plugin, transfers, xp)
         check('KP_OPEN %s (real driver)' % plugin in log, plugin + ': name in the log')
         check(all(t['cls'] == 1 for t in transfers), plugin + ': class of the new TTs')
+    code, transfers, log = run(build, 'LTKPE1', SHIM)
+    check(code == 0, 'LTKPE1 without a driver: exit code %d' % code)
+    check_fields('LTKPE1 without a driver', [t for t in transfers if t['tt'] != 0x2F], xp)
+    check('record only' in log and 'adapter ' not in log.split('record only')[1].split('\n', 1)[1],
+          'LTKPE1 without a driver: the adapter left alone')
+    code, transfers, log = run(build, 'LTKPE1', SHIM, ecr='15')
+    check(code == 0 and 'the ECR: 15' in log, 'USB2LT48_ECR=15: exit code %d' % code)
     code, transfers, log = run(build, 'LTKP1')
     check(code == 0, 'LTKP1: exit code %d' % code)
     check_fields('LTKP1', transfers, lt48)

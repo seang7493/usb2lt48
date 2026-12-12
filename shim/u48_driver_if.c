@@ -174,6 +174,7 @@ typedef char lt_transfer_xp_size_check[sizeof(LtTransferXp_t) == 54 ? 1 : -1];
 #define FRAMEWORK_VERSION   505
 #define FRAMEWORK_TEXT      "WinDriver V5.05 compatible (USB2LT48 shim)"
 #define PLUGIN_VERSION      158
+#define PLUGIN_VERSION_XP   163     /* the LabTool-48XP's plug-ins */
 #define PLUGIN_TEXT         "USB2LT48 shim V1.0 for USB2LT48"   /* shown up to " for": 18 chars, as the original */
 
 /* ---- State ----------------------------------------------------------------- */
@@ -207,6 +208,13 @@ static DWORD control_written;
 static int process_reset_done;  /* the LT48 was reset (or the reset given
                                    up) in an earlier session of this process */
 #define CONTROL_REGISTER    2
+#define ECR_REGISTER        0x402
+/* USB2LT48_ECR = hex byte: what a read of the port's ECP Extended Control
+   Register (base + 402h) answers, for experiments with how an application
+   picks its port mode. Not set: 0, as every other port read. A write by
+   the application replaces it. */
+static int ecr_set;
+static DWORD ecr_value;
 #define CONTROL_NRESET      0x02
 
 static FILE *log_file;
@@ -384,6 +392,14 @@ void u48_driver_if_init(void)
         passthrough = 1;
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
     }
+    if (GetEnvironmentVariableA("USB2LT48_ECR", path, sizeof path) && path[0]) {
+        char *end;
+        unsigned long v = strtoul(path, &end, 16);
+        if (end != path && !*end && v <= 0xFF) {
+            ecr_set = 1;
+            ecr_value = v;
+        }
+    }
     if (GetEnvironmentVariableA("USB2LT48_LAYOUT", path, sizeof path) && path[0]) {
         if (_stricmp(path, "48XP") == 0) layout_xp = layout_fixed = 1;
         else if (_stricmp(path, "LT48") == 0) layout_fixed = 1;
@@ -401,6 +417,7 @@ void u48_driver_if_init(void)
                    "(times: seconds since the program started)\n",
                    U48_VER_FULL, u48_capture_on() ? " (capturing)" : "",
                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        if (ecr_set) log_printf("USB2LT48_ECR: the ECR reads %02lX\n", (unsigned long)ecr_value);
         if (layout_fixed)
             log_printf("USB2LT48_LAYOUT: LtTransfer_t read in the %s layout\n", layout_xp ? "48XP's" : "LT48's");
         if (passthrough)
@@ -971,7 +988,11 @@ static void kp_open(WD_KERNEL_PLUGIN *kp)
             log_printf("  plug-in path %s\n", safe_string(path, sizeof path, kp->pcDriverPath));
         choose_layout(kp->pcDriverName);
     }
-    if (use_server && !remote_session) {
+    if (layout_xp) {
+        /* Another programmer: no adapter or LT48 server is opened and
+           nothing is sent; the application's calls are only recorded */
+        log_printf("  record only: the adapter is not used, every transfer ends as a timeout\n");
+    } else if (use_server && !remote_session) {
         remote_session = 1;
         remote_timeout = timeout;
         remote_connect(!process_reset_done && !(options & U48_OPTION_NO_LT48_RESET));
@@ -1318,13 +1339,13 @@ static void kp_call(WD_KERNEL_PLUGIN_CALL *call)
     case 0x13: case 0x2F:                       /* plug-in version */
         if (t->VersionInfoPtr) {
             memset(t->VersionInfoPtr, 0, sizeof *t->VersionInfoPtr);
-            t->VersionInfoPtr->dwVer = PLUGIN_VERSION;
+            t->VersionInfoPtr->dwVer = layout_xp ? PLUGIN_VERSION_XP : PLUGIN_VERSION;
             strcpy(t->VersionInfoPtr->cVer, PLUGIN_TEXT);
         }
         call->dwResult = 1;
         break;
     default:
-        if (!u48_is_hardware_tt(tt)) {
+        if (tt_class(tt) == 0) {
             call->dwResult = TT_UNDEFINED_RESULT;
         } else if (layout_xp) {
             /* Another structure and another programmer: only recorded
@@ -1599,10 +1620,15 @@ BOOL WINAPI U48_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_size, 
         WD_TRANSFER *tr = in;
         DWORD n = in ? in_size / sizeof *tr : 0, i;
         for (i = 0; i < n; i++) {
+            int ecr = ecr_set && port_base && tr[i].dwPort == port_base + ECR_REGISTER;
             log_printf("INOUT_PORT cmd %02lX port %lX data %02lX\n", (unsigned long)tr[i].cmdTrans,
                        (unsigned long)tr[i].dwPort, (unsigned long)tr[i].Data);
-            if (tr[i].cmdTrans == RP_BYTE) tr[i].Data = 0;
-            else if (tr[i].cmdTrans == WP_BYTE && port_base && tr[i].dwPort == port_base + CONTROL_REGISTER)
+            if (ecr && tr[i].cmdTrans == WP_BYTE) ecr_value = tr[i].Data & 0xFF;
+            if (tr[i].cmdTrans == RP_BYTE) {
+                tr[i].Data = ecr ? ecr_value : 0;
+                if (ecr) log_printf("  the ECR: %02lX\n", (unsigned long)ecr_value);
+            }
+            if (tr[i].cmdTrans == WP_BYTE && port_base && tr[i].dwPort == port_base + CONTROL_REGISTER)
                 control_write((DWORD)(tr[i].Data & 0xFF));
         }
         break;

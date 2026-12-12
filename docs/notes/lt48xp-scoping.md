@@ -44,7 +44,7 @@ limits there).
 | USB transport, posted reads, reconnects, dropouts, one program per adapter | yes | `shim/u48_usb.c`, `tools/common/` |
 | Extension loader, CRC check, EEPROM comparison | yes | `tools/common/u48_ext.c` |
 | Extension framework: packets, SequenceNumber, the opcode "a" bit, configuration, monitoring | largely | the byte loops and pin mode are new |
-| Driver interface emulation (`\\.\WINDRVR`, IOCTLs), import hooks, launcher, setup | T.B.D. | depends on the 48XP software's WinDriver version and the calls it makes |
+| Driver interface emulation (`\\.\WINDRVR`, IOCTLs), import hooks, launcher, setup | yes, as far as start-up shows | the same calls and codes (first run, below); two plug-ins open at once; setup not tried |
 | Core (transfers to operations) | no | new parallel protocol |
 | lt48d and the LT48 Server RPC Protocol | largely | transfer fields T.B.D. |
 | Capture, pass-through and compare tools | yes | the first tool for characterising the 48XP |
@@ -334,9 +334,13 @@ transfer type tables).
   2026-12-12), number 163 too: the same but for the name. Ours: a shim for the
   48XP would answer with the name of the plug-in the application opened
   (LTKPBn or LTKPEn).
-- T.B.D.: the driver names passed in KP_OPEN, and how the application
-  picks B or E. There is no user setting for it (owner, 2026-12-12).
-  Ways to find out, all at the behaviour level (ours):
+- **The application opens both plug-ins at start-up** (first run below):
+  KP_OPEN `LTKPE1`, then `LTKPB1`, both kept open until it ends. So the
+  choice between them is made later, by the hKernelPlugIn each transfer
+  (KP_CALL) carries, not by which one opens.
+- T.B.D.: what decides which of the two it then uses. There is no user
+  setting for it (owner, 2026-12-12). Ways to find out, all at the
+  behaviour level (ours; written before the first run):
   - **Through the shim, no 48XP needed:** the shim logs the name of every
     KP_OPEN, whatever it is (`usb2lt48_run --log FILE`). With the adapter
     unplugged the open fails (Ignore in the box), so the log shows the
@@ -412,6 +416,87 @@ which is an assumption. The plug-in's name is logged even if the open is
 refused. Builds older than this decode the fields after BufferPtr 4 bytes
 off and cut off the last two. (Pass-through has so far been tried only with
 `\\.\NUL` standing in for the driver.)
+
+### First run of the 48XP's software through the shim (2026-12-12)
+
+The owner ran an old version (`WDATA48XP.exe`) on Windows 10, with no
+original driver, no pass-through and the shim answering in record-only
+mode. This version refuses newer Windows and goes into its demo mode
+(owner), so no hardware transfer was made. What it did, from the log and
+the capture:
+
+1. Opens `\\.\WINDRVR` twice, IOCTL_51 (license) on the second, closes
+   that one; then the WinDriver version.
+2. Card lock on 378h (8 bytes) and 778h (3 bytes), both exclusive.
+3. Reads the control register (37Ah) and the ECR (77Ah). At the end it
+   writes 00h to both, which is what the shim had answered: it looks
+   like a save and restore.
+4. KP_OPEN `LTKPE1`, then `LTKPB1`, no path, timeout 20000.
+5. TT 2Fh on each plug-in, twice.
+6. 22 s later, at exit: KP_CLOSE on both, the two port writes, card
+   unlock.
+
+What follows from it (ours):
+
+- The calls are the LT48's, with the same IOCTL codes and WinDriver
+  device name: **the driver interface emulation carries over**. It
+  accepted the shim's answers (framework 505, plug-in 163, our own text).
+- The plug-in names are as the owner gave them, with n = 1 here.
+- A shim for the 48XP must keep two plug-ins open at once and may take
+  the port mode from the handle of each transfer.
+- LtTransfer_t's layout is **not** confirmed by this: TT 2Fh uses only
+  VersionInfoPtr, which is at the same place in both layouts.
+
+### Second run: the first hardware transfers (2026-12-12)
+
+The same program and the same record-only shim, started with Windows'
+XP SP3 compatibility layer. It still went into demo mode (owner), but
+later made 39,193 hardware transfers, every one answered with a first-wait
+timeout (dwResult 2). Opcode names are the LT48's (parallel spec,
+section 8):
+
+| Time | TT | Bytes | As an LT48 command |
+|---|---|---|---|
+| 171.8 s, for 1 s | 36h, 8144 times | 4C 55 | Echo Single Byte, 55h |
+| 172.8 s, once | 1Dh, 25h x 3, 29h, 2Eh | 51, AA, 55, 00, then reads | Firmware Version String |
+| 209.6 s, for 2 s | 36h, 15815 times | 3E 40 30 01 | EEPROM Read, 2 bytes |
+| 211.6 s, for 2 s | 36h, 15228 times | 3F AA 55 40 30 01 | EEPROM Write, 2 bytes |
+
+What it shows:
+
+- **The LtTransfer_t layout is confirmed for RequestSize**: 2Eh holds
+  exactly the length of the command at BufferPtr (2, 4, 6), and the four
+  bytes after BufferPtr's lower half are 0. TestVecSize and the fields
+  after RequestSize were not used, so they are not confirmed.
+- **The command set looks like the LT48's**: the same opcodes, parameters
+  and AA 55 confirmations, for four commands. That they do the same on
+  the 48XP is not shown.
+- **Transfer types 1Dh, 25h, 29h, 2Eh and 36h are used as on the LT48.**
+- **Every hardware transfer went to LTKPB1** (handle 2), none to LTKPE1.
+  The shim had answered 00h for the ECR; other values: below.
+- **An echo command helps the timing work**: step 3 of "Measuring the
+  timing without a scope" needs a command that shows every byte arrived.
+- **Caution (ours):** after the EEPROM read failed, the program went on
+  to the EEPROM write, with the same address. A driver that half works
+  could let it write to a real 48XP's EEPROM: first tests on a 48XP use
+  our own test program, not the application.
+
+**The ECR value does not choose the plug-in** (runs 3 and 4, same day).
+With `USB2LT48_ECR` the shim reported 15h (standard mode), then 95h (EPP
+mode). In both every hardware transfer went to LTKPB1 again, in the same
+order as above. The program wrote the same value back at exit, so the
+save and restore is confirmed. One difference: in both, the echo came
+0.1 s after the plug-ins were opened, where the first run (ECR 00h) made
+no hardware transfer and the second only after 172 s. Whether the ECR value
+caused that is not known (a setting or the compatibility layer may have
+changed between the runs).
+
+Not ruled out (ours, guesses): this version always uses B; a saved
+setting; or B is used to find the programmer and E only once one has
+answered, which a shim that times everything out never shows.
+
+The program cannot leave the demo mode with a shim that times everything
+out, whatever the Windows version.
 
 ## Driver board: requirements
 
@@ -1111,7 +1196,8 @@ steps, each usable without a scope:
    delay until bytes are lost or changed. That needs a command whose
    result shows that every byte arrived as sent (on the LT48: echo and
    the test handlers, soft opcodes 71h/72h). Whether the 48XP's command
-   interpreter has such commands: T.B.D. (owner).
+   interpreter has such commands: at least the single-byte echo, 4Ch
+   (second run through the shim, above), though not tried on a 48XP.
 
 Tried on the LT48 (2026-12-12; findings, "The Busy round trip, measured
 by the FX2"): the release to Busy rising, step 3's first half, with

@@ -184,9 +184,14 @@ plug-in LTKPBn or LTKPEn is opened, knows the 48XP's new transfer types
 46h to 4Ah, and records 54 bytes instead of 52, which is how the readers
 tell the layouts apart. `USB2LT48_LAYOUT` = `48XP` or `LT48` sets it by
 hand. The plug-in's version answer (TT 2Fh) goes into the log. Without
-`--passthrough` the shim records the 48XP's transfers but does not run
-them: each ends as a timeout, nothing written. Test, no hardware:
-`python shim\test\test_capture.py`. Not yet run with the 48XP's software.
+`--passthrough`, and so on a PC without the original driver, the shim
+answers the 48XP's software itself but only records: no adapter is
+opened, the plug-in version is 163, and every transfer ends as a timeout
+with nothing written. `USB2LT48_ECR` = a hex byte sets what the port's
+ECR (base + 402h) reads, else 0. That shows the plug-in it opens and its first
+calls, until it gives up on the programmer. Test, no hardware:
+`python shim\test\test_capture.py`. Tried with the 48XP's
+software up to its demo mode on Windows 10 (`docs/notes/lt48xp-scoping.md`).
 
 Then run the same steps in the application through the shim with
 `--capture shim.pcapng`, and compare:
