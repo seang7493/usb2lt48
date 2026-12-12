@@ -421,7 +421,19 @@ void u48_driver_if_init(void)
         strcpy(passthrough_name, strcmp(path, "1") ? path : "\\\\.\\WINDRVR");
     }
     if (GetEnvironmentVariableA("USB2LT48_XP_ON_LT48", path, sizeof path)) xp_on_lt48 = strcmp(path, "1") == 0;
-    if (GetEnvironmentVariableA("USB2LT48_XP_RUN", path, sizeof path)) guard.allowed = _strtoui64(path, NULL, 16);
+    if (GetEnvironmentVariableA("USB2LT48_XP_RUN", path, sizeof path)) {
+        char *p = path, *end;               /* fingerprints, separated by commas */
+        int k;
+        for (k = 0; k < U48_GUARD_PROGRAMS; k++) {
+            guard.allowed[k] = _strtoui64(p, &end, 16);
+            if (end == p || *end != ',') break;
+            p = end + 1;
+        }
+    }
+    if (GetEnvironmentVariableA("USB2LT48_XP_SUPPLY", path, sizeof path)) {
+        int pin = atoi(path);
+        if (pin >= 1 && pin <= 48) guard.supply_pin = pin;
+    }
     n = GetEnvironmentVariableA("USB2LT48_VERSION_TEXT", version_texts, sizeof version_texts);
     if (n >= sizeof version_texts) version_texts[0] = 0;
     if (xp_on_lt48) {
@@ -463,8 +475,11 @@ void u48_driver_if_init(void)
                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         if (xp_on_lt48)
             log_printf("USB2LT48_XP_ON_LT48: the 48XP's software on an LT48, harmless commands, data RAM and FPGA bytes only\n");
-        if (xp_on_lt48 && guard.allowed)
-            log_printf("USB2LT48_XP_RUN: the program with fingerprint %016I64X may be run\n", guard.allowed);
+        for (n = 0; xp_on_lt48 && n < U48_GUARD_PROGRAMS; n++)
+            if (guard.allowed[n])
+                log_printf("USB2LT48_XP_RUN: the program with fingerprint %016I64X may be run\n", guard.allowed[n]);
+        if (xp_on_lt48 && guard.supply_pin)
+            log_printf("USB2LT48_XP_SUPPLY: VCCP, at most 5.5 V, may go to socket pin %d\n", guard.supply_pin);
         if (xp_on_lt48 && version_texts[0])
             log_printf("USB2LT48_VERSION_TEXT: the version string given is \"%s\"\n", version_texts);
         if (status_set) log_printf("USB2LT48_STATUS: the status register reads %02lX\n", (unsigned long)status_value);
@@ -691,6 +706,7 @@ static void stop_watcher(int wait)
 static int in_detach;               /* close_session called from DllMain */
 
 static void close_remote(void);
+static void xp_make_safe(const char *why);
 
 static void close_session(void)
 {
@@ -702,6 +718,7 @@ static void close_session(void)
     /* The reset was done or given up (not still waiting for the Driver
        Board): later sessions of this process do not reset again. */
     if (!session.reset_pending) process_reset_done = 1;
+    if (xp_on_lt48 && !session.reset_pending) xp_make_safe("the session closes");
     u48_session_leave(&session);
     log_printf("Session closed: %lu transfers, %lu with errors\n",
                (unsigned long)session.transfers, (unsigned long)session.errors);
@@ -1386,6 +1403,44 @@ static void choose_version_text(void)
     version_text = chosen;
 }
 
+/* Everything off on the LT48 (LABTOOL_OP_49) if VCCP may be on a pin, and a
+   supply or ground command that was refused halfway brought to its end. An
+   LT48 reset if the LT48 may be out of step, or a program may still run: it
+   could take the command as its own data. */
+static void xp_make_safe(const char *why)
+{
+    U48Transfer own;
+    U48Guard next;
+    u8 rest[8], panic[3] = { 0x49, 0xAA, 0x55 };
+    int step, ok = !guard.lost && !guard.running, n = guard.lost ? 0 : u48_guard_rest(&guard, rest);
+    if ((!n && !guard.powered) || !usb || in_transfer || !u48_usb_ready(usb)) return;
+    log_printf("GUARD: %s: everything off\n", why);
+    for (step = n ? 0 : 1; step < 2 && ok; step++) {
+        memset(&own, 0, sizeof own);
+        own.buffer = step ? panic : rest;
+        own.request_size = (u16)(step ? 3 : n);
+        if ((ok = u48_guard_check(&guard, &next, 0x36, &own)) != 0) {
+            in_transfer = 1;
+            u48_guard_done(&guard, &next, 0x36, u48_session_transfer(&session, 0x36, &own), &own);
+            in_transfer = 0;
+            ok = !guard.lost;
+        }
+    }
+    if (!ok || guard.powered) {
+        u32 rc;
+        in_transfer = 1;
+        rc = (u32)u48_session_reset(&session);
+        in_transfer = 0;
+        log_printf("GUARD: LT48 reset instead: result %lu%s\n", (unsigned long)rc,
+                   rc == RC_LT48_RESET_FAILED ? ". SWITCH THE LT48 OFF" : "");
+        if (rc == RC_LT48_RESET_FAILED) show_problem(RESET_FAILED_TEXT);
+        else u48_guard_reset(&guard);
+        version_left = 0;
+        version_byte = -1;
+    }
+    guard.refused = 1;
+}
+
 /* The length of the LT48's version string has just been read (the last byte
    of *x): reads the string, and puts the length of version_text in *x. */
 static void replace_version(U48Transfer *x)
@@ -1417,6 +1472,7 @@ static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
     U48Transfer x;
     U48Guard next;
     u32 writes_done;
+    int k, may_run = 0, was_running = guard.running;
     call->dwResult = 2;
     if (!xp_on_lt48 || use_server || !usb || in_transfer || !u48_usb_ready(usb)) return;
     memset(&x, 0, sizeof x);
@@ -1457,6 +1513,7 @@ static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
             else log_printf("GUARD: TT %02X not sent: opcode %02X\n", tt, (unsigned)why);
         }
         guard_told = why;
+        xp_make_safe("a transfer refused");
         return;
     }
     guard_told = -2;
@@ -1467,10 +1524,17 @@ static void xp_transfer(WD_KERNEL_PLUGIN_CALL *call, int tt)
     call->dwResult = u48_session_transfer(&session, tt, &x);
     in_transfer = 0;
     writes_done = guard.writes_done;
+    if (next.images != guard.images) log_printf("FPGA image loaded\n");
     u48_guard_done(&guard, &next, tt, call->dwResult, &x);
+    if (guard.lost) xp_make_safe("a transfer failed");
+    for (k = 0; k < U48_GUARD_PROGRAMS; k++)
+        if (guard.ready[k].length && guard.ready[k].address == guard.entry) may_run = 1;
+    if (next.running && next.op == 0x3B && !was_running)
+        log_printf("Program at %04lX called: result %lu\n", (unsigned long)(next.last[3] | (u32)next.last[0] << 8),
+                   (unsigned long)call->dwResult);
     if (guard.writes_done != writes_done)
         log_printf("Memory written: %04lX, fingerprint %016I64X%s\n", (unsigned long)guard.entry, guard.fingerprint,
-                   guard.ready ? " (may be run)" : "");
+                   may_run ? " (may be run)" : "");
     if (version_texts[0] && next.want_count && !guard.want_count && !guard.lost) replace_version(&x);
     t->up_to_buffer[2] = x.return_data;
     t->BufferPtr += (DWORD)x.buffer_advance;
@@ -1643,6 +1707,7 @@ static DWORD xp_epp_access(int reg, int write, DWORD value)
     if (!u48_guard_check(&guard, &next, tt, &x)) {
         log_printf("GUARD: EPP %s %02lX not sent\n", reg == EPP_ADDRESS_REGISTER ? "address" : "data",
                    (unsigned long)value);
+        xp_make_safe("an EPP access refused");
         return 0;
     }
     in_transfer = 1;

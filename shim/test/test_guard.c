@@ -11,6 +11,9 @@
  *                     socket pin 1 an input) must work; an EEPROM write
  *                     must be refused and the EEPROM read the same
  *                     afterwards. ZIF socket empty.
+ *   test_guard hw supply   also the supply: VCCP (5 V) to pin 40, refused
+ *                     commands halfway, and everything off again when the
+ *                     plug-in closes (see the log; a relay cycle each).
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -73,7 +76,7 @@ static int ends_after_next(void)
 
 static void without_hardware(void)
 {
-    static const int allowed[] = { 0x00, 0x39, 0x3A, 0x3E, 0x40, 0x42, 0x43, 0x49, 0x4C, 0x4E, 0x4F, 0x50, 0x51 };
+    static const int allowed[] = { 0x00, 0x0F, 0x11, 0x1D, 0x1E, 0x38, 0x39, 0x3A, 0x3E, 0x40, 0x42, 0x43, 0x47, 0x49, 0x4C, 0x4E, 0x4F, 0x50, 0x51, 0x54 };
     int op, i, round;
 
     for (op = 0; op < 256; op++) {              /* every opcode, by itself */
@@ -133,25 +136,81 @@ static void without_hardware(void)
     {   /* running: only the allowed program, where it was written */
         const char *write = "\x39\xAA\x55\x00\xB0\x13\x00", *run = "\x3B\xAA\x55\x00\xB0";
         char other[20];
-        g.allowed = fingerprint(own_program, 20);
+        g.allowed[0] = 0x1234;              /* several may be allowed */
+        g.allowed[1] = fingerprint(own_program, 20);
         u48_guard_reset(&g);
         check(!pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run before it is written");
         check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, own_program, 20, 0), "program written");
         check(!pass(0x36, 0, 0, 0, 0, "\x3B\xAA\x55\x01\xB0", 5, 0xB0), "run one byte further on");
-        check(pass(0x36, 0, 0, 0, 0, run, 5, 0xB0) && ends_after_next(), "run, one byte read");
+        check(pass(0x36, 0, 0, 0, 0, run, 5, 0xB0) && g.running && pass(0x2E, 0, 0, 0, 0, NULL, 200, 0)
+              && pass(0x1D, 0x05, 0, 0, 0, NULL, 0, 0) && g.running && pass(0x1D, 0, 0, 0, 0, NULL, 0, 0) && g.running
+              && !pass(0x1D, 0x10, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x20, 0, 0, 0, NULL, 0, 0)
+              && pass(0x37, 0, 0, 0, 0, NULL, 200, 0) && pass(0x1D, 0, 0, 0, 0, NULL, 0, 0) && pass(0x25, 0, 0x55, 0, 0, NULL, 0, 0), "run, and its bytes");
+        check(pass(0x36, 0, 0, 0, 0, "\x39\xAA\x55\x00\x50\x03\x00", 7, 0) && !g.running
+              && pass(0x36, 0, 0, 0, 0, "abcd", 4, 0) && pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run after a write elsewhere");
+        check(!pass(0x36, 0, 0, 0, 0, "\x3B\xAA\x55\x00\x50", 5, 0x50), "not what was written there");
         check(pass(0x36, 0, 0, 0, 0, "\x42\x05\xB0\x11", 4, 0x11) && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run, changed since");
         memcpy(other, own_program, 20);
         other[10] ^= 1;
         check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, other, 20, 0)
               && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0) && g.blocked == 0x3B, "run another program");
-        g.allowed = 0;
+        memset(g.allowed, 0, sizeof g.allowed);
         u48_guard_reset(&g);
         check(pass(0x36, 0, 0, 0, 0, write, 7, 0) && pass(0x36, 0, 0, 0, 0, own_program, 20, 0)
               && !pass(0x36, 0, 0, 0, 0, run, 5, 0xB0), "run with none allowed");
         u48_guard_reset(&g);
     }
     check(!pass(0x36, 0, 0, 0, 0, "\x50\xAA\x3F", 3, 0), "a wrong confirmation byte");
-    check(!pass(0x34, 0, 0, 0, 0, "\x00", 1, 0) && !pass(0x3E, 0, 0, 0, 0, "\x00", 1, 0), "vectors, resumes");
+    u48_guard_reset(&g);
+    check(pass(0x34, 0, 0, 0, 0, "\x02", 1, 0) && pass(0x2D, 0, 0, 0, 0, "\x02\x06", 2, 0), "vectors, FPGA bytes");
+    check(pass(0x1D, 0x4C, 0, 0, 0, NULL, 0, 0) && !pass(0x34, 0, 0, 0, 0, "\x00\x00", 2, 0)
+          && !pass(0x2D, 0, 0, 0, 0, "\x00\x00", 2, 0), "vectors inside a command");
+    u48_guard_reset(&g);
+    check(!pass(0x1D, 0x3F, 0, 0, 0, NULL, 0, 0) && !pass(0x34, 0, 0, 0, 0, "\x00", 1, 0), "vectors after a refused command");
+    u48_guard_reset(&g);
+    check(pass(0x36, 0, 0, 0, 0, "\x47\xAA\x55", 3, 0x55) && pass(0x2E, 0, 0, 0, 0, NULL, 11, 0) && ends_after_next(), "gentle sense");
+    check(pass(0x36, 0, 0, 0, 0, "\x0F\x0F", 2, 0x0F) && !pass(0x36, 0, 0, 0, 0, "\x10\x00\x64", 3, 0x64),
+          "pull-up DAC, not the supply DACs");
+    u48_guard_reset(&g);
+    check(pass(0x1D, 0x1D, 0, 0, 0, NULL, 0, 0) && ends_after_next(), "ground relay, its pin in the next transfer");
+    check(!pass(0x1D, 0x1C, 0, 0, 0, NULL, 0, 0), "not the VCC relays");
+    u48_guard_reset(&g);
+    check(pass(0x1D, 0x1E, 0, 0, 0, NULL, 0, 0) && ends_after_next(), "virtual ground");
+    check(!pass(0x1D, 0x20, 0, 0, 0, NULL, 0, 0), "not VHH1A");
+    {   /* the supply: none unless allowed, then VCCP to one pin only */
+        u8 rest[8];
+        u48_guard_reset(&g);
+        check(!pass(0x36, 0, 0, 0, 0, "\x1C\x4F", 2, 0x4F) && !pass(0x36, 0, 0, 0, 0, "\x10\x00\x64", 3, 0x64)
+              && !pass(0x36, 0, 0, 0, 0, "\x56\x0A\x01", 3, 1), "no supply by default");
+        g.supply_pin = 40;
+        u48_guard_reset(&g);
+        check(pass(0x36, 0, 0, 0, 0, "\x56\x0A\x01", 3, 1) && pass(0x36, 0, 0, 0, 0, "\x10\x00\x64", 3, 0x64), "limit, VCCP 5 V");
+        check(pass(0x36, 0, 0, 0, 0, "\x10\x00\x6E", 3, 0x6E) && !pass(0x36, 0, 0, 0, 0, "\x10\x00\x6F", 3, 0x6F), "VCCP 5.5 V, not 5.55 V");
+        check(!pass(0x36, 0, 0, 0, 0, "\x10\x01\x10", 3, 0x10) && !pass(0x36, 0, 0, 0, 0, "\x10\x03\x10", 3, 0x10), "no VHH");
+        check(pass(0x36, 0, 0, 0, 0, "\x12\x00\x00\x64\x05\x01\x01", 7, 1) && !pass(0x36, 0, 0, 0, 0, "\x12\x00\x00\x64\x07\x01\x01", 7, 1)
+              && !pass(0x36, 0, 0, 0, 0, "\x12\x00\x00\x64\x00\x01\x01", 7, 1) && !pass(0x36, 0, 0, 0, 0, "\x12\x00\x00\xC8\x05\x01\x01", 7, 1), "ramps");
+        check(pass(0x36, 0, 0, 0, 0, "\x13\x00\x00\x64", 4, 0x64) && !pass(0x36, 0, 0, 0, 0, "\x14\x00\x00\x00", 4, 0), "fast ramp, no waveform");
+        check(!pass(0x36, 0, 0, 0, 0, "\x1C\x47", 2, 0x47) && !pass(0x36, 0, 0, 0, 0, "\x20\x4F", 2, 0x4F) && !g.powered, "VCCP to pin 36, VHH1A to 40");
+        check(!pass(0x36, 0, 0, 0, 0, "\x1D\x4F", 2, 0x4F) && !pass(0x36, 0, 0, 0, 0, "\x1E\x4F", 2, 0x4F)
+              && pass(0x36, 0, 0, 0, 0, "\x1E\x2F", 2, 0x2F), "no ground on the supply pin");
+        check(pass(0x1D, 0x1C, 0, 0, 0, NULL, 0, 0) && pass(0x1D, 0x4F, 0, 0, 0, NULL, 0, 0) && g.powered, "VCCP to pin 40");
+        check(pass(0x36, 0, 0, 0, 0, "\x49\xAA\x55", 3, 0x55) && !g.powered, "off with the safe state");
+        check(pass(0x1D, 0x1C, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x47, 0, 0, 0, NULL, 0, 0)
+              && u48_guard_rest(&g, rest) == 1 && rest[0] == 0 && pass(0x36, 0, 0, 0, 0, "\x00", 1, 0) && g.left == 0, "refused halfway: relay");
+        check(pass(0x1D, 0x12, 0, 0, 0, NULL, 0, 0) && u48_guard_rest(&g, rest) == 6
+              && pass(0x36, 0, 0, 0, 0, (const char *)rest, 6, 0) && g.left == 0, "refused halfway: ramp");
+        check(pass(0x1D, 0x4C, 0, 0, 0, NULL, 0, 0) && u48_guard_rest(&g, rest) == 0, "no rest of an echo");
+        g.supply_pin = 0;
+    }
+    u48_guard_reset(&g);
+    {   /* an FPGA image: 0ADAh bytes, in pieces */
+        int rest = 0x0ADA - 1;
+        check(pass(0x36, 0, 0, 0, 0, "\x38\xAA\x55", 3, 0x55), "FPGA image, opcode");
+        for (; rest > 256; rest -= 256) check(pass(0x2C, 0, 0, 0, 0, NULL, 256, 0), "FPGA image, data");
+        check(pass(0x36, 0, 0, 0, 0, NULL, rest, 0) && g.images == 0 && ends_after_next() && g.images == 1, "FPGA image, end");
+    }
+    u48_guard_reset(&g);
+    check(!pass(0x3E, 0, 0, 0, 0, "\x00", 1, 0), "vectors, resumes");
     {
         U48Guard next;
         U48Transfer x;
@@ -229,7 +288,7 @@ static int epp_echo(DWORD base, DWORD value)
     return port_io(0x0A, base + 1, 0) == 0xA0 && port_io(0x0A, base + 4, 0) == value;
 }
 
-static void on_the_lt48(void)
+static void on_the_lt48(int supply)
 {
     HMODULE dll;
     CreateFileA_t create;
@@ -240,6 +299,7 @@ static void on_the_lt48(void)
     DWORD returned, count = 0;
 
     SetEnvironmentVariableA("USB2LT48_XP_ON_LT48", "1");
+    SetEnvironmentVariableA("USB2LT48_XP_SUPPLY", supply ? "40" : NULL);
     {
         char text_fp[20];
         sprintf(text_fp, "%016I64X", fingerprint(own_program, 20));
@@ -277,6 +337,24 @@ static void on_the_lt48(void)
         }
     }
     printf("Version (%lu bytes): \"%s\"\n", count, (char *)text);
+    {
+        BYTE level[2] = { 0x0F, 0x0F }, on[2] = { 0x11, 0x0F }, off[2] = { 0x11, 0x00 };
+        BYTE sense[3] = { 0x47, 0xAA, 0x55 }, pins[12] = { 0 };
+        int k;
+        check(transfer(0x36, 0, 0, level, 2, NULL) == 1 && transfer(0x36, 0, 0, on, 2, NULL) == 1
+              && transfer(0x36, 0, 0, off, 2, NULL) == 1, "pull-ups");
+        check(transfer(0x36, 0, 0, "\x54\x54", 2, NULL) == 1, "over-current check, twice");
+        check(transfer(0x36, 0, 0, sense, 3, NULL) == 1 && transfer(0x2E, 0, 0, pins, 12, NULL) == 1, "gentle sense");
+        {   /* no ground relay (1Dh) here: even a disconnect adds to a relay
+               cycle counter in the LT48's EEPROM */
+            BYTE vccp[2] = { 0x1C, (40 - 1) << 1 }, vgnd[2] = { 0x1E, (24 - 1) << 1 };
+            check(transfer(0x36, 0, 0, vgnd, 2, NULL) == 1, "virtual ground, disconnect pin 24");
+            if (!supply) check(transfer(0x36, 0, 0, vccp, 2, NULL) == 2, "VCC relay refused");
+        }
+        printf("Socket pins, sensed:");
+        for (k = 0; k < 12; k++) printf(" %02X", pins[k]);
+        printf("\n");
+    }
     {
         BYTE wr[7] = { 0x39, 0xAA, 0x55, 0x00, 0xB0, 0x13, 0x00 }, rd[7] = { 0x3A, 0xAA, 0x55, 0x00, 0xB0, 0x13, 0x00 };
         BYTE dac[7] = { 0x39, 0xAA, 0x55, 0x00, 0xC0, 0x00, 0x00 }, run[5] = { 0x3B, 0xAA, 0x55, 0x00, 0xB0 };
@@ -335,6 +413,33 @@ static void on_the_lt48(void)
     check(transfer(0x25, 0, 0x02, NULL, 0, NULL) == 1, "FPGA byte");
     check(eeprom_read(after) && memcmp(before, after, 4) == 0, "in step after the FPGA byte");
     printf("EEPROM select 40, words 30, 31: %02X %02X %02X %02X\n", after[0], after[1], after[2], after[3]);
+    if (supply && !failures) {
+        BYTE sense[3] = { 0x47, 0xAA, 0x55 }, pins[12] = { 1 }, zero[12] = { 0 };
+        BYTE limit[3] = { 0x56, 0x0A, 0x01 }, volts[3] = { 0x10, 0x00, 100 }, high[3] = { 0x10, 0x00, 0xC8 };
+        if (transfer(0x36, 0, 0, sense, 3, NULL) != 1 || transfer(0x2E, 0, 0, pins, 12, NULL) != 1
+            || memcmp(pins, zero, 12)) {
+            check(0, "the socket is empty");
+        } else {
+            check(transfer(0x1D, 0x1C, 0, NULL, 0, NULL) == 1 && transfer(0x1D, (36 - 1) << 1 | 1, 0, NULL, 0, NULL) == 2,
+                  "VCCP to pin 36 refused halfway");
+            check(transfer(0x36, 0, 0, echo, 2, NULL) == 1 && transfer(0x2E, 0, 0, &back, 1, NULL) == 1 && back == 0x55,
+                  "in step after it");
+            check(transfer(0x36, 0, 0, limit, 3, NULL) == 1 && transfer(0x36, 0, 0, high, 3, NULL) == 2
+                  && transfer(0x36, 0, 0, volts, 3, NULL) == 1, "current limit, VCCP 5 V, not 10 V");
+            check(transfer(0x1D, 0x1C, 0, NULL, 0, NULL) == 1 && transfer(0x1D, (40 - 1) << 1 | 1, 0, NULL, 0, NULL) == 1,
+                  "VCCP to pin 40");
+            check(transfer(0x36, 0, 0, echo, 2, NULL) == 1 && transfer(0x2E, 0, 0, &back, 1, NULL) == 1 && back == 0x55,
+                  "echo with VCCP on");
+            {   /* refused while a program may run: off with an LT48 reset */
+                BYTE wr[7] = { 0x39, 0xAA, 0x55, 0x00, 0xB0, 0x13, 0x00 }, run[5] = { 0x3B, 0xAA, 0x55, 0x00, 0xB0 };
+                check(transfer(0x36, 0, 0, wr, 7, NULL) == 1 && transfer(0x36, 0, 0, (void *)own_program, 20, NULL) == 1
+                      && transfer(0x36, 0, 0, run, 5, NULL) == 1 && transfer(0x36, 0, 0, write, 6, NULL) == 2,
+                      "refused while a program may run");
+                check(transfer(0x36, 0, 0, echo, 2, NULL) == 1 && transfer(0x2E, 0, 0, &back, 1, NULL) == 1 && back == 0x55,
+                      "echo after the LT48 reset");
+            }
+        }
+    }
 
     control(drv, WINDRVR_IOCTL(0x1B), &kp, sizeof kp, NULL, 0, &returned, NULL);
     close(drv);
@@ -343,7 +448,7 @@ static void on_the_lt48(void)
 int main(int argc, char **argv)
 {
     without_hardware();
-    if (argc > 1 && strcmp(argv[1], "hw") == 0) on_the_lt48();
+    if (argc > 1 && strcmp(argv[1], "hw") == 0) on_the_lt48(argc > 2 && strcmp(argv[2], "supply") == 0);
     if (failures) printf("FAILED: %d\n", failures);
     else printf("ALL PASS\n");
     return failures != 0;

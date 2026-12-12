@@ -960,8 +960,12 @@ can hang until the adapter is unplugged.
    real LT48 through the shim** (2026-12-12, experiment,
    `USB2LT48_XP_ON_LT48`): finds it as a 48XP in EPP mode and uses
    LTKPE1; bus protocol, reset sequence and start-up are in the scoping
-   note. Guarded: no voltages, relays, memory or EEPROM writes, ZIF
-   socket empty. Support is out of scope for now, but the 48XP is in
+   note. **It read a whole SST 29EE010 on the LT48** (same day, run 19,
+   131,072 bytes in 1.5 s; the data not yet compared with the LT48's own
+   software: 16-bit sum 5CA9h). Guarded (`shim/u48_guard.h`,
+   shim/README.md): no VHH, no EEPROM writes; the supply (VCCP to one
+   pin, at most 5.5 V) and its uploaded programs only when allowed by
+   `USB2LT48_XP_SUPPLY` and `USB2LT48_XP_RUN` (fingerprints). Support is out of scope for now, but the 48XP is in
    the LT48's situation (unsupported WinDriver driver; the 48UXP stays
    out, still sold). Needs a new driver board. Scoping note
    `docs/notes/lt48xp-scoping.md`, filled from the owner's

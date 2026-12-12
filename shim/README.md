@@ -199,12 +199,18 @@ software talks to a real LT48 on the USB adapter. Its transfers are
 translated to the LT48's structure and sent only if every byte belongs
 to a harmless command (`u48_guard.h`: NOP, echo, version string, EEPROM
 read, LEDs, delays, resets, reads and writes of the data RAM
-4800h..BFFFh) or is an FPGA byte, which moves socket pins: **keep the
-ZIF socket empty**. EEPROM write, other memory, DAC, routing and pin
-commands, anything that runs code and the data after them are never
-sent: they end as timeouts, with a `GUARD:` line in the log.
-`USB2LT48_XP_RUN` = a fingerprint (16 hex digits, FNV-1a; the log gives
-each memory write's) allows running the one program with it. The port's
+4800h..BFFFh, loading an FPGA image, pull-ups, gentle sense of the
+socket pins, the grounds, the over-current check) or is an FPGA byte,
+which moves socket pins: **keep the ZIF socket empty**. EEPROM write,
+other memory, supply DAC, other routing and pin commands, anything that
+runs code and the data after them are never sent: they end as timeouts,
+with a `GUARD:` line in the log. `USB2LT48_XP_RUN` = fingerprints (16
+hex digits each, FNV-1a, separated by commas; the log gives each memory
+write's) allows running the programs with them; **what a running program
+does is not guarded**. `USB2LT48_XP_SUPPLY` = a socket pin allows the
+current limit and VCCP, at most 5.5 V, to that pin only: **a device
+there is powered**; any refusal, failure or the end of the session then
+switches everything off (LABTOOL_OP_49, or an LT48 reset). The port's
 EPP registers (base + 3 and + 4) reach the LT48 the same way, and its
 status register reads A0 (ready). `USB2LT48_VERSION_TEXT=text` with it
 gives the software that text in place of the LT48's Firmware Version

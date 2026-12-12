@@ -770,6 +770,227 @@ the same program came again, so it does not change from run to run.
   a device is worked on.
 - The LT48's EEPROMs are unchanged.
 
+### Where the experiment stopped (owner, 2026-12-12)
+
+Paused here by the owner, confident that the rest will work.
+
+- **The Top Board is probably the LT48's** (owner, TENTATIVE): it holds
+  the FPGA and all the driving and sensing of the ZIF socket. It fits
+  that the FPGA check passed on the LT48, and what the vendor's support
+  wrote on forum.dataman.com: the UXP upgrade kit replaces the lower
+  board (viewtopic.php?p=20767), and an LT48 with the 48LV's top board
+  can take it (p=11224).
+- **Next, when taken up again:** let the guard pass the FPGA image
+  (LABTOOL_OP_38; the owner agrees), then pick an EPROM with the ZIF
+  socket empty and read it. Voltages, relays and routing stay refused.
+
+### Twelfth run: a device selected and read, FPGA image loaded (2026-12-12)
+
+Taken up again the same day, with the FPGA image and test vectors of FPGA
+bytes let through, the ZIF socket empty. Everything the software sent
+after its start-up, by command (the contents of programs and the image
+were not looked at):
+
+| Time | Commands | Result |
+|---|---|---|
+| 23.4 s | the start-up checks again | right |
+| 23.4 s | 39h: 600 bytes to B000h, 3Bh: call it | the call refused (another program), retried for 2 s |
+| 25.4 s | Default Mode bytes CC, 91, then 13 bytes read | refused with it |
+| 25.4 s | 49h (safe state), version string | right |
+| 25.4 s | 39h six times: 5000h (226 bytes), 6000h (181), 7800h (275), 8000h (425), 7000h (245), 9000h (254) | right |
+| 25.4 s | 47h, Gentle Sense Socket Pins | refused, retried for 1 s |
+| 33.1 s | 38h and the FPGA image, 2778 bytes (0ADAh) | right, 29 ms |
+| 33.1 s | 0Fh 0Fh, pull-up DAC at its highest | refused, retried for 1 s |
+| 34.1 s | the start-up checks again, 49h | right |
+| 37.0 s | 40h 04, the green LED | right |
+
+- **The FPGA image has the LT48's length**, and the LT48 went on working
+  with it loaded (echo, version string). That supports the same FPGA and
+  Top Board (owner, above); it does not prove the image works.
+- Every command is again one of the LT48's, with the LT48's parameters.
+  It puts programs into the MCU's RAM at fixed addresses, presumably its
+  device algorithms, and calls the one at B000h with 3Bh.
+- The owner saw a dialog with garbled text, where a message about the ID
+  was expected. By its time it belongs to the refused pin check (47h): the
+  software waited 6.6 s after the last retry, then went on. With 47h let
+  through (thirteenth run) there was no dialog, although the 13-byte read
+  was still refused.
+- The LT48 is unharmed: EEPROMs unchanged, test_shim_hw passes.
+
+### Thirteenth run: pin check and pull-ups let through (2026-12-12)
+
+The guard now passes 47h (Gentle Sense Socket Pins), 0Fh and 11h (pull-up
+level and enable). The same seven programs as in the twelfth run
+(fingerprints), no dialog, "Timeout error" on the main screen (owner).
+
+- **The pin check replied as if a chip were in the socket:** 00 FE FF FF
+  DF 00, 00 00 80 00 00 00. With bit 0 of the first byte as socket pin 1,
+  the first six bytes are pins 10..37, 39 and 40: a 32-pin chip in pins
+  9..40 without its pins 1 and 30. The last six are socket pin 24, the
+  chip's pin 16. That is the SST 29EE010's pinout (1 and 30 not connected,
+  16 ground), and that chip was in the socket (owner). So the software got
+  a true answer about a real chip. Before and after the run, with the
+  socket empty, it read all zeros.
+- Then the FPGA image, 0Fh 0Fh, and 31 FPGA bytes in one transfer (22h,
+  26h, 2Ah, ...), all accepted.
+- **Stopped at 1Dh, Route GND "Relay GND"**: refused, retried for 10 s,
+  then the timeout error. The pin is not known, as the parameter comes in
+  the next transfer. No supply command had been sent before it.
+- Closing: start-up checks, 49h (safe state), green LED, as before. The
+  LT48's EEPROMs are unchanged.
+
+**Allowed next (owner, 2026-12-12):** 1Dh, the ground relays; the other
+relays, the supply DACs and the unchecked programs stay refused. Tested
+on the LT48 with a disconnect of pin 24 (1D 2E), socket empty; it adds to
+a relay cycle counter (usb2lpt-findings.md, "Relay cycle counters").
+
+### Fourteenth run: a read with the socket empty (2026-12-12)
+
+On the screen (owner): "No device on socket!", "Timeout Error", "Read
+aborted". The log has a first, short session too, start-up only.
+
+- 47h (pin check) returned twelve zeros, and the software reported that
+  there is no device: it uses the LT48's reply, and reads it rightly for
+  a chip (thirteenth run) and for none.
+- 2.8 s later, presumably after the owner's answer to that message: 4Fh
+  with 64 00 (a 10 ms delay), right, then 54 54 (54h, "if over-current
+  has occurred, return to safe state", twice), refused by the guard and
+  retried for 1 s. That is the timeout error.
+- Then the start-up checks, 49h (safe state) and the green LED.
+- No FPGA image, pull-up or relay command this time: with an empty
+  socket the software does not get as far as 1Dh.
+
+### Fifteenth run: the ground relay connected (2026-12-12)
+
+54h let through as well; the SST 29EE010 in the socket. After the pin
+check (the same 12 bytes as in the thirteenth run), the FPGA image, 0Fh 0Fh
+and the 31 FPGA bytes:
+
+- **1D 2F: "Relay GND" connected to socket pin 24**, the chip's pin 16,
+  its ground. Sent as two TT 1Dh, the parameter in the opcode field.
+- **Stopped at 1Eh, Route GND "Virtual GND"** (its pin not known: the
+  parameter comes in the next transfer), refused and retried for 10 s:
+  "Timeout error". No supply command before it.
+- Then the start-up checks, 49h and the green LED, as before.
+- Relay cycle counter 30h went up by one, as the owner's table has it
+  for GND pin 24 (usb2lpt-findings.md, "Relay cycle counters").
+
+### Sixteenth run: up to the supply relay (2026-12-12)
+
+1Eh let through as well; the SST 29EE010 in the socket, Read pressed. On
+the screen (owner): "Timeout Error" and a dialog "Device ID unmatched".
+
+| Time | Sent | Result |
+|---|---|---|
+| 23.33 s | pin check, FPGA image, 0F 0F, 31 FPGA bytes | as before |
+| 23.36 s | 1D 2F, 1E 2F: both grounds to pin 24 | right |
+| 23.39 s | 54 54, TT 3Dh (status, nothing sent), 4F 64 00 (10 ms); four rounds | right; status 87h |
+| 23.43 s | 56 0A 01, current limit DAC 10 and enable | refused, 1 s |
+| 24.44 s | 40 01 (LED), FPGA bytes 99 7D 75 9D | right |
+| 24.44 s | 1Ch, Route VCCP "Relay VCC" | refused, 10 s |
+| 34.46 s | start-up checks, 49h; then the dialog | |
+| 47.92 s | after the dialog: delay, 54 54, status, FPGA byte 9E, 1Ch | 1Ch refused, 10 s |
+| 57.94 s | the FPGA image again, 49h, green LED | right |
+
+- Read as the default logic-map's P2 bytes (the vendor's image may differ),
+  99 7D 75 9D put pins 39, 32, 30 and 40 high: the chip's WE#, OE#, CE#
+  and VCC. 9E would then release pin 40 before the relay takes over.
+- The relay's pin is not known (it comes in the next transfer); 40, the
+  chip's VCC, is expected.
+- The dialog does not say that the chip is wrong: it had no supply, and no
+  ID was read from it.
+- No supply DAC command before the relay. With the DACs at 0 the VCCP rail
+  is at about 1.1 V (usb2lpt-findings.md, "The four rail DACs"), so letting
+  1Ch through alone would leave the chip at 1.1 V with inputs at 5 V until
+  the software gives up: 1Ch and the VCCP DAC belong together.
+- Relay cycle counter 30h went up by one again (42421), no other.
+
+**Allowed next (owner, 2026-12-12): power for the chip**, with
+`USB2LT48_XP_SUPPLY=40` (shim/README.md): the current limit (56h), the
+VCCP DAC (10h, 12h, 13h for Vn 0, at most 5.5 V) and the VCCP relay to pin
+40 only; no ground to that pin. VHH, the other pins and the unchecked
+programs stay refused. Any refusal or failure with the supply on, and the
+end of the session, switch everything off with 49h, or with an LT48 reset
+if that cannot be sent. Tried on the LT48, socket empty: relay closed with
+VCCP at 5 V, echo right, and all relay bits (RAM 28h..2Fh) 0 after the
+close. The reset way is not tried on the LT48.
+
+### Seventeenth run: the chip powered, and the read starts (2026-12-12)
+
+With the supply allowed for pin 40; the SST 29EE010 in the socket, Read
+pressed. "Timeout error", and a relay clicked (owner). After the steps of
+the sixteenth run:
+
+| Time | Sent | Result |
+|---|---|---|
+| 24.329 s | 56 0A 01, current limit; 40 01 (LED) | right |
+| 24.330 s | FPGA bytes 99 7D 75 9D | right |
+| 24.332 s | 1C 4F: VCCP relay to pin 40; FPGA byte 9E | right |
+| 24.354 s | 10 00 64: VCCP to 5.0 V; over-current check, 10 ms | right; status 87h, as before |
+| 24.355 s | FPGA bytes C4 00, C8 00, CC 00 | right |
+| 24.367 s | **3B AA 55 00 50: call the program at 5000h** | refused; the guard switched everything off |
+| 38.22 s | the software's own switch-off: VCCP 0, 9E, 1C 4E, the 31 FPGA bytes, 1D 2E, 1E 2E, FPGA image, 49h | right |
+
+- The supply order: ground, current limit, inputs high, VCCP relay, then
+  the DAC. The chip had 5 V for about 13 ms.
+- C4 00, C8 00, CC 00 have the form of a register number and a value,
+  perhaps the first address; a guess, the vendor's FPGA image decides.
+- **The read itself is done by the program at 5000h** (226 bytes,
+  fingerprint C5EB99CD4C8EBB45, the same in every run so far).
+- Afterwards all relay bits were 0 and the LT48 answered. Counters: 28h up
+  by two (the VCCP connect, the GND disconnect), 30h by one (the GND
+  connect), as the findings have it.
+
+**Allowed next (owner, 2026-12-12): the program at 5000h**, by its
+fingerprint, not looked at by the owner ("I'm sure it's fine"). The other
+programs stay refused. While an allowed program may be running, a refusal
+or failure switches everything off with an LT48 reset, as the program
+could take a 49h as its own data; tried on the LT48 with a program of our
+own, VCCP on, socket empty: reset confirmed, relays off, in step.
+
+### Eighteenth run: the program at 5000h called (2026-12-12)
+
+"Timeout again" (owner). Two attempts in the log, the second about 5 s
+after the first had failed:
+
+| Time | Sent | Result |
+|---|---|---|
+| 23.504 s | 3B AA 55 00 50 | right: the program runs |
+| 23.505 s | 05h, one Command Mode byte | refused: the guard took it for an opcode (the LT48 has no 05h); everything off with an LT48 reset, confirmed |
+| 38.41 s | again from the FPGA image on, VCCP at 5.0 V, then FPGA bytes 7C 7D and a 1 ms delay | right |
+| 38.540 s | **3B AA 55 00 60: the program at 6000h** (181 bytes, fingerprint 63C0F1440861A021 in all six runs) | refused, everything off |
+
+- So the software also gives its programs parameters with nCommand low.
+  The guard now passes such a byte while an allowed program runs if it is
+  no opcode of the LT48's; one that is an opcode is still taken as one.
+- Perhaps 5000h reads the ID and 6000h the data: the second attempt, after
+  the failed ID, went straight to 6000h. A guess.
+- 7C 7D, as P2 bytes of the default logic-map: pin 32, the chip's OE#, low
+  and high again.
+- The LT48 is unharmed: relay bits 0, version string right.
+
+### Nineteenth run: a whole chip read (2026-12-12)
+
+The program at 6000h let through as well (owner, by fingerprint, not
+looked at). The LabTool-48XP's software read the SST 29EE010 on the LT48:
+"Worked exactly like the old program - maybe a little faster" (owner).
+
+- **131,072 bytes**, in 100 transfers of 1,310 and one of 72 (TT 2Eh), in
+  1.50 s: 85 KB/s, 11.4 us per byte. 338 transfers, no errors; refused
+  were only the 600-byte program at selection and the EEPROM write at the
+  exit.
+- **The ID:** the program at 5000h takes 05h (Command Mode) and then 90 F0
+  74 7C (Default Mode), and two bytes are read: 93 FB. Those are also the
+  first two bytes of the chip's data, so the chip gave data, not its ID:
+  most likely why the software reports a mismatch.
+- **The data is not checked yet.** It looks like random data (as the chip
+  was given), 16-bit byte sum 5CA9h, SHA-256 a0bb965c...; it is not the
+  data of 8 December's Windows run, but the chip was programmed on Linux
+  afterwards with other random data. To compare: the sum the LT48's own
+  software shows for the same chip.
+- The supply was switched off by the software itself after each step, and
+  the relay bits were 0 at the end.
+
 ## Driver board: requirements
 
 To be derived from the description above. Questions it must answer:

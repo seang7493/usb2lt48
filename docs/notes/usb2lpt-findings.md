@@ -3711,5 +3711,32 @@ part played by the PC: OP_1C and OP_1D from any program count, our
 `lt48_debug` included. The words at 30h on the top board are different:
 the 48XP's software was seen asking for that write itself (3Fh).
 
+**Checking the table** (2026-12-12). Confirmed so far: **30h is GND pin
+24**. The 48XP's software connected that relay once (1D 2F, the only relay
+command of its fifteenth run) and 30h went from 42419 to 42420, no other
+counter moving, also not at the 49h (safe state) that followed. And **28h is
+VCCP pin 40**: one connect (1C 4F, our own test) took it from 552 to 553. The
+other rows are TENTATIVE until seen the same way. Disconnects behave otherwise.
+Measured with disconnects (state 0), relays not connected, ZIF socket
+empty, the EEPROM read before and after each:
+
+| Command | Counter that went up by one |
+|---|---|
+| 1Dh, GND, pin 24 (three times) | 28h |
+| 1Dh, GND, pin 15 | 28h |
+| 1Dh, GND, pin 34 | 28h |
+| 1Ch, VCCP, pins 25, 34, 36, 38, 40, 44, 46 | none |
+
+- So any GND disconnect adds to 28h, which the table has for VCCP pin 40.
+  Why is not known. Disconnects cannot give the map; connects can, one
+  relay at a time.
+- A USB capture of a 1D 2E through the guard shows no 1Ch sent; the LT48
+  then kept Busy high for about 20 ms at the next strobe.
+- These tests took 28h from 547 to 552.
+- The owner's application was open when the series was first tried; those
+  attempts were denied the adapter. By its log it had closed (22:18:11)
+  before the series in the table ran (after 22:18:26), and it sent no
+  relay command. To be repeated once before anything is built on it.
+
 Top board, words 30h and 31h: 14692, presumably the usage counter (to
 be compared with what the application shows).
