@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.1
 
 To update, run the new setup over the installed version.
 
@@ -69,6 +69,14 @@ To update, run the new setup over the installed version.
 
 - Full speed: 10 minutes with the LT48, 65 million bytes exchanged, every one
   checked, with no failures.
+- Windows 10 with this release's DLL: the hardware test with the LT48, and
+  10 minutes of LT48 stress (72 million strobes, every byte checked, no
+  failures).
+- Linux (Ubuntu 26.04.1 on a PC, Wine 10.0), set up from the start by
+  following `docs/linux.md` with this release's setup and tools:
+  DataMan-48 installed, then read, programmed and verified a 29EE010
+  through the LT48 server; uninstalling removed everything setup had
+  installed.
 
 ### Not tried yet
 

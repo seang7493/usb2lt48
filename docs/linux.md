@@ -10,7 +10,7 @@ USB2LPT driver is needed on Linux.
 the real LT48 and Wine 10.0 on Ubuntu 26.04:
 
 - on a PC with Ubuntu 26.04.1 installed (no WSL, no virtual machine),
-  set up three times by following these steps: LabTool-48 and DataMan-48
+  set up four times by following these steps: LabTool-48 and DataMan-48
   each read a chip, programmed it and verified it, installed with
   `usb2lt48_setup.exe` under Wine, with the LT48 server started by systemd when the
   application connects; a second copy of the application said the
@@ -35,6 +35,15 @@ Not tried yet anywhere on Linux:
   `usb2lt48_tools.zip` (steps 5 and 6). Until it is out, a Windows PC to
   build them (step 5).
 
+## Before you start
+
+- Put the release's files (`usb2lt48_setup.exe`, `usb2lt48_tools.zip`)
+  and the application's installer on the Linux PC first, somewhere
+  easy to find such as `~/Downloads`: on a PC with few USB ports the
+  adapter may later need the port your USB stick uses.
+- The PC needs the network for steps 1, 4 and 6 (`apt`, `git` and
+  `winetricks` download).
+
 ## 1. Packages
 
 On Ubuntu (tried, 26.04):
@@ -50,12 +59,15 @@ experimental wow64 mode`: that is harmless. Older Wine packages may need
 32-bit support added first (**untried**).
 
 Ubuntu keeps Wine's `wineserver` off the PATH, and `winetricks` (step 6)
-then stops with "wineserver not found". Tell it where it is, e.g. at the
-end of `~/.bashrc` (tried, 26.04), then open a new terminal:
+then stops with "wineserver not found". Tell it where it is: this line
+sets it in the terminal you are using and adds it to the end of
+`~/.bashrc` for every later one (tried, 26.04):
 
 ```
-export WINESERVER=/usr/lib/x86_64-linux-gnu/wine/wineserver
+export WINESERVER=/usr/lib/x86_64-linux-gnu/wine/wineserver && echo "export WINESERVER=$WINESERVER" >> ~/.bashrc
 ```
+
+Run it once only (each run adds another line to `~/.bashrc`).
 
 Never run `wine`, `winecfg` or `winetricks` with `sudo`: that makes a
 separate Wine folder for root (`/root/.wine`), which your programs never
@@ -84,22 +96,27 @@ DPI `winecfg` itself is too small to use. So first paste this into the
 same terminal: it gives Wine a readable starting size from the screen's
 height (at least 1600 pixels, as on 3K and 4K screens: 192,
 twice the default; at least 1200: 144; less: 96) and leaves a size you have
-already set alone (tried under WSL; **untried** on a real high-resolution
-screen):
+already set alone (tried on a 3072x1728 screen: 192). If `WINESERVER`
+from step 1 is not set in this terminal it stops and says so (this check
+**untried**):
 
 ```
-H=$(xrandr --current 2>/dev/null | awk '/\*/ { split($1, r, "x"); print r[2] + 0; exit }')
-D=96
-[ "${H:-0}" -ge 1200 ] && D=144
-[ "${H:-0}" -ge 1600 ] && D=192
-$WINESERVER -w
-if wine reg query 'HKCU\Control Panel\Desktop' /v LogPixels >/dev/null 2>&1; then
-    echo "Wine's DPI is already set: left alone"
+if [ -z "$WINESERVER" ]; then
+    echo "WINESERVER is not set: do step 1 (or open a new terminal) first"
 else
-    wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d $D /f >/dev/null
-    echo "Wine's DPI set to $D (screen height ${H:-unknown})"
+    H=$(xrandr --current 2>/dev/null | awk '/\*/ { split($1, r, "x"); print r[2] + 0; exit }')
+    D=96
+    [ "${H:-0}" -ge 1200 ] && D=144
+    [ "${H:-0}" -ge 1600 ] && D=192
+    $WINESERVER -w
+    if wine reg query 'HKCU\Control Panel\Desktop' /v LogPixels >/dev/null 2>&1; then
+        echo "Wine's DPI is already set: left alone"
+    else
+        wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d $D /f >/dev/null
+        echo "Wine's DPI set to $D (screen height ${H:-unknown})"
+    fi
+    $WINESERVER -w
 fi
-$WINESERVER -w
 ```
 
 It must run before step 6: Wine takes the size only when it starts, and
@@ -145,6 +162,19 @@ the later steps use these names). Get the source and build `lt48d`:
 cd ~
 git clone https://github.com/seang7493/usb2lt48.git
 cd usb2lt48
+```
+
+If `~/usb2lt48` is already there from an earlier try, bring it up to
+date instead of cloning (tried):
+
+```
+cd ~/usb2lt48
+git pull
+```
+
+Then, in either case:
+
+```
 mkdir -p ~/usb2lt48-run
 F="-Wall -Wextra -O2 -I shim -I tools/linux -I tools/common -I server"
 C="shim/u48_session.c shim/u48_core.c tools/linux/u48_usb_linux.c tools/linux/usb2lpt_dev_linux.c tools/common/u48_ext.c tools/common/u48_msgpack.c"
@@ -199,6 +229,16 @@ Any one of these:
   (`~/.wine/drive_c/users/$USER/AppData/Local/Programs/USB2LT48/<Name>/`),
   with an entry in the applications menu and an icon on the desktop.
 
+  **Wine's windows may open behind the terminal** (tried, GNOME on
+  Wayland): setup's dialogs, and later the application's, can appear
+  underneath the window you started them from, so it looks as if nothing
+  happened. Look for them with Alt+Tab or in the Activities overview.
+
+  **Log out and in once after setup, before you use the menu entry.**
+  Until then the applications menu may run a copy of the entry from
+  before setup repaired it (below), and the application fails to start
+  from the menu. The desktop icon works at once.
+
   Wine turns setup's shortcuts into the menu entry and the desktop icon a
   moment after setup closes. When Linux runs from a removable drive (a USB
   stick or external disk), Wine gives that drive's partitions letters too
@@ -242,6 +282,17 @@ application exits at once; tried):
 
 ```
 winetricks -q mfc42
+```
+
+It downloads Microsoft's Visual C++ 6 runtime, so it needs the network.
+It prints warnings, each twice, which are expected here: "Unknown file
+arch of /usr/bin/wine", "You are using a 64-bit WINEPREFIX ... many verbs
+only install 32-bit versions" and "WoW64 type could not be detected". It
+prints no "done" line: it just returns to the prompt. To check that it
+worked (tried, 26.04):
+
+```
+ls ~/.wine/drive_c/windows/syswow64/mfc42.dll
 ```
 
 ## 7. Running it
@@ -313,9 +364,9 @@ winetricks -q mfc42
    ~/usb2lt48-run/lt48d --extension ~/usb2lt48-run/usb2lt48.hex
    ```
 3. Start the application:
-   - installed by `usb2lt48_setup`: from the applications menu, the
-     desktop icon, or the launcher named after the application in its
-     folder (all tried):
+   - installed by `usb2lt48_setup`: from the applications menu (after
+     logging out and in once, step 6), the desktop icon, or the launcher
+     named after the application in its folder (all tried):
 
      ```
      cd ~/.wine/drive_c/users/$USER/AppData/Local/Programs/USB2LT48/<Name>
