@@ -397,6 +397,56 @@ layout; the 48XP column follows from the owner's description):
 
 Details to follow (owner).
 
+**Two kinds of status image** (owner, 2026-12-13):
+
+- The transfer types carried over from the LT48 return a status register
+  image as the LT48's driver did, but built from the low nibble of a
+  data byte read in an EPP cycle: an image composed to look like the
+  LT48's, not read from the port.
+- TT 48h..4Ah read the **real status register**: the 48XP drives
+  signals on the status lines themselves, and these return what is on
+  them.
+
+What this means for us (ours):
+
+- The board is not affected: pins 10, 11, 12, 13 and 15 already go
+  straight to PD6, PD7, PD5, PD4, PD3 ("Status lines from the 48XP",
+  below), so the FX2 can sample them at any time.
+- The USB2LT48 packets cannot carry it today: every InByte is a data
+  byte read from the data lines (on the LT48 through BackMux). Returning a
+  real status image needs a new kind of read in the extension and a way
+  to ask for it in the packet, a change to the packet format (shim spec
+  section 4), to be decided by the owner before anything is written.
+- Open: when the status is sampled. For 48h and 49h after the byte's
+  cycle has ended (ready seen) or at a fixed time after the strobe; 4Ah
+  sends nothing, so it is a plain sample. Which lines matter, and
+  whether they change on their own (Intr), is not known yet.
+
+**Literal status: where to ask for it** (owner's ideas, 2026-12-13).
+
+**Decided (owner, 2026-12-13): nn = 10 means the real status
+register.** Nothing is lost: no transfer type asks for the high nibble
+alone, and if one ever did, the shim would read both nibbles and pass on
+the high one. The shim spec and the extension change when 48XP support
+is written, not before.
+
+- Ways named by the owner: give the "most significant nibble alone"
+  value of the Receive Nibble options (nn = 10) the meaning "the real
+  status register"; or a configuration option; or a ChangeOperatingMode
+  bit switching on a "literal status" mode. Also: OverlappedSkip could
+  be made from FinalRead with no strobes (the over byte) plus FinalSkip,
+  freeing a schedule code.
+- Ours: nn = 10 is never sent by the shim (TT 27h and 28h read the low
+  nibble), and on the 48XP board, which reads whole bytes, the nibble
+  choice has no meaning. Per operation it needs no state to cache or
+  restore after a resync, and the schedule already says when the read
+  happens (the open question above). On the LT48 board the same
+  definition would read Busy and BackData as a PC status register shows
+  them, so it could mean the same on both boards.
+- Ours: PD7..PD3 are pins 11, 10, 12, 13, 15, the status register's bits
+  7..3 in order, so the image is IOD with bit 7 inverted (unless the
+  GPIF variant crosses pins 10 and 12).
+
 ### Finding out more
 
 A pass-through capture on a PC with a real parallel port and the
@@ -1387,9 +1437,15 @@ software's own cycle.
   software raises it after every byte. Whether the 48XP minds is not
   known. If it does, the firmware drops E between bytes, once Busy has
   cleared: no change to the board.
-- The software's shortcut is, the owner suspects (TENTATIVE), a "limp
-  home" option for ports without EPP: the application would pick the E
-  plug-in when EPP is available. From our side: the PC's EPP hardware
+- **Decided (owner, 2026-12-13):** nWrite follows the output enable. It
+  is truer to the intent of the EPP protocol and should avoid problems.
+  The owner has heard users say "only the EPP setting works", and the
+  48XP must implement enough of EPP to satisfy standard host ports.
+- The software's shortcut (strobes written by the software rather than
+  cycles made by the port) is, the owner now thinks (TENTATIVE), a hack
+  to save time. On 2026-12-12 the owner suspected a "limp home" option
+  for ports without EPP, with the application picking the E plug-in when
+  EPP is available. From our side: the PC's EPP hardware
   then makes the cycles, which end on nWait (pin 11) or a timeout, so the
   48XP would be built for cycles in this order and most likely answers on
   nWait. The firmware could then end a strobe on nWait going high, with a
