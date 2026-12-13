@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.1
 
 To update, run the new setup over the installed version.
 
