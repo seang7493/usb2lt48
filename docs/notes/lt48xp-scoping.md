@@ -447,6 +447,39 @@ is written, not before.
   7..3 in order, so the image is IOD with bit 7 inverted (unless the
   GPIF variant crosses pins 10 and 12).
 
+**Resending after a timeout** (owner, 2026-12-13): on an EPP port a
+timed-out cycle is cancelled, so the byte may not have been taken. The
+48XP's driver keeps the byte it sent in ReturnData_ResumeData
+(ResendData) and sends it again on a resume. For the vector transfer
+types the same field also holds the resume position, so the resend byte
+overwrites it: a bug in the original driver, which cannot work as
+implemented.
+
+- **Decided (owner, 2026-12-13):** the shim does not store a resend
+  byte. On a resume it takes the byte from the application's buffer at
+  the position that timed out (buffered transfer types), or from
+  OpcodeByte / ParamByte_1..3 (fixed ones); the low WORD keeps only the
+  position. The owner thinks the resend byte is private to the plug-in
+  (TENTATIVE: the application has not been looked at).
+- Not the high WORD: the LT48's application sets it for its own use
+  (commit 7b76291, 2026-12-09), and the 48XP's may too.
+- Ours: with the 48XP board the firmware can know whether a byte was
+  taken (nWait answered or not), so a resend need only ever repeat a
+  byte the 48XP did not take; to be designed with the strobe that ends
+  on nWait.
+- **LTKPEn's wait loop** (owner, 2026-12-13): it tests three status
+  bits and goes on when b7 = 1, b5 = 1 and b0 = 0. b0 is the port's EPP
+  timeout bit: when it is 1, the plug-in writes the status register to
+  clear it, so the plug-in knows a timeout happened. Whether the 48XP
+  knows (a strobe that ended without its nWait answer) is not known.
+  Given the ResendData bug, this path has most likely never been tested;
+  only a real 48XP can show what it does (owner).
+- Ours: the firmware need not copy the PC port's short cycle timeout. If
+  it holds each strobe until nWait answers (with a long limit for a dead
+  48XP), the untested path is never taken in normal use, and a cycle that
+  runs out is a dead or unplugged 48XP, which the application already
+  treats like a pulled cable.
+
 ### Finding out more
 
 A pass-through capture on a PC with a real parallel port and the
