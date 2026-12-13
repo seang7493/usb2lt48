@@ -1409,30 +1409,45 @@ The owner's challenge: two hex inverting open-drain drivers (74LVC06A),
 one 74LVC541A and as many 74LVC02A as needed, internal senses free.
 
 Senses: nS (pin 1) low = strobe, rests high (detection unchanged).
-**E (pin 14) is active high** here (1 = enabled; it was active low),
-because the NOR latch needs it that way. D (pin 17): 1 = read / Default
-Mode, 0 = write / Command Mode. PA2 as on the LT48 board. A 74LVC06A
-pulls its 48XP line low when its input is **high**, and a NOR is high
-only when both inputs are low, which is what makes every gate below a
-single NOR.
+**nE (pin 14) is active low** (0 = enabled, rests high; owner,
+2026-12-13). The NOR latch needs E active high, so one gate makes E; the
+gates that need it active low take the pin itself. (Until 2026-12-13 the
+pin carried E and a gate made nEi: the same count, and a resting-high
+pin 14 can drive the strobe clamps, below.) D (pin 17): 1 = read /
+Default Mode, 0 = write / Command Mode. **Init (pin 16, PA2) is active
+high** (owner, 2026-12-13): PA2 drives the nInit 74LVC06A input
+directly, so PA2 high pulls nInit low; it rests low (the LT48 board's
+PA2 rests high, as nCommand). A 74LVC06A pulls its 48XP line low when
+its input is **high**, and a NOR is high only when both inputs are low,
+which is what makes every gate below a single NOR.
 
 | Net | NOR inputs | Meaning |
 |---|---|---|
 | nD | D, D | NOT D |
+| E | nE, nE | NOT nE: 1 = enabled |
 | Sin | nD, E | D, while E is low (latch open) |
 | Rin | D, E | NOT D, while E is low |
 | Lr | Rin, Lb | latch output: 1 = read (cross-coupled with Lb) |
 | Lb | Sin, Lr | NOT Lr: 0 = read |
-| nEi | E, E | NOT E |
-| W1 | nEi, Lr | enabled and writing; to 74LVC06A too: nWrite low |
+| W1 | nE, Lr | enabled and writing; to 74LVC06A too: nWrite low |
 | X | W1, W1 | 0 = write drive on |
-| iAS | nS, D | to 74LVC06A: nAStrb low on a strobe with D = 0 |
-| iDS | nS, nD | to 74LVC06A: nDStrb low on a strobe with D = 1 |
-| iINIT | PA2, PA2 | to 74LVC06A: nInit low when PA2 is low |
+| g | nS, nE | 1 = a strobe while enabled |
+| ng | g, g | 0 = a strobe while enabled |
+| iAS | ng, D | to 74LVC06A (through the clamp, below): nAStrb low on an enabled strobe with D = 0 |
+| iDS | ng, nD | to 74LVC06A (through the clamp, below): nDStrb low on an enabled strobe with D = 1 |
 | i0..i7 | bit k, X | to 74LVC06A: data line low when writing a 0 |
 
+nInit has no gate: PA2 drives its 74LVC06A input directly.
+
+**The strobes are gated by Enable** (g and ng, 2026-12-13): a strobe
+outside an E pulse never reaches the 48XP. In normal running nS pulses
+lie inside E pulses anyway; the gate makes the hold state below (nE
+high, nS low) quiet whenever the board has a proper supply. Gating takes
+two gates in any sense of the pins: a NOR gives an AND only active high,
+and the steering gates need it active low.
+
 The 74LVC541A is the read buffer. Its two enables are ANDed inside it
-(both low to drive), so it needs no gate: 1nOE = nEi (low while
+(both low to drive), so it needs no gate: 1nOE = nE (the pin, low while
 enabled), 2nOE = Lb (low while reading).
 
 **Address reads are possible:** iAS and iDS do not look at the latched
@@ -1444,14 +1459,14 @@ owner's guess, above: both strobes make its nOutputEnable). Blocking
 them would take a gate and gain
 nothing: left as they are (owner, 2026-12-12).
 
-Nineteen NOR gates: five 74LVC02A with one spare. Eight packages in all (2 x
+Twenty NOR gates: five 74LVC02A, no spare. Eight packages in all (2 x
 74LVC06A, 1 x 74LVC541A, 5 x 74LVC02A), against nine for the preferred
-design. Another gate is freed if the FX2 drives PA2 inverted (nInit then
-straight from PA2 into a 74LVC06A input).
+design; plus the two strobe clamps (below). Without the Enable gating it
+would be 18 gates.
 
-Gate assignment: nD, Sin, Rin, nEi in one package; Lr, Lb (the
-cross-coupled pair together), W1, X in the next; the two strobe gates,
-the nInit gate and the spare (inputs tied) in the third; the data gates in the last two.
+Gate assignment: nD, E, Sin, Rin in one package; Lr, Lb (the
+cross-coupled pair together), W1, X in the next; g, ng and the two
+strobe gates in the third; the data gates in the last two.
 
 Checked against the same rules:
 
@@ -1461,20 +1476,29 @@ Checked against the same rules:
   D), which drives Lr and Lb both low for a moment; harmless, as E is
   low then, so the data drivers and the 74LVC541A are off and nS is
   high.
-- **E rising:** Lr has settled; nEi falls one gate later, turning on
-  either W1 (write) or the 74LVC541A (read).
-- **E falling:** nEi rises after one gate delay and turns both off; the
-  reopened latch can change Lr only after two delays (Sin or Rin, then
-  Lr), and each of its changes pushes W1 and the 74LVC541A's enable the
-  same way (off), so nothing glitches on.
+- **nE falling (enable):** W1 (write) or the 74LVC541A (read) turns on
+  from the pin itself, one gate delay before E rises and closes the
+  latch. Lr has long settled to D (D is set at least one FX2 cycle, 83
+  ns, before), so closing a few ns late changes nothing, as long as D
+  does not change within a gate delay of nE falling: the firmware's
+  first change of D (to the Address) comes a cycle or more later.
+  (With E on the pin, the latch closed first and the drivers came on a
+  gate later.)
+- **nE rising (disable):** the 74LVC541A turns off at once and W1 one
+  gate later; E falls one gate later and the reopened latch can change
+  Lr only after two more delays (Sin or Rin, then Lr), and each of its
+  changes pushes W1 and the 74LVC541A's enable the same way (off), so
+  nothing glitches on.
 - **The read loop:** while reading, X is 1, so every data gate is 0 and
   its driver off, whatever the 74LVC541A puts on PB.
-- **Strobes** use D without E: nS pulses lie inside E pulses, and
-  D changes only while nS is high.
+- **Strobes** are steered by D live, not the latched direction (D is
+  the Address while enabled), and gated by E through g and ng: nS pulses
+  lie inside E pulses, and D changes only while nS is high.
 
 Parts to confirm: 74LVC06A (hex inverter, open drain: Ioff and 5.5 V
 on its outputs) and 74LVC541A (5.5 V inputs, Ioff), as for the
-74LVC07A and 74LVC244A.
+74LVC07A and 74LVC244A; the clamp's N-MOSFET and Schottky diode
+(below).
 The power-up argument settled for the 74LVC244A (above) holds for the
 74LVC541A too: it drives only PB, which the FX2 keeps as inputs while
 PD1 rises.
@@ -1516,16 +1540,72 @@ software's own cycle.
   valid after nWrite goes high, and both work. On this board the data
   drivers follow W1, not nWrite, so the data stays driven until E drops
   in either case.
-- **0R option for nWrite (owner's idea, 2026-12-13; ours worked out):**
-  the spare NOR gate makes WS = NOR(nS, Lr), low only during a strobe in
-  the write direction (nAStrb writes too). Two 0R footprints feed the
-  nWrite 74LVC06A input, one from W1 (follows the output enable, the
-  decided default) and one from WS (follows the strobe); fit one. X stays
-  on W1, so the data drivers and the 74LVC541A are unchanged. WS cannot
-  glitch: Lr changes only while E is low, and nS pulses lie inside E
-  pulses. It uses the last spare gate (PA2 driven inverted frees another).
-  With the firmware's choice of keeping E up or dropping it between bytes,
-  that gives three behaviours to try on a real 48XP.
+- **No option for nWrite following the strobe** (owner, 2026-12-13).
+  A 0R option was worked out the same day (a spare gate making WS =
+  NOR(nS, Lr), one footprint from W1 and one from WS) and dropped:
+  nWrite follows the output enable only. The firmware can still keep E
+  up or drop it between bytes.
+
+**Holding the strobes off while PD1 switches** (owner's design,
+2026-12-13; ours checked). While PD1 rises or falls, the 74LVC02As have
+no proper supply and the strobe gates' outputs are not defined, so a
+ragged strobe could reach the 48XP. The FX2 is always powered, so the
+hold comes from its pins:
+
+- **The hold state:** Enable inactive (nE high), Strobe active (nS low),
+  Init inactive (PA2 low), D either. In normal running nS pulses lie
+  inside E pulses, so this combination never occurs otherwise. The
+  firmware sets it before switching PD1 on or off and keeps it until the
+  rail has settled (time T.B.D.), then raises nS.
+- **One clamp per strobe driver input** (iAS, iDS): an N-MOSFET with its
+  drain on the 74LVC06A input, its gate on nE (pin 14), and its source to
+  the anode of a Schottky diode whose cathode is on nS (pin 1). In the
+  hold the gate is at 3.3 V and nS at 0 V: the FET pulls the driver
+  input to about 0.3 V (the Schottky's drop), below the 74LVC06A's VIL of
+  0.8 V, so the driver is off.
+- **A series resistor (about 1K)** from each strobe NOR to its 74LVC06A
+  input, so a NOR driving high while the clamp is on is not shorted.
+  With the FET's drain capacitance, about 25 ns on the driver input's
+  edges: small against the 670 ns strobe.
+- **The Schottky is needed:** the FET's body diode runs from source to
+  drain. Without the Schottky it would conduct from nS whenever nS is
+  high and the driver input low (almost all the time between strobes)
+  and pull the input to about 2.7 V: a strobe held low. It also blocks
+  the channel when nE is high and nS is high (idle, not enabled): the
+  gate is then above the input by more than the threshold. One Schottky
+  per clamp, not shared: a shared one would join iAS and iDS through the
+  two channels while nE is high.
+- **Not the other way round:** with the drain on nS the body diode would
+  clamp the driver input to about 0.6 V during every real strobe (nS
+  low, the NOR driving high), and a series diode cannot block that
+  without blocking the clamp too.
+
+| nE | nS | FET | Driver input |
+|---|---|---|---|
+| high (inactive) | low (hold) | on | about 0.3 V: driver off |
+| high (inactive) | high (idle) | channel may conduct | Schottky reverse-biased: stays at the NOR's 0 |
+| low (active) | high (between strobes) | off | Schottky blocks the body diode: stays at the NOR's 0 |
+| low (active) | low (strobe) | off | the NOR drives it high; body diode reverse-biased |
+
+- **nInit needs no clamp:** its driver input is PA2 itself, at a solid
+  0 V through the ramp.
+- **nWrite and the data lines are not clamped:** they may glitch while
+  PD1 switches, but the 48XP is assumed to act on nothing without a
+  strobe (TENTATIVE: to check on a real 48XP).
+- **Outside the hold the clamps do nothing:** off for every enabled
+  cycle, so they add nothing to the strobe timing but the series
+  resistor and the drain capacitance. The gate load (two FETs) is on
+  PA1.
+- **Detection** toggles nS with the board unpowered and nE high: the
+  FETs turn on, but the driver inputs are at 0 V, so no current flows
+  and PD0 still follows nS through its 100K.
+- **Parts (T.B.D.):** a logic-level N-MOSFET well on at 3.3 V (e.g.
+  Vgs(th) at most 1.5 V; tens of ohms is plenty against 1K), a small
+  Schottky with a low forward drop at small currents.
+- Considered and not chosen: the FET's gate on nS and its source on
+  ground (clamp whenever nS is high, which always agrees with the
+  logic; one part per strobe, but it sits on the strobe edges and loads
+  PA0).
 
 A four-package version (16 NOR gates) is possible if E only latches the
 direction and the drivers follow the latched direction alone, but then
@@ -1597,8 +1677,8 @@ Worked through (ours):
   known). It means "the other board was found"; with no board at all it
   stays NO_DRIVER_BOARD. As after that one, PD1 is off.
 - **The flag is needed before the pins are taken over:** the idle levels
-  differ (pin 14 rests high as the LT48's nReset, low as the 48XP
-  board's E).
+  differ (pin 16 rests high as the LT48's nCommand, low as the 48XP
+  board's Init; pin 14 rests high on both since nE, 2026-12-13).
 - **A change of the flag while the board is powered** must power it down
   and detect again; today a re-entry keeps a powered board without
   detection.
@@ -1620,9 +1700,9 @@ least fake the handshake. Even for the 48XP's pseudo-EPP cycles the GPIF
 could give faster turnarounds.
 
 - **It fits the encoding:** CTL0..2 are on the same DB25 pins as the
-  encoded lines (pin 1 nS, pin 14 E, pin 17 D; hardware description,
+  encoded lines (pin 1 nS, pin 14 nE, pin 17 D; hardware description,
   section 4), and the GPIF's 8-bit bus is PB0..7. A waveform can put D
-  out, raise E, pulse nS, wait on RDY0 (pin 11, nWait) and sample PB;
+  out, lower nE, pulse nS, wait on RDY0 (pin 11, nWait) and sample PB;
   the board is unchanged.
 - **Gains:** GPIF states step at the interface clock (about 21 ns at 48
   MHz, against 83 ns per CPU cycle), a strobe can end on a real nWait
@@ -1669,8 +1749,10 @@ connectors (they run straight through, so it is wiring only):
 ### The 48XP board with the LT48 and 48LV (ours, 2026-12-12)
 
 **Worked out before nWrite changed to W1** (2026-12-12, preferred design):
-pin 1 no longer follows nS, and the power sense is on pin 17. It would
-have to be worked through again.
+pin 1 no longer follows nS, and the power sense is on pin 17. Since
+2026-12-13 pin 14 carries nE, Init is active high from PA2 and the
+strobes are gated by Enable and clamped. It would have to be worked
+through again.
 
 The LabTool-48 and 48LV share the main PCB and the parallel interface,
 as far as the owner knows; the LV upgrade kit turns a LabTool-48 into a
@@ -1717,8 +1799,10 @@ stays the better one for the LT48.
 ### A universal board with a switch (owner's idea, 2026-12-12)
 
 **Worked out before nWrite changed to W1** (2026-12-12, preferred design):
-pin 1 no longer follows nS, and the power sense is on pin 17. It would
-have to be worked through again.
+pin 1 no longer follows nS, and the power sense is on pin 17. Since
+2026-12-13 pin 14 carries nE, Init is active high from PA2 and the
+strobes are gated by Enable and clamped. It would have to be worked
+through again.
 
 **A consideration only, not planned** (owner, 2026-12-12): probably not
 worth the complexity, as very few people would need it. Two separate
