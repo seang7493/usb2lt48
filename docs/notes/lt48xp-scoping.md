@@ -251,6 +251,34 @@ What it means for the driver board (ours):
 - **Pin 18 must be grounded on the 48XP side of the board**, as it is
   (J2 pins 18..25 to GND). Without it the 48XP may keep the other
   interface on and fight the data bus.
+- **Pin 18 switched by the board (owner's idea, 2026-12-13):** the 48UXP
+  also uses pin 18 of its connector as an insertion detect, presumably to
+  tell when it is safe for its USB side to drive the DB25 signals (owner;
+  a peripheral normally grounds the pin). Instead of tying pin 18 to
+  ground, a MOSFET could pull it low only while the Driver Board is
+  powered: with the board off the programmer's own USB interface works,
+  with it on ours does, and the user can switch without unplugging
+  anything. Worked out (ours, untried):
+  - An N-channel MOSFET, source to ground, drain to J2 pin 18 (no longer
+    tied to GND), gate from the board's PD1-powered rail with a pull-down,
+    so it is off whenever the board is unpowered. It sinks only the 47K
+    pull-up's 0.1 mA, but it must be fully on at 3.3 V gate drive: choose
+    one with RDS(on) specified at 2.5 V or less.
+  - Powering up: the board's line drivers are all off until the firmware
+    raises E or strobes (nS rests high, E low), so the firmware can wait
+    after PD1 for the programmer to release the lines before the first
+    cycle (time T.B.D.; to be measured on the programmer).
+  - Powering down: PD1 off turns the MOSFET and the drivers off together;
+    the 74LVC06A and 74LVC541A have Ioff, so the board stays off the lines
+    when the programmer's USB side takes them back.
+  - Open: detection runs before PD1, with pin 18 still released, so the
+    programmer's other interface may be driving lines then (a control
+    line held low by its 74HCT07 would upset the PD0/PD2 checks). To be
+    checked. Detection must stay before PD1 (the board is powered only
+    after it), so if this happens, pin 18 needs pulling low before PD1,
+    by something other than the PD1 rail.
+  - The 48UXP itself stays out of scope; this only lets the board share a
+    programmer that has another interface.
 - **Sink current:** 5 V / 1K = 5 mA per line held low, at most 12 lines
   (8 data, 4 control) = 60 mA, all through the board's ground to the
   48XP's: well within a 74LVC06A output (24 mA rated), and none of it
