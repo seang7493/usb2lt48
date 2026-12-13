@@ -762,6 +762,9 @@ the same program came again, so it does not change from run to run.
   fails (owner): it waits for something, or more likely hangs on purpose.
   Here it returned at once, so the check held; 00h is what it returns
   then.
+- Another reading (owner, 2026-12-13): the check may just be a presence
+  test of the top board's FPGA. A missing top board would not need a
+  hang, though, so the hang itself looks deliberate (owner).
 - A programmer that failed would stay in the loop with Busy high, so every
   later transfer would time out until a reset (a deduction, not seen). The
   ninth and tenth runs do not show that case: there the program never
