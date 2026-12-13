@@ -921,6 +921,15 @@ can hang until the adapter is unplugged.
   Shim DLL (one program per adapter, several adapters, full speed,
   suspend, reconnect, dropouts); the Driver Interface spec stays 1.0.
   The RPC draft is 0.5 (port 14848); lt48d and the client send [0, 5].
+  **Release branch `release-1.1`** (2026-12-12/13, owner: releases get
+  their own branch; the 48XP work stays on main for now): from
+  `7b76291`, without the 48XP research, plus the release notes and the
+  Linux guide's changes from walkthrough 5 (`b22fc4f`, 1.1.225; local,
+  not pushed). Its 1.1.223 build (same code) passed test_shim_hw and 10
+  min of LT48 stress on Windows, and **Linux walkthrough 5** (2026-12-13,
+  findings, same title): installed, read, programmed and verified the
+  29EE010 under Wine; the uninstall left nothing of setup's. To merge
+  back into main after the release.
 
 ## Next steps
 

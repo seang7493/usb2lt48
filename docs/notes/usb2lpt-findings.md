@@ -3740,3 +3740,57 @@ empty, the EEPROM read before and after each:
 
 Top board, words 30h and 31h: 14692, presumably the usage counter (to
 be compared with what the application shows).
+
+## Linux walkthrough 5: the 1.1 release candidate (2026-12-13)
+
+The owner followed `docs/linux.md` from the start on the bare-metal
+Ubuntu 26.04.1 PC (GNOME 50.1 on Wayland, Wine 10.0), with the release
+candidate 1.1.223 (`7b76291`, branch `release-1.1`), extension 0.29,
+and `lt48d` built from main at `b35a7ea` (server/, tools/linux/ and
+tools/common/ unchanged since `7b76291`). Wine folder, units, udev rule
+and menu entries removed first; notes of the run kept outside the
+repository. There was no walkthrough 4: a build was made for it, but it
+was never run (owner).
+
+- **DataMan-48 installed, read, verified, programmed and verified** the
+  SST 29EE010 (PH29EE010) through `lt48d`, socket-activated: the chip
+  still held walkthrough 3's data (verify passed), then 131,072 new bytes
+  from `/dev/urandom`, programmed and verified. No errors, failures or
+  timeouts in `lt48d`'s journal. A reopen in the same process entered
+  the mode without an LT48 reset, as it should.
+- **Step 2's DPI snippet on a real high-DPI screen** (3072x1728): set 192,
+  `winecfg` readable at once; a second run left it alone. Run once with
+  `WINESERVER` unset: the two `-w` waits failed and it went on, still
+  setting 192. `wineboot` had written 96 under `Software\Wine\Fonts`
+  only, which the snippet's check rightly ignores.
+- **Wine's drive letters** this time: `d:` `/boot/efi`, `e:` `/`, `z:`
+  `/` (walkthrough 3 had `f:` for `/`). Setup's menu-entry repair worked
+  with `E:`. The menu entry tried before logging out failed as in
+  walkthrough 3 (GNOME's copy from before the repair; the docs warn, but
+  the owner tried the menu first); the desktop icon worked at once, and
+  the menu after a new login.
+- **`winetricks -q mfc42`** prints three warnings twice each ("Unknown
+  file arch", 64-bit WINEPREFIX, "WoW64 type could not be detected"), no
+  "done" line, and needs the network (it downloads the VC6
+  redistributable); `mfc42.dll` lands in `syswow64`.
+- **Every Wine window opens behind the terminal** (setup's dialogs,
+  DataMan-48's, its progress dialog): the application as a whole drops
+  below the focused window when a new one appears; the stacking within
+  it is right. Likely mutter's focus-stealing prevention under XWayland
+  (a guess). Alt+Tab or Super shows them. Open: Wine's Wayland driver or
+  a virtual desktop as workarounds.
+- **Uninstall** (`wine uninstaller --remove`): everything setup
+  installed went, **the `.menu` file in `applications-merged` too**
+  (walkthrough 3 left it; the fix by place now tried on the PC), and no
+  USB2LT48 or DataMan key is left in Wine's registry. Left, by design as
+  files not in the manifest: the five files DataMan-48 writes in its own
+  folder (`*.dat`, `Dataman.swp`), so the folder stays; and Wine's two
+  icons for the application. Idea (owner): setup could know an
+  application's own settings files, or offer to remove the folder.
+- Doc changes suggested by the run: set `WINESERVER` in the current
+  shell and `~/.bashrc` in one line; stop the DPI snippet when
+  `WINESERVER` is empty; a "Before you start" list (release files and
+  installers on the PC before the adapter takes the USB port, network);
+  step 4 when `~/usb2lt48` already exists (`git pull`); windows opening
+  behind the terminal; winetricks' expected warnings and a check that
+  mfc42 is there; the log-out-before-the-menu warning harder to miss.
