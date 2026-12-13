@@ -1483,6 +1483,21 @@ software's own cycle.
   48XP would be built for cycles in this order and most likely answers on
   nWait. The firmware could then end a strobe on nWait going high, with a
   time limit in case it never does.
+- **The "race" doubted (owner, 2026-12-13):** on a real EPP port nWrite
+  marks valid data; with the software's own strobes the data is still
+  valid after nWrite goes high, and both work. On this board the data
+  drivers follow W1, not nWrite, so the data stays driven until E drops
+  in either case.
+- **0R option for nWrite (owner's idea, 2026-12-13; ours worked out):**
+  the spare NOR gate makes WS = NOR(nS, Lr), low only during a strobe in
+  the write direction (nAStrb writes too). Two 0R footprints feed the
+  nWrite 74LVC06A input, one from W1 (follows the output enable, the
+  decided default) and one from WS (follows the strobe); fit one. X stays
+  on W1, so the data drivers and the 74LVC541A are unchanged. WS cannot
+  glitch: Lr changes only while E is low, and nS pulses lie inside E
+  pulses. It uses the last spare gate (PA2 driven inverted frees another).
+  With the firmware's choice of keeping E up or dropping it between bytes,
+  that gives three behaviours to try on a real 48XP.
 
 A four-package version (16 NOR gates) is possible if E only latches the
 direction and the drivers follow the latched direction alone, but then
