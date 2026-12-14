@@ -979,7 +979,31 @@ can hang until the adapter is unplugged.
    out, still sold). Needs a new driver board. Scoping note
    `docs/notes/lt48xp-scoping.md`, filled from the owner's
    behaviour-level description only (clean room). Preferred board
-   design: 74LVC02A NOR logic, 74LVC06A open-drain drivers, 74LVC541A
-   read buffer; rests on the 48XP having pull-ups. Schematics are drawn
+   design: 4 x 74LVC02A + 1 x 74LVC00A logic (16 NOR, 4 NAND, none
+   spare), 2 x 74LVC06A open-drain drivers, 74LVC541A read buffer;
+   rests on the 48XP having pull-ups. Schematics are drawn
    by the owner, not put in the repository by Claude; nothing is built
    until there is evidence the 48XP works as described.
+   - **The board's schematic** (2026-12-14, owner): KiCad 10 project in
+     `driver_board_xp/USB2LT48_XP/`, **kept out of git until it is
+     ready** by `.git/info/exclude` (local, not `.gitignore`; to add it
+     later, remove that line or `git add -f`). Claude only reads and
+     checks it, never edits it: `kicad-cli sch export netlist --format
+     kicadxml` (`C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`) into
+     the scratchpad, every gate compared with the scoping note's
+     equations. Checked 2026-12-14 after the owner's fixes (latch E
+     input, nAStrb/nDStrb inputs, PD0 divider, R7): it matches the note.
+     Not drawn yet: supply rails, decoupling, most footprints; the
+     transistors' SOT-23 footprint vs the BSS138BKW datasheet (SOT-323)
+     is open.
+   - Decided 2026-12-14 (owner; scoping note): **nWrite option** WS =
+     NOR(ng, Lr) on the last spare gate, 0R JW1 (nWrite follows the
+     output enable, default) or JWS (follows the write strobe); **S on
+     pin 1, E on pin 14** (swapped and put back the same day: the
+     detection 100K must be on pin 1, and S is the steadier line);
+     **PD0/PD2 swapped against the LT48 board**: 100K from PD2 to pin 1
+     (S), 100K/200K divider from 48XP pin 17 (nAStrb) to PD0; the
+     **presence check** while powered drives PD2 high and sees the 100K
+     pull it low (S low); **hold resistors** R (S to G) and R_E (Q0's
+     gate) both 100K: G's time constant about 15 us (TENTATIVE), so the
+     firmware waits about 50..100 us into and out of the hold.

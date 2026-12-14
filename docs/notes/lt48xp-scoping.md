@@ -1420,7 +1420,11 @@ and 4 NAND gates at most.
 
 Senses (owner, 2026-12-13): **S (pin 1, PA0) is active high**, 1 =
 strobe, rests low. **E (pin 14, PA1) is active high**, 1 = enabled,
-rests low. D (pin 17, PA3): 1 = read / Default Mode, 0 = write / Command
+rests low. **S stays on pin 1** (owner, 2026-12-14; E and S were
+swapped for a moment that day and put back): the detection 100K (from
+PD2 on this board, below) must be on pin 1, so the firmware can detect a board before it knows which
+type it is, and S is the steadier line (low except for each strobe,
+where E is high for whole operations). D (pin 17, PA3): 1 = read / Default Mode, 0 = write / Command
 Mode. **Init (pin 16, PA2) is active high**: PA2 drives the nInit
 74LVC06A input directly, so PA2 high pulls nInit low; it rests low (the
 LT48 board's PA2 rests high, as nCommand). A 74LVC06A pulls its 48XP
@@ -1445,7 +1449,8 @@ NOR gates (74LVC02A):
 | Rin | D, E | NOT D, while E is low |
 | Lr | Rin, Lb | latch output: 1 = read (cross-coupled with Lb) |
 | Lb | Sin, Lr | NOT Lr: 0 = read |
-| W1 | nE, Lr | E AND NOT Lr: enabled and writing; to 74LVC06A: nWrite low |
+| W1 | nE, Lr | E AND NOT Lr: enabled and writing; to 74LVC06A through JW1 (below): nWrite low |
+| WS | ng, Lr | S AND E AND NOT Lr: a write strobe; to 74LVC06A through JWS (below): nWrite low |
 | iAS | ng, D | S AND E AND NOT D; to 74LVC06A through the clamp (below): nAStrb low |
 | iDS | ng, nD | S AND E AND D; to 74LVC06A through the clamp (below): nDStrb low |
 | i0..i7 | bit k, X | to 74LVC06A: data line low when writing a 0 |
@@ -1473,13 +1478,13 @@ owner's guess, above: both strobes make its nOutputEnable). Blocking
 them would take a gate and gain
 nothing: left as they are (owner, 2026-12-12).
 
-Fifteen NOR gates and four NAND gates: four 74LVC02A with one spare
-(inputs tied), one 74LVC00A. Eight packages in all (2 x 74LVC06A, 1 x
+Sixteen NOR gates and four NAND gates: four 74LVC02A, none spare
+(the last one is WS, 2026-12-14), one 74LVC00A. Eight packages in all (2 x 74LVC06A, 1 x
 74LVC541A, 4 x 74LVC02A, 1 x 74LVC00A), against nine for the preferred
 design; plus the hold's MOSFETs and resistors (below).
 
 Gate assignment: ng, nD, nE, X in the 74LVC00A; Sin, Rin, Lr, Lb (the
-cross-coupled pair together) in one 74LVC02A; W1, iAS, iDS and the spare
+cross-coupled pair together) in one 74LVC02A; W1, iAS, iDS and WS
 in the next; the data gates in the last two.
 
 Checked against the same rules:
@@ -1550,11 +1555,28 @@ software's own cycle.
   valid after nWrite goes high, and both work. On this board the data
   drivers follow W1, not nWrite, so the data stays driven until E drops
   in either case.
-- **No option for nWrite following the strobe** (owner, 2026-12-13).
-  A 0R option was worked out the same day (a spare gate making WS =
-  NOR(nS, Lr), one footprint from W1 and one from WS) and dropped:
-  nWrite follows the output enable only. The firmware can still keep E
-  up or drop it between bytes.
+- **No option for nWrite following the strobe** (owner, 2026-12-13);
+  put back on 2026-12-14 (owner), using the spare NOR gate: an
+  assembly option, nWrite following the output enable stays the
+  default.
+- **The option** (2026-12-14): WS = NOR(ng, Lr) = S AND E AND NOT Lr,
+  high only during a write strobe. The nWrite 74LVC06A input takes
+  either W1 through JW1 or WS through JWS (two footprints, one
+  fitted; never both, or W1 and WS fight). The data drivers follow W1
+  (through X) either way, so the data is driven for the whole enabled
+  write phase in both; only nWrite changes. WS contains E, so in the
+  hold state (E low) it is 0 like W1, and nWrite stays unclamped as
+  before.
+- **The option's edges** (TENTATIVE, to check on the scope): WS and
+  iDS switch together, one gate after ng, but iDS reaches its driver
+  through the 1K and the clamp FET's drain capacitance (about 25 ns),
+  WS directly. So nWrite falls about 25 ns before nDStrb (setup, good)
+  and is released about 25 ns before it (nWrite high while the strobe
+  is still low: the race above). Fitting JWS as 1K instead of 0R
+  narrows the release skew (no clamp capacitance on that side, so not
+  to zero); the open-drain lines' rise times through the 48XP's
+  pull-ups are much longer than the skew in either case. The firmware
+  can still keep E up or drop it between bytes.
 
 **Holding the strobes off while PD1 switches** (owner's design,
 2026-12-13; ours checked). While PD1 rises or falls, the gates have no
@@ -1566,8 +1588,11 @@ comes from its pins:
   Init inactive (PA2 low), D either. In normal running S pulses lie
   inside E pulses, so this combination never occurs otherwise.
 - **The hold node G = S AND NOT E:** Q0, an N-MOSFET with its gate on E
-  (pin 14), its source on ground and its drain on G; R (about 10K) from
-  S (pin 1) to G. E high: Q0 holds G low. E low: G follows S through R.
+  (pin 14) through R_E (100K), its source on ground and its drain on G;
+  R (100K) from S (pin 1) to G. E high: Q0 holds G low. E low: G
+  follows S through R. Values from the owner's schematic (2026-12-14;
+  there R is R2, R_E is R4, and Q0..Q4 are Q1..Q5); R was about 10K
+  until then.
 - **One clamp per strobe driver input:** Q1 (iAS) and Q2 (iDS),
   N-MOSFETs with their gates on G, sources on ground and drains on the
   74LVC06A inputs. In the hold they pull the inputs to 0 V and the
@@ -1593,23 +1618,44 @@ comes from its pins:
   high, and S pulses lie inside E pulses; the clamps add only their drain
   capacitance and the series resistor.
 - **Current during strobes:** with E and S both high, R carries S / R
-  from PA0 to ground through Q0: 0.33 mA with 10K, only while a strobe
+  from PA0 to ground through Q0: 33 uA with 100K, only while a strobe
   is high.
-- **Loading:** PA1 drives one gate (Q0). PA0 drives only R; the clamp
-  gates (and Q3, pin 18, above) sit behind it.
+- **Loading:** PA1 drives only R_E into one gate (Q0). PA0 drives only
+  R; the clamp gates (and Q3, pin 18, above) sit behind it.
 - **Hold timing:** G charges through R into three gates (Q1, Q2, Q3):
-  about 1.5 us with 10K. The firmware raises S, waits several us, then
-  switches PD1. On leaving, Q0 pulls G down at once when E rises; when S
-  falls first, G follows through R.
-- **Q0** pulls G to millivolts (its RDS(on) times 0.33 mA): any
+  a time constant of about 15 us with 100K (TENTATIVE: estimated from
+  the gate capacitance, about 1.5 us with 10K). The firmware raises S,
+  waits for G to pass the clamps' threshold with margin (several time
+  constants: about 50..100 us, to measure), then switches PD1.
+- **Leaving the hold:** when S falls, G discharges through R with the
+  same time constant; when E rises, Q0 turns on through R_E (100K into
+  its gate: a few us) and pulls G down. Until G is below the clamps'
+  threshold a strobe can be held off, so the firmware waits as long
+  again before the first strobe (the wait for the 48XP to release its
+  other interface, T.B.D., may cover it).
+- **A strobe right after E rises** (Q0 not yet on through R_E): G can
+  only rise through R, about 4 % of S's level in a 670 ns strobe, far
+  below the clamps' threshold, so the clamps stay off. The slow R makes
+  this safe whatever R_E does.
+- **Q0** pulls G to millivolts (its RDS(on) times 33 uA): any
   logic-level FET is well below the clamps' threshold.
 - **Detection** (board unpowered, E low, S toggling): G follows S and
   the clamps switch with it, but the driver inputs are at 0 V, so no
-  current flows, and PD0 still follows S through its 100K.
-- **The PD0 check before PD1:** PD0 (100K to pin 1) must read high
-  before PD1 is driven, and S rests low. The hold has S high, and the
-  firmware enters the hold before switching PD1 anyway: so it checks
-  PD0 and PD2 in the hold.
+  current flows, and PD2 follows S through its 100K (PD0 and PD2
+  swapped on this board, below).
+- **The check before PD1:** PD2 (100K to pin 1) and PD0 (the divider
+  from pin 17) must both read high before PD1 is driven, and S rests
+  low. The hold has S high, and the firmware enters the hold before
+  switching PD1 anyway: so it checks PD0 and PD2 in the hold.
+- **Checking the board is still there** (owner, 2026-12-14), while it
+  is powered, only after detection has seen PD2 follow the toggle: with
+  S low, the FX2 drives PD2 high for a moment, makes it an input again
+  and reads it; the 100K to pin 1 pulls it low. Low = the board is
+  there; still high = gone. Between operations or between strobes (S
+  low), never in the hold. The pull-down is 100K into the pin's
+  capacitance (about 10..20 pF: 1..2 us), so the read waits a few us
+  (TENTATIVE: to measure). While PD2 is driven high, 33 uA flow through
+  the 100K into pin 1.
 - **nInit needs no clamp:** its driver input is PA2 itself, at a solid
   0 V through the ramp.
 - **nWrite and the data lines are not clamped:** they may glitch while
@@ -1617,7 +1663,8 @@ comes from its pins:
   strobe (TENTATIVE: to check on a real 48XP), and pin 18 says "not
   present" then (above).
 - **Parts (T.B.D.):** Q0..Q4 (Q3, Q4 for pin 18, above) logic-level
-  N-MOSFETs well on at 3.3 V (e.g. Vgs(th) at most 1.5 V); R about 10K.
+  N-MOSFETs well on at 3.3 V (e.g. Vgs(th) at most 1.5 V); R and R_E
+  100K (owner's schematic).
 
 **The stock firmware's levels are the worst case** (from the USB2LPT
 sources, read only): it drives pin 1 (CTL0, nStrobe) and pin 14 (CTL1,
@@ -1652,10 +1699,11 @@ relies on the FX2 and the 74LVC541A both putting FFh on PB at the
 switch, and on the 48XP not driving its data lines outside a read
 strobe. Not proposed.
 
-Detection (TENTATIVE, from the working assumption): the 100K from PD0 to
-pin 1 on the FX2 side stays as on the LT48 board. **The power sense (100K /
-200K divider to PD2) moves to pin 17, nAStrb, on the 48XP side** (owner,
-2026-12-12): pin 1 (nWrite) is now low for whole write phases, also while
+Detection (TENTATIVE, from the working assumption): **PD0 and PD2 are
+swapped against the LT48 board** (owner, 2026-12-14, as drawn in the
+schematic; next section): the 100K to pin 1 on the FX2 side goes to PD2
+(23), and **the power sense (100K / 200K divider) goes to PD0 (21) from
+pin 17, nAStrb, on the 48XP side** (pin 17: owner, 2026-12-12): pin 1 (nWrite) is now low for whole write phases, also while
 the firmware waits for Busy, and would read as a 48XP switched off.
 nAStrb is low only during a Command Mode strobe (high through data
 writes and reads), and the monitoring runs only while S is low. It
@@ -1668,10 +1716,11 @@ supply pull-ups or high-side drivers. The only way round would be a new
 board holding the driver and the USB2LPT as one unit. A first thing to
 check on a 48XP.
 
-### Telling the boards apart: PD0 and PD2 swapped (owner's idea, 2026-12-12)
+### Telling the boards apart: PD0 and PD2 swapped (owner's idea, 2026-12-12; adopted 2026-12-14)
 
-The 48XP board could swap the two detection lines, so that the firmware
-can tell it from the LT48 board before switching PD1 on:
+The 48XP board swaps the two detection lines, so that the firmware
+can tell it from the LT48 board before switching PD1 on (adopted in the
+preferred design, owner, 2026-12-14):
 
 | FX2 pin (DB25) | LT48 board | 48XP board |
 |---|---|---|
@@ -1691,9 +1740,10 @@ Worked through (ours; not tried):
 - **The protection stays:** both pins beside PD1 must still read high
   before PD1 is driven. The currents when the stock firmware drives
   PD0..PD2 low are the same, only on the other pin.
-- **Monitoring** swaps the same way: the 48XP build pulls PD2 low for a
-  moment to see that the board is there, and reads the programmer's power
-  on PD0.
+- **Monitoring** swaps the same way: the 48XP build checks the board
+  on PD2 and reads the programmer's power on PD0. Since S rests low (not
+  high, as nStrobe on the LT48 board), it drives PD2 high for a moment
+  and sees the 100K pull it low (owner, 2026-12-14; hold section above).
 - **It names the board, not the programmer** on its far side: an LT48 on
   a 48XP board, or a 48XP on an LT48 board, still looks right.
 
