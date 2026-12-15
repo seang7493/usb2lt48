@@ -993,8 +993,11 @@ can hang until the adapter is unplugged.
      the scratchpad, every gate compared with the scoping note's
      equations. Checked 2026-12-14 after the owner's fixes (latch E
      input, nAStrb/nDStrb inputs, PD0 divider, R7): it matched the note
-     then; the 2026-12-15 design below is not drawn yet. Not drawn
-     either: supply rails, decoupling, most footprints; the
+     then. The 2026-12-15 design below, redrawn, checked the same day:
+     every gate matches; the note now uses the schematic's numbers
+     (Q1..Q5, R2..R4; R4 kept in Q1's gate). Net names in kicad-cli's
+     export carry a "/" sheet prefix: not part of the name, not active
+     low. Not drawn yet: supply rails, decoupling, most footprints; the
      transistors' SOT-23 footprint vs the BSS138BKW datasheet (SOT-323)
      is open.
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the

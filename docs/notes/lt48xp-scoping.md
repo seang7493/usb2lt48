@@ -259,25 +259,26 @@ What it means for the driver board (ours):
   powered: with the board off the programmer's own USB interface works,
   with it on ours does, and the user can switch without unplugging
   anything. Worked out (ours, untried):
-  - **The hold is "not present"** (owner's design, 2026-12-13): Q4, an
+  - **The hold is "not present"** (owner's design, 2026-12-13): Q5, an
     N-MOSFET with its source on ground and its drain on J2 pin 18 (no
-    longer tied to GND); its gate on node P. R_P (about 100K) from P to
-    the PD1 rail, and Q3, an N-MOSFET with its gate on the hold node G
-    (with the strobe clamps, below), source on ground, drain on P.
-    Optional: 1M from P to ground, so Q4 stays off if the unpowered rail
+    longer tied to GND); its gate on node P. R3 (100K) from P to the
+    PD1 rail (the schematic's +3V3 net must be that rail), and Q4, an
+    N-MOSFET with its gate on the hold node G (with the strobe clamps,
+    below), source on ground, drain on P.
+    Optional: 1M from P to ground, so Q5 stays off if the unpowered rail
     ever floats.
-  - PD1 off: P is at the rail's 0 V, Q4 off, pin 18 at the 48XP's 5 V:
+  - PD1 off: P is at the rail's 0 V, Q5 off, pin 18 at the 48XP's 5 V:
     not present. In the hold (G high, from the FX2's pins, so also while
-    PD1 ramps): Q3 holds P low, Q4 off: not present. Powered and not in
-    the hold: P at the rail, Q4 grounds pin 18: present.
+    PD1 ramps): Q4 holds P low, Q5 off: not present. Powered and not in
+    the hold: P at the rail, Q5 grounds pin 18: present.
   - So the firmware, not the rail's ramp, decides when the 48XP gives up
     its lines, and in the hold the board is fully off them (strobes
     clamped; nOE high, so data drivers, nWrite and the 74LVC541A off; Init
     low). Sequences: with the hold, below. (Until 2026-12-13 the MOSFET's
     gate came from the rail, with a pull-down: "present" followed the
     ramp, while the logic was undefined.)
-  - Q4 sinks only the 47K pull-up's 0.1 mA and stands off 5 V; R_P draws
-    33 uA, only in the hold, and Q4's gate charges in a few us.
+  - Q5 sinks only the 47K pull-up's 0.1 mA and stands off 5 V; R3 draws
+    33 uA, only in the hold, and Q5's gate charges in a few us.
   - Open: detection runs before PD1, with pin 18 still released, so the
     programmer's other interface may be driving lines then (a control
     line held low by its 74HCT07 would upset the PD0/PD2 checks). To be
@@ -1606,13 +1607,19 @@ always powered, so the hold comes from its pins:
   low), Init inactive (PA2 low), RnW_DnA either. In normal running
   strobes lie inside enable pulses, so this combination never occurs
   otherwise.
-- **The hold node G = nOE AND NOT nStb_nReset:** R (100K) from nOE (pin
-  14) to G; Q0, an N-MOSFET with its gate on nStb_nReset (pin 1), its
-  source on ground and its drain on G. nStb_nReset high: Q0 holds G
-  low. nOE low: R pulls G to the pin's 0 V. Only in the hold is G high,
-  through R. (Until 2026-12-15 Q0's gate was on the enable through a
-  100K, and R came from the strobe pin.)
-- **One clamp per strobe driver input:** Q1 (iAS) and Q2 (iDS),
+- **The hold node G = nOE AND NOT nStb_nReset:** R2 (100K) from nOE (pin
+  14) to G; Q1, an N-MOSFET with its gate on nStb_nReset (pin 1) through
+  R4 (100K), its source on ground and its drain on G. nStb_nReset high:
+  Q1 holds G low. nOE low: R2 pulls G to the pin's 0 V. Only in the hold
+  is G high, through R2. (Until 2026-12-15 Q1's gate was on the enable
+  through R4, and R2 came from the strobe pin.) Transistor and resistor
+  numbers are the owner's schematic's.
+- **R4 in Q1's gate** (owner's schematic, kept 2026-12-15): it keeps
+  Q1's gate capacitance off the strobe line (pin 1 also feeds the g NOR
+  and the detection 100K). It delays Q1 by a few us (100K into some tens
+  of pF; TENTATIVE: to measure), which matters only when leaving the
+  hold (below).
+- **One clamp per strobe driver input:** Q2 (iDS) and Q3 (iAS),
   N-MOSFETs with their gates on G, sources on ground and drains on the
   74LVC06A inputs. In the hold they pull the inputs to 0 V and the
   drivers are off, however far the gates have got.
@@ -1624,32 +1631,35 @@ always powered, so the hold comes from its pins:
   their body diodes would conduct only below ground, and a clamp only
   ever joins its input to ground.
 
-| nOE | nStb_nReset | Q0 | G | Q1/Q2 | Driver inputs |
+| nOE | nStb_nReset | Q1 | G | Q2/Q3 | Driver inputs |
 |---|---|---|---|---|---|
 | high | high (idle) | on | 0 | off | the NOR's 0 |
-| high | low (**hold**) | off | about 3.3 V through R | on | 0 V: drivers off |
-| low | high (enabled, between strobes) | on | 0 (both ends of R low) | off | the NOR's 0 |
-| low | low (strobe) | off | 0 through R from nOE | off | the NOR drives it high |
+| high | low (**hold**) | off | about 3.3 V through R2 | on | 0 V: drivers off |
+| low | high (enabled, between strobes) | on | 0 (both ends of R2 low) | off | the NOR's 0 |
+| low | low (strobe) | off | 0 through R2 from nOE | off | the NOR drives it high |
 
-- **Enabled cycles are untouched:** R holds G at nOE's 0 V for as long
+- **Enabled cycles are untouched:** R2 holds G at nOE's 0 V for as long
   as the enable is active, and strobes lie inside enable pulses; the
   clamps add only their drain capacitance and the series resistor.
-- **Current:** 33 uA from PA1 through R and Q0, only in idle; none while
+- **Current:** 33 uA from PA1 through R2 and Q1, only in idle; none while
   enabled or in the hold.
-- **Loading:** PA0 drives Q0's gate and the detection 100K; PA1 drives
-  R, behind which sit the clamp gates (and Q3, pin 18, above).
-- **Entering the hold:** G charges through R into three gates (Q1, Q2,
-  Q3): a time constant of about 15 us with 100K (TENTATIVE: estimated
+- **Loading:** PA0 drives Q1's gate through R4, the detection 100K and
+  the g NOR; PA1 drives R2 (behind it the clamp gates and Q4, pin 18,
+  above), the E NAND, the g NOR, R8 (JW1) and the 74LVC541A's 1nOE.
+- **Entering the hold:** G charges through R2 into three gates (Q2, Q3,
+  Q4): a time constant of about 15 us with 100K (TENTATIVE: estimated
   from the gate capacitance). The firmware pulls nStb_nReset low, waits
   for G to pass the clamps' threshold with margin (several time
   constants: about 50..100 us, to measure), then switches PD1.
-- **Leaving the hold:** nStb_nReset high turns Q0 on, which pulls G down
-  at once (no gate resistor).
-- **Q0** pulls G to millivolts (its RDS(on) times 33 uA): any
+- **Leaving the hold:** nStb_nReset high turns Q1 on once its gate has
+  charged through R4 (a few us), and Q1 then pulls G down at once. The
+  board is disabled (nOE high) all the while, so nothing waits on it but
+  pin 18's "present" (above); the first enable comes later anyway.
+- **Q1** pulls G to millivolts (its RDS(on) times 33 uA): any
   logic-level FET is well below the clamps' threshold.
 - **Detection** (board unpowered, nOE high, nStb_nReset toggling): G
-  follows the strobe pin (slowly through R) and the clamps may switch,
-  but the driver inputs are at 0 V, so no current flows; PD2 follows
+  follows the strobe pin (slowly through R2 and R4) and the clamps may
+  switch, but the driver inputs are at 0 V, so no current flows; PD2 follows
   nStb_nReset through its 100K (PD0 and PD2 swapped on this board,
   below).
 - **The check before PD1:** PD2 (100K to pin 1) and PD0 (the divider
@@ -1671,9 +1681,10 @@ always powered, so the hold comes from its pins:
   PD1 switches, but the 48XP is assumed to act on nothing without a
   strobe (TENTATIVE: to check on a real 48XP), and pin 18 says "not
   present" then (above).
-- **Parts (T.B.D.):** Q0..Q4 (Q3, Q4 for pin 18, above) logic-level
-  N-MOSFETs well on at 3.3 V (e.g. Vgs(th) at most 1.5 V); R 100K
-  (owner's schematic).
+- **Parts (T.B.D.):** Q1..Q5 (Q4, Q5 for pin 18, above) logic-level
+  N-MOSFETs well on at 3.3 V (e.g. Vgs(th) at most 1.5 V); R2, R3, R4
+  100K (owner's schematic). Footprint: the schematic has SOT-23, the
+  BSS138BKW is SOT-323 (open).
 
 **The stock firmware's levels** (from the USB2LPT sources, read only):
 it drives pin 1 (CTL0, nStrobe) and pin 14 (CTL1, nAutoFd) high
@@ -1695,8 +1706,8 @@ The sequences with pin 18 (above):
 
 - **Power-up:** detection (PD1 off, toggling nStb_nReset); PD2 and PD0
   checked in idle; the hold; PD1 on; wait for the rail (still "not
-  present"); release the hold (nStb_nReset high): Q0 pulls G down, Q3
-  turns off, Q4 grounds pin 18: "present"; wait for the 48XP to release
+  present"); release the hold (nStb_nReset high): Q1 pulls G down, Q4
+  turns off, Q5 grounds pin 18: "present"; wait for the 48XP to release
   its other interface (T.B.D.); first cycle.
 - **Power-down:** hold ("not present", the board off the lines); PD1
   off; the 48XP's other interface may take over while the rail falls,
