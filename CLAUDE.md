@@ -992,18 +992,23 @@ can hang until the adapter is unplugged.
      kicadxml` (`C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`) into
      the scratchpad, every gate compared with the scoping note's
      equations. Checked 2026-12-14 after the owner's fixes (latch E
-     input, nAStrb/nDStrb inputs, PD0 divider, R7): it matches the note.
-     Not drawn yet: supply rails, decoupling, most footprints; the
+     input, nAStrb/nDStrb inputs, PD0 divider, R7): it matched the note
+     then; the 2026-12-15 design below is not drawn yet. Not drawn
+     either: supply rails, decoupling, most footprints; the
      transistors' SOT-23 footprint vs the BSS138BKW datasheet (SOT-323)
      is open.
-   - Decided 2026-12-14 (owner; scoping note): **nWrite option** WS =
-     NOR(ng, Lr) on the last spare gate, 0R JW1 (nWrite follows the
-     output enable, default) or JWS (follows the write strobe); **S on
-     pin 1, E on pin 14** (swapped and put back the same day: the
-     detection 100K must be on pin 1, and S is the steadier line);
-     **PD0/PD2 swapped against the LT48 board**: 100K from PD2 to pin 1
-     (S), 100K/200K divider from 48XP pin 17 (nAStrb) to PD0; the
-     **presence check** while powered drives PD2 high and sees the 100K
-     pull it low (S low); **hold resistors** R (S to G) and R_E (Q0's
-     gate) both 100K: G's time constant about 15 us (TENTATIVE), so the
-     firmware waits about 50..100 us into and out of the hold.
+   - Decided 2026-12-14/15 (owner; scoping note, net names as in the
+     schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
+     (rest high; the strobe stays on pin 1, where the detection 100K
+     must be); pin 17 RnW_DnA. 16 NOR + 4 NAND: g = NOR(nStb_nReset,
+     nOE), ng = NAND(g, g), X = NAND(E, WnR), **Write = NOR(RnW,
+     Choose(nOE, ng))**: 0R JW1 (nWrite follows the output enable,
+     default) or JWS (follows the write strobe); all NOR would cost a
+     package. **Hold** G = nOE AND NOT nStb_nReset: R 100K from nOE,
+     one FET on nStb_nReset (no enable FET), G's time constant about
+     15 us (TENTATIVE), so about 50..100 us into the hold. **PD0/PD2
+     swapped against the LT48 board**: 100K from PD2 to pin 1,
+     100K/200K divider from 48XP pin 17 (nAStrb) to PD0; PD2 and PD0
+     checked in idle before the hold (PD2 reads low in it). **Presence
+     check** while powered: pull PD2 low, see the 100K bring it back
+     high (a short can only pull low).
