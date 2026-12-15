@@ -1407,12 +1407,35 @@ limits.
 
 ### Preferred: inverting open-drain drivers, a 74LVC541, 74LVC02 NOR gates and a 74LVC00 NAND (ours; chosen by the owner, 2026-12-11; NAND 2026-12-13; senses 2026-12-15)
 
-Package assignment (the schematic itself is to be drawn by the owner;
-pin numbers to be checked against each datasheet): U1..U4 74LVC02A,
-U5 74LVC00A, U6/U7 74LVC06A, U8 74LVC541A; R1..R4 detection as on the
-LT48 board; one 100 nF per IC (0.8 uF), bulk capacitance T.B.D.
-(keep the total near the LT48 board's 1.3 uF, which PD1 charges with no
-current limit; e.g. 470 nF).
+Package assignment as in the owner's schematic (KiCad, 2026-12-15;
+checked against the datasheets' pinouts): U1/U2 74LVC06A, U3 74LVC00A,
+U4..U7 74LVC02A, U8 74LVC541A.
+
+**The supply** (owner's schematic, 2026-12-15): R1 (100R) from PD1
+(J1 pin 22) to the board's 3.3 V rail; C1..C8 100 nF, one per IC; C9
+1 uF bulk: 1.8 uF in all. The rest of the board (R3 for pin 18 among
+it) is on that rail. Ours, calculated, not measured:
+
+- **Inrush:** R1 limits PD1's current to 3.3 V / 100R = 33 mA at the
+  first instant, falling with the RC. The LT48 board has no resistor
+  there and drew roughly 30 mA for tens of us (hardware description,
+  section 5, the CAUTION on quick switching); here the peak is bounded
+  by R1 whatever the FX2's driver does.
+- **Ramp:** 100R x 1.8 uF = 180 us time constant (plus the FX2
+  driver's own resistance), so the rail is within 1 % after about
+  0.9 ms (LT48 board: settled about 300 us after PD1, measured). The
+  2 ms the firmware allows after switching PD1 still covers it; the
+  hold covers the ramp in any case (below). Falling, the capacitors
+  discharge through R1 into PD1 with the same time constant. To
+  measure.
+- **Drop across R1:** the steady current is small: R2 and R3 take
+  33 uA each, only in idle or the hold; the open-drain outputs sink the
+  48XP's pull-up current into ground, not from the rail. So the rail
+  sits millivolts below PD1; switching current comes from the
+  capacitors.
+- **R1 does not protect PD1 from a plain parallel device**, which
+  grounds pin 22 with no board in between: the detection checks remain
+  the protection there.
 
 The owner's challenge: two hex inverting open-drain drivers (74LVC06A),
 one 74LVC541A and as many 74LVC02A as needed, internal senses free. On
