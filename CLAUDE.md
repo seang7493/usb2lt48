@@ -997,9 +997,13 @@ can hang until the adapter is unplugged.
      every gate matches; the note now uses the schematic's numbers
      (Q1..Q5, R2..R4; R4 kept in Q1's gate). Net names in kicad-cli's
      export carry a "/" sheet prefix: not part of the name, not active
-     low. Not drawn yet: supply rails, decoupling, most footprints; the
-     transistors' SOT-23 footprint vs the BSS138BKW datasheet (SOT-323)
-     is open.
+     low. Since then (checked 2026-12-18): supply (R1 100R from PD1,
+     100 nF per IC, 1 uF bulk), footprints (BSS138BKW in SOT-323),
+     gates and pins reshuffled for layout (every function unchanged),
+     X renamed nWOE, R4 1K (Q1 must beat nOE pulling G high; race
+     calculated in the note), R8 (JW1) 100R, and 10K pulldowns on
+     pins 1, 14, 16, 17 (the CTL0..2/CLKOUT nets: at most 3.57 V with
+     the PA7 pull-ups on, inside VCC + 0.5 V).
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K

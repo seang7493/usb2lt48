@@ -1437,6 +1437,40 @@ it) is on that rail. Ours, calculated, not measured:
   grounds pin 22 with no board in between: the detection checks remain
   the protection there.
 
+**Pulldowns on the four nets that are not 5 V tolerant** (owner,
+2026-12-18): R13 (pin 1, nStb_nReset), R14 (pin 14, nOE), R15 (pin 16,
+Init) and R16 (pin 17, RnW_DnA), 10K each to ground, on the FX2 side
+of the board. These are the nets that carry CTL0..2 and CLKOUT,
+output-only pins limited to VCC + 0.5 V while tri-stated, about
+3.94..4.03 V on this adapter's 3.44..3.53 V rail (hardware description,
+section 4, footnotes 3 and 4). Ours, calculated, not measured:
+
+- **Worst case: the PA7 pull-up transistor on, the pin not driven**
+  (the stock firmware's Feature byte 05h turns it on): 4.7K from 5 V
+  against 10K to ground gives 5.25 V x 10 / 14.7 = 3.57 V at the top of
+  USB's 5 V range. Below the limit, so the clamp diodes stay off and no
+  current enters the 3.3 V rail. The adapter's 100R series resistors
+  carry no current then and change nothing.
+- **USB suspend in the pin mode** (transistor off, common node
+  floating): even with all five status lines (pins 10, 11, 12, 13, 15)
+  held at 5 V by the 48XP, the node settles near 4.0 V against the four
+  14.7K paths, and these nets near 2.7 V. Weaker pull-ups in the 48XP
+  only lower that.
+- So on this board these four nets no longer feed the 3.3 V rail (the
+  concern in the findings, "The 3.3 V rail and current fed into it", for
+  adapters with fixed regulators).
+- **Cost:** about 0.35 mA per pin the FX2 drives high, about 1 mA in
+  idle (pins 1 and 14 high, pin 17 perhaps), about 35 mV across the
+  adapter's 100R. It comes from the FX2's port pins (PA0..PA3) and so
+  from the adapter's own 3.3 V regulator, not from PD1: the board never
+  drives these lines, it only has inputs on them.
+- **The undriven state is now defined:** nStb_nReset, nOE, RnW_DnA and
+  Init low, which a powered board would take as an Address strobe while
+  enabled (before, the pins floated). No sequence leaves a powered board
+  with these pins undriven: the extension drives them before PD1, the
+  board is switched off before a USB suspend (extension v0.29), and the
+  stock firmware keeps PD1 low.
+
 The owner's challenge: two hex inverting open-drain drivers (74LVC06A),
 one 74LVC541A and as many 74LVC02A as needed, internal senses free. On
 2026-12-13 the owner added one 74LVC00A (quad NAND) and asked for 16 NOR
@@ -1475,9 +1509,9 @@ NAND gates (74LVC00A, all four used):
 | Net | NAND inputs | Meaning |
 |---|---|---|
 | WnR_AnD | RnW_DnA, RnW_DnA | NOT RnW_DnA |
-| E | nOE, nOE | 1 = enabled; only the latch and X use it |
+| E | nOE, nOE | 1 = enabled; only the latch and nWOE use it |
 | ng | g, g | 0 = a strobe while enabled |
-| X | E, WnR | NOT (E AND NOT RnW): 0 = write drive on |
+| nWOE | E, WnR | NOT (E AND NOT RnW): 0 = write drive on |
 
 NOR gates (74LVC02A, all sixteen used):
 
@@ -1491,7 +1525,7 @@ NOR gates (74LVC02A, all sixteen used):
 | Write | RnW, nOE (JW1) or ng (JWS) | to 74LVC06A: nWrite low; option below |
 | iAS | ng, RnW_DnA | S AND E AND NOT RnW_DnA; to 74LVC06A through the clamp (below): nAStrb low |
 | iDS | ng, WnR_AnD | S AND E AND RnW_DnA; to 74LVC06A through the clamp (below): nDStrb low |
-| WAD1..8 | FADk, X | to 74LVC06A: data line ADk low when writing a 0 |
+| WAD1..8 | FADk, nWOE | to 74LVC06A: data line ADk low when writing a 0 |
 
 nInit has no gate: PA2 drives its 74LVC06A input directly.
 
@@ -1518,13 +1552,15 @@ as they are (owner, 2026-12-12).
 Sixteen NOR gates and four NAND gates: four 74LVC02A and one 74LVC00A,
 none spare. Eight packages in all (2 x 74LVC06A, 1 x 74LVC541A, 4 x
 74LVC02A, 1 x 74LVC00A); plus the hold's MOSFETs and resistors (below).
-All NOR would take 20 gates without the nWrite option (X becomes NOT
+All NOR would take 20 gates without the nWrite option (nWOE becomes NOT
 W1, a gate more) or 21 with it (owner, 2026-12-15: the NAND and the
 option stay).
 
-Gate assignment: WnR_AnD, E, ng, X in the 74LVC00A; Win, Rin, RnW,
-WnR (the cross-coupled pair together) in one 74LVC02A; g, Write, iAS,
-iDS in the next; the data gates in the last two.
+Gate assignment (owner's schematic): WnR_AnD, E (net OE), ng (net nStb)
+and nWOE in U3, the 74LVC00A; Win, Rin, RnW, WnR (the cross-coupled pair
+together) in U4; g (net Stb), Write, iAS, iDS in U7; the data gates in
+U5 and U6. nWOE (write output enable, active low) was called X until
+2026-12-18.
 
 Edges, in gate delays from the nOE pin:
 
@@ -1533,7 +1569,7 @@ Edges, in gate delays from the nOE pin:
 | 74LVC541A (if reading) | on at 0 | off at 0 |
 | nWrite (Write through JW1) | low at 1 | released at 1 |
 | Latch (E) | closes at 1 | reopens at 1; RnW can change at 3, WnR at 4 |
-| X | 2 | 2 |
+| nWOE | 2 | 2 |
 | Data drivers | on at 3 | off at 3 |
 
 Checked against the same rules:
@@ -1544,13 +1580,13 @@ Checked against the same rules:
   changes with the latch open, Win and Rin can both be 1 for one gate
   delay (WnR_AnD lags), which drives RnW and WnR both low for a moment;
   harmless, as nOE is high then: the 74LVC541A is off, Write is 0
-  (both options: g is 0, so ng is 1), X is 1.
+  (both options: g is 0, so ng is 1), nWOE is 1.
 - **Enabling:** nWrite goes low two gates before the data drivers turn
   on, as EPP has it (nWrite, then data, then the strobe).
 - **Disabling:** nOE high turns the 74LVC541A and Write off at once, and
-  E low forces X high at gate 2, before the reopened latch can move WnR
+  E low forces nWOE high at gate 2, before the reopened latch can move WnR
   at gate 4: nothing glitches on.
-- **The read loop:** while reading, X is 1, so every data gate is 0 and
+- **The read loop:** while reading, nWOE is 1, so every data gate is 0 and
   its driver off, whatever the 74LVC541A puts on FAD.
 - **Strobes** are steered by RnW_DnA live, not the latched direction
   (RnW_DnA is the Address while enabled), and gated by nOE through g:
@@ -1600,14 +1636,14 @@ write strobe, as the owner described the 48XP software's own cycle.
 - **The "race" doubted (owner, 2026-12-13):** on a real EPP port nWrite
   marks valid data; with the software's own strobes the data is still
   valid after nWrite goes high, and both work. On this board the data
-  drivers follow X, not nWrite, so the data stays driven until the
+  drivers follow nWOE, not nWrite, so the data stays driven until the
   enable drops in either case.
 - **The option** (owner, 2026-12-14; one gate since 2026-12-15, the
-  owner's): Write = NOR(RnW, Choose(nOE, ng)). JW1 (0R, default) gives
+  owner's): Write = NOR(RnW, Choose(nOE, ng)). JW1 (R8, 100R, default) gives
   it nOE: E AND NOT RnW, low for the whole enabled write phase. JWS
   gives it ng: S AND E AND NOT RnW, a write strobe. One fitted, never
   both (the FX2's pin and the NAND would fight). The data drivers
-  follow X either way; only nWrite changes. Both choices are 0 in the
+  follow nWOE either way; only nWrite changes. Both choices are 0 in the
   hold (nOE high, g 0), so nWrite stays unclamped as before.
 - **The option's edges** (TENTATIVE, to check on the scope): with JWS,
   Write and iDS switch together, one gate after ng, but iDS reaches its
@@ -1632,16 +1668,43 @@ always powered, so the hold comes from its pins:
   otherwise.
 - **The hold node G = nOE AND NOT nStb_nReset:** R2 (100K) from nOE (pin
   14) to G; Q1, an N-MOSFET with its gate on nStb_nReset (pin 1) through
-  R4 (100K), its source on ground and its drain on G. nStb_nReset high:
+  R4 (1K), its source on ground and its drain on G. nStb_nReset high:
   Q1 holds G low. nOE low: R2 pulls G to the pin's 0 V. Only in the hold
   is G high, through R2. (Until 2026-12-15 Q1's gate was on the enable
   through R4, and R2 came from the strobe pin.) Transistor and resistor
   numbers are the owner's schematic's.
-- **R4 in Q1's gate** (owner's schematic, kept 2026-12-15): it keeps
-  Q1's gate capacitance off the strobe line (pin 1 also feeds the g NOR
-  and the detection 100K). It delays Q1 by a few us (100K into some tens
-  of pF; TENTATIVE: to measure), which matters only when leaving the
-  hold (below).
+- **R4 in Q1's gate: 1K** (owner, 2026-12-18; was 100K). Two needs pull
+  against each other:
+  - **Bigger protects the gate** (owner): R4 and Q1's input capacitance
+    filter what reaches the gate from DB25 pin 1, a cable-end pin. The
+    FX2 itself can never overstress it (3.3 V against the BSS138BKW's
+    VGS limit of 20 V), so this is about ESD and other transients at the
+    connector. 1K x 56 pF is about 56 ns.
+  - **Smaller makes Q1 win the race** (owner): Q1 must always turn on
+    before nOE can pull G high. The worst case is nStb_nReset and nOE
+    going high together, from a strobe straight to idle: G starts at
+    0 V (R2 held it at nOE's 0 V, Q1 off), then charges through R2 from
+    nOE while Q1's gate charges through R4 from pin 1.
+  - **The race, calculated** (ours, from the BSS138BKW datasheet:
+    VGS(th) 0.48 / 1.1 / 1.6 V min / typ / max, Ciss 42 / 56 pF typ /
+    max at VDS = 10 V, more near 0 V; TENTATIVE: to measure). Worst case Q1 at the highest threshold
+    and the clamps at the lowest, with 3.3 V steps:
+    - Q1 reaches 1.6 V after R4 x Ciss x ln(3.3 / 1.7) = 0.66 R4 Ciss:
+      about 40 ns with 1K and 60 pF (56 pF rounded up).
+    - G reaches 0.48 V after R2 x 3 Ciss x ln(3.3 / 2.82) = 0.16 R2 x
+      3 Ciss: about 2 us with 100K and three gates of 42 pF (Q2, Q3,
+      Q4).
+    - So Q1 wins while R4 is below about 50K; 1K leaves a factor of
+      about 50. Q1 needs to sink only R2's 33 uA, less than the 250 uA
+      the threshold is specified at, so reaching its threshold is
+      enough. When G starts to rise, Q1's Crss (4 pF) couples the edge
+      onto its own gate, which helps Q1 turn on.
+  - **If Q1 ever lost:** the clamps would pull the strobe driver inputs
+    to 0 V, which the strobe NORs already give in idle (g is 0 with nOE
+    high): no strobe. But Q4 would pull node P low and Q5 would let go
+    of pin 18: a short "not present" glitch to the 48XP, until R3
+    (100K) has charged Q5's gate again (several us). That glitch is the
+    real cost of a big R4.
 - **One clamp per strobe driver input:** Q2 (iDS) and Q3 (iAS),
   N-MOSFETs with their gates on G, sources on ground and drains on the
   74LVC06A inputs. In the hold they pull the inputs to 0 V and the
@@ -1666,7 +1729,7 @@ always powered, so the hold comes from its pins:
   clamps add only their drain capacitance and the series resistor.
 - **Current:** 33 uA from PA1 through R2 and Q1, only in idle; none while
   enabled or in the hold.
-- **Loading:** PA0 drives Q1's gate through R4, the detection 100K and
+- **Loading:** PA0 drives Q1's gate through R4 (1K), the detection 100K and
   the g NOR; PA1 drives R2 (behind it the clamp gates and Q4, pin 18,
   above), the E NAND, the g NOR, R8 (JW1) and the 74LVC541A's 1nOE.
 - **Entering the hold:** G charges through R2 into three gates (Q2, Q3,
@@ -1675,13 +1738,13 @@ always powered, so the hold comes from its pins:
   for G to pass the clamps' threshold with margin (several time
   constants: about 50..100 us, to measure), then switches PD1.
 - **Leaving the hold:** nStb_nReset high turns Q1 on once its gate has
-  charged through R4 (a few us), and Q1 then pulls G down at once. The
+  charged through R4 (tens of ns), and Q1 then pulls G down at once. The
   board is disabled (nOE high) all the while, so nothing waits on it but
   pin 18's "present" (above); the first enable comes later anyway.
 - **Q1** pulls G to millivolts (its RDS(on) times 33 uA): any
   logic-level FET is well below the clamps' threshold.
 - **Detection** (board unpowered, nOE high, nStb_nReset toggling): G
-  follows the strobe pin (slowly through R2 and R4) and the clamps may
+  follows the strobe pin (slowly through R2) and the clamps may
   switch, but the driver inputs are at 0 V, so no current flows; PD2 follows
   nStb_nReset through its 100K (PD0 and PD2 swapped on this board,
   below).
@@ -1704,10 +1767,9 @@ always powered, so the hold comes from its pins:
   PD1 switches, but the 48XP is assumed to act on nothing without a
   strobe (TENTATIVE: to check on a real 48XP), and pin 18 says "not
   present" then (above).
-- **Parts (T.B.D.):** Q1..Q5 (Q4, Q5 for pin 18, above) logic-level
-  N-MOSFETs well on at 3.3 V (e.g. Vgs(th) at most 1.5 V); R2, R3, R4
-  100K (owner's schematic). Footprint: the schematic has SOT-23, the
-  BSS138BKW is SOT-323 (open).
+- **Parts:** Q1..Q5 (Q4, Q5 for pin 18, above) BSS138BKW in SOT-323
+  (owner's schematic, footprints 2026-12-18), VGS(th) at most 1.6 V;
+  R2, R3 100K, R4 1K.
 
 **The stock firmware's levels** (from the USB2LPT sources, read only):
 it drives pin 1 (CTL0, nStrobe) and pin 14 (CTL1, nAutoFd) high
