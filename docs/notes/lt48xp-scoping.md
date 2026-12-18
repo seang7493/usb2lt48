@@ -1942,6 +1942,60 @@ connectors (they run straight through, so it is wiring only):
 - TT 48h..4Ah return the status register image: bits 5 and 6 must be
   swapped back (firmware or shim).
 
+### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
+
+The board is made for the 48XP's EPP cycles. Whether it could serve
+other parallel devices comes down to what the FX2's four control lines
+can put on the 48XP side (the IEEE 1284 sequence below is from memory
+of the standard: to be checked against it):
+
+| 48XP pin | Board output (SPP name) | Can be low when |
+|---|---|---|
+| 1 | nWrite (nStrobe) | JW1: the whole enabled phase in the write direction; JWS: only during a strobe in the write direction |
+| 14 | nDStrb (nAutoFd) | only during a strobe with RnW_DnA = 1 |
+| 17 | nAStrb (nSelectIn) | only during a strobe with RnW_DnA = 0 |
+| 16 | nInit | any time (straight from Init) |
+| 2..9 | data | driven only in the write direction; open drain, highs from the peripheral's pull-ups |
+| 10..13, 15 | status | straight through to the FX2 (10 and 12 crossed, above) |
+
+Four lines encode three strobes, so pin 14 is low only during a strobe,
+and pin 1 cannot fall on its own: with the write direction latched, a
+strobe that pulls nDStrb low pulls nWrite low too.
+
+- **Nibble mode's data phase works:** with the read direction latched
+  and the board enabled, pulses on nStb_nReset with RnW_DnA = 1 toggle
+  nAutoFd (HostBusy) alone, with nSelectIn and nStrobe high and the data
+  lines released. The nibbles and nAck come back on the status lines,
+  which reach the FX2 directly.
+- **The 1284 negotiation does not:** the host puts the extensibility
+  byte on the data lines (00h for nibble mode, 40h for EPP), takes
+  nSelectIn high and nAutoFd low, and after the peripheral answers
+  pulses nStrobe low while nAutoFd stays low. The first step needs
+  nAutoFd low with nStrobe high and the data driven, which no setting
+  gives:
+  - JW1: driving the data means nWrite low;
+  - JWS: nAutoFd low means a strobe, which in the write direction pulls
+    nWrite low;
+  - read direction latched: nWrite stays high, but the data is not
+    driven (it floats high, not 00h);
+  - and changing direction takes nOE high, which releases nAutoFd
+    early, out of the handshake's order.
+- **So:** a peripheral that must be negotiated into nibble mode or EPP
+  mode (a 1284-compliant device) cannot be driven by this board. EPP
+  cycles without negotiation (EPP 1.7-style devices, the 48XP as
+  described) can, with the strobes ended on nWait (pin 11, PD7/RDY0).
+- **Pull-ups:** the board only ever pulls the data lines and the three
+  strobes low. A general peripheral that expects a push-pull host and
+  has no pull-ups of its own would see its lines float; the board has
+  no 5 V to add them from.
+- **SPP printers (compatibility mode):** every nStrobe pulse also
+  pulses nSelectIn or nAutoFd, which a printer may take as deselect or
+  auto line feed.
+- A general 1284 host would need nStrobe and nAutoFd settable
+  independently, the data drive apart from the strobe encoding, and
+  push-pull or pulled-up lines: a different board. None of this limits
+  the 48XP.
+
 ### The 48XP board with the LT48 and 48LV (ours, 2026-12-12)
 
 **Worked out before nWrite changed to W1** (2026-12-12, preferred design):
