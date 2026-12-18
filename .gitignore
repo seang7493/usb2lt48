@@ -36,6 +36,11 @@ fp-info-cache
 _autosave-*
 *.kicad_sch.lck
 *.kicad_pcb.lck
+.history/
+*.dsn
+
+# Manufacturers' datasheets - third-party, local only
+Datasheets/
 
 # Full-size camera originals (with EXIF metadata) - local only
 docs/images/originals/

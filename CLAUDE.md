@@ -985,9 +985,9 @@ can hang until the adapter is unplugged.
    by the owner, not put in the repository by Claude; nothing is built
    until there is evidence the 48XP works as described.
    - **The board's schematic** (2026-12-14, owner): KiCad 10 project in
-     `driver_board_xp/USB2LT48_XP/`, **kept out of git until it is
-     ready** by `.git/info/exclude` (local, not `.gitignore`; to add it
-     later, remove that line or `git add -f`). Claude only reads and
+     `driver_board_xp/` (laid out like `driver_board/`; in git since
+     2026-12-18, Gerbers and placement files included; its datasheets,
+     KiCad's `.history/` and `.dsn` exports stay out). Claude only reads and
      checks it, never edits it: `kicad-cli sch export netlist --format
      kicadxml` (`C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`) into
      the scratchpad, every gate compared with the scoping note's

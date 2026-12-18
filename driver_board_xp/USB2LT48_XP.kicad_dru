@@ -1,0 +1,5 @@
+(version 1)
+(rule "Edge-Mount connectors"
+	(constraint edge_clearance (min 0.25mm))
+	(condition "A.memberOfFootprint('J*')")
+)
