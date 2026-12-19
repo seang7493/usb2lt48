@@ -82,7 +82,7 @@ table). Only the rows the owner has described are filled in.
 | 2..9 | Data 1..8 | AD0..AD7 | PB0..PB7 | both | bytes both ways |
 | 12 | PError | (user defined) | PD5 | in | Busy, inverted: high = ready |
 | 16 | nInit | nInit | PA2 | out | unknown; possibly the reset (below) |
-| 11 | Busy | nWait | PD7 | in | must be low to end the wait loop; function unknown (below) |
+| 11 | Busy | nWait | PD7 | in | must be low to end the wait loop; the EPP handshake (working assumption, below) |
 | 10 | nAck | Intr | PD6 | in | T.B.D. |
 | 13 | Select | (user defined) | PD4 | in | T.B.D. |
 | 15 | nError | (user defined) | PD3 | in | T.B.D. |
@@ -176,8 +176,13 @@ Busy and waiting (owner, 2026-12-11):
   (pin 12). Its dynamics (Busy-after-strobe, parallel spec 5.1) do not
   fit EPP's nWait handshake, which is most likely why it was moved to a
   user-defined pin.
-- The PC does not wait for nWait before ending a strobe: there is no
-  EPP handshake. Whether nWait does anything is not known.
+- In the software's byte mode the PC does not wait for nWait before
+  ending a strobe: no EPP handshake there.
+- **Working assumption (owner, 2026-12-19): the 48XP drives nWait.**
+  The instrument works in real EPP mode, where the port's own hardware
+  makes each cycle and ends it on nWait; the byte mode without
+  feedback is a shortcut to save time. Unconfirmed until a 48XP is
+  measured; the board, firmware and GPIF work are designed on it.
 - The PC's wait polling loop ends when status register bits 7 and 5
   are both 1.
 
@@ -186,8 +191,8 @@ section 4: bit 7 is pin 11 inverted, bit 5 is pin 12 as it is): the
 loop ends when **pin 11 (nWait) is low and pin 12 (PError) is high**.
 So PError is high when the 48XP is ready: it carries the LT48's Busy
 inverted (an nBusy), with the LT48's timing. Pin 11 low is EPP's
-"ready" level for nWait. Whether the 48XP drives it or it just rests
-there is not known.
+"ready" level for nWait. That the 48XP drives it is the working
+assumption (above).
 
 Reset (owner, 2026-12-11): one of the pins probably connects to the
 48XP's reset circuit, as nReset does on the LT48. Which one is not
@@ -1632,7 +1637,8 @@ write strobe, as the owner described the 48XP software's own cycle.
   then makes the cycles, which end on nWait (pin 11) or a timeout, so the
   48XP would be built for cycles in this order and most likely answers on
   nWait. The firmware could then end a strobe on nWait going high, with a
-  time limit in case it never does.
+  time limit in case it never does. Since 2026-12-19 this is the working
+  assumption (owner; Protocol, above).
 - **The "race" doubted (owner, 2026-12-13):** on a real EPP port nWrite
   marks valid data; with the software's own strobes the data is still
   valid after nWrite goes high, and both work. On this board the data
@@ -1909,8 +1915,10 @@ could give faster turnarounds.
   byte on the LT48) the GPIF gains little.
 - **A real handshake is not proven** by the 48XP working with a standard
   EPP port: if nWait never answers, the port ends the cycle on its own
-  timeout (around 10 us) and the byte still arrives. But the plug-in's
-  wait loop wants pin 11 low, EPP's "ready for the next cycle". The Busy
+  timeout (around 10 us) and the byte still arrives. (Since 2026-12-19
+  the working assumption is that it answers: Protocol, above.) But the
+  plug-in's wait loop wants pin 11 low, EPP's "ready for the next
+  cycle". The Busy
   probe build (`tools/busy_probe.py`) samples PD7, which on the 48XP is
   pin 11: unchanged, it would show whether and when nWait answers a
   strobe.
@@ -1941,6 +1949,95 @@ connectors (they run straight through, so it is wiring only):
   checked).
 - TT 48h..4Ah return the status register image: bits 5 and 6 must be
   swapped back (firmware or shim).
+
+### A bench harness for the GPIF (owner's idea, 2026-12-19; untried)
+
+A first step in the 48XP's software: exercise the GPIF on the adapter
+alone, to design the waveforms for the access types and see them on
+the CRO, before any board or 48XP is involved. A throwaway hack: none
+of it goes into the final board, only the experience (owner).
+
+**The harness: one BC547 soldered to a DB25 plug** on the adapter's
+own connector, so it sees the FX2-side encoding (pin 1 nStb_nReset, pin
+14 nOE, pin 17 RnW_DnA). Every access type uses the one strobe on pin
+1, so one transistor answers them all:
+
+- Base to pin 1, collector to pin 11 (nWait, RDY0), emitter to pin 18.
+  Not pins 21..23: they are PD0..PD2, which the FX2 drives. Pin 16
+  (nInit, IFCLK, CLKOUT) stays open.
+- The adapter's own pull-ups on (PA7 low; PA6, bridged to PA7, an
+  input), so no resistors: a released pin 1 feeds the base about
+  (5 V - 0.7 V) / 4.7K = 0.9 mA, and pin 11's 4.7K needs about 10 uA
+  of it.
+- Pin 1 must be **open-drain** (CTL0 open-drain in GPIFCTLCFG; the
+  stock firmware writes 10000111b there for its open-collector mode,
+  so the bits are per CTL output). Idle is released: the transistor is
+  on and nWait low. A strobe drives pin 1 low: the transistor turns off
+  and nWait rises. Driven high instead, pin 1 would push tens of mA
+  into the base.
+- The base clamps pin 1 at about 0.8 V, so the CRO shows nWait for the
+  timing, not pin 1. The transistor turns off fast (the pin pulls the
+  base down hard) and on through 4.7K: tens to perhaps a couple of
+  hundred ns, to be measured once.
+- The working assumption is that the 48XP answers on nWait (owner,
+  2026-12-19; Protocol, above), so the waveforms end each strobe on
+  nWait. The harness answers at once, the best case; each wait on
+  nWait still needs a time limit, so a dead or missing 48XP ends the
+  cycle instead of holding the GPIF.
+- An even simpler stand-in: a wire from pin 1 to pin 11. nWait then
+  follows the strobe with the opposite sense; a GPIF decision point
+  branches either way, so only the branch targets change.
+
+**Conditions** (a harness-only build, never with the XP board):
+
+- With the pull-ups on, every driven-high pin feeds about 0.36 mA into
+  the 3.3 V rail (hardware description, footnote 5), a few mA in all.
+  While the FX2 is awake it draws tens of mA and the rail cannot rise;
+  only in USB suspend (about 0.5 mA) could it. So **the FX2 must not
+  be allowed to sleep**: keep the adapter in use, or turn off USB
+  selective suspend for its port (owner: the rail, not the pins' 5 V
+  tolerance, is the risk).
+- The other control pins (14, 16, 17) are driven at all times.
+- On the XP board a released pin 1 has only the 10K pulldown: it reads
+  as nStb_nReset low, the hold, or a strobe with nOE low. The open-drain
+  setting must never meet the board.
+
+**The GPIF on this adapter** (ours; register details from memory of
+the Technical Reference Manual, to be checked):
+
+- The stock firmware is built without its GPIF code (its `Gpif` switch
+  is 0): it uses only GPIFIDLECTL and GPIFCTLCFG for the CTL0..2
+  levels. The harness firmware sets the GPIF up itself and restores
+  everything on leaving.
+- IFCONFIG: internal clock, 48 MHz, IFCLK output off (pin 16), GPIF
+  mode. In GPIF mode port B is the GPIF data bus and `mov IOB` no
+  longer reaches the pins: restore IFCONFIG before the stock firmware
+  or the extension uses port B.
+- Waveforms in WAVEDATA (E400h, four descriptors of 32 bytes);
+  GPIFWFSELECT assigns them to single write, single read, FIFO write
+  and FIFO read. Command Mode and Default Mode writes differ only in
+  RnW_DnA once nOE is low, and there is one single-write slot: put one
+  of them in the FIFO-write slot, or branch on INTRDY inside one
+  waveform.
+- Start: wait for GPIFTRIG bit 7 (DONE). A single write starts when
+  the byte is written to XGPIFSGLDATLX (E6F1h; SFR BEh). A single read
+  starts when XGPIFSGLDATLX is read, which returns the previous read's
+  byte; after DONE, XGPIFSGLDATLNOX (E6F2h; SFR BFh) gives the new one
+  without starting another. FIFO transactions (GPIFTCB0..3, GPIFTRIG)
+  wait: EP2 and EP6 belong to the stock firmware and the extension.
+- **Simulated Busy: INTRDY** (GPIFREADYCFG bit 7, a ready input the CPU
+  sets and clears). The waveform's first state is a decision point that
+  loops until INTRDY is 1; the transfer is started at once and holds
+  there; the Timer 0 interrupt (free in the stock firmware) sets INTRDY
+  when the simulated Busy ends; the firmware clears it before the next
+  transfer. On the XP board nBusy reaches RDY1 (Busy on a GPIF ready
+  input, above; in the schematic), so going live is changing that
+  decision point's input from INTRDY to RDY1. With the harness, RDY1
+  (pin 10) floats high on its pull-up: always ready. GPIFREADYSTAT
+  shows the RDY pins.
+- Waveform bytes are written by hand in our own assembly; Cypress's
+  GPIF Designer may be used to look at waveforms, but its generated
+  files are Cypress's and stay out of the repository.
 
 ### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
 
@@ -2209,9 +2306,9 @@ From the owner's description (2026-12-11):
 
 1. **Busy:** answered (owner, 2026-12-11): the LT48's Busy, inverted on
    PError (high = ready); the wait ends on status bits 7 and 5 both 1.
-2. **The other status pins:** what nWait does (checked in the wait loop,
-   never waited for during a strobe); Intr, Select, nError: used, and
-   how?
+2. **The other status pins:** nWait: working assumption (owner,
+   2026-12-19) that it is the EPP handshake, to be confirmed on a 48XP,
+   with its timing; Intr, Select, nError: used, and how?
 3. **Reset:** which pin or pin combination resets the 48XP (not
    known; nInit is the only free output; Protocol, above), and its
    timing.
