@@ -2039,6 +2039,96 @@ the Technical Reference Manual, to be checked):
   GPIF Designer may be used to look at waveforms, but its generated
   files are Cypress's and stay out of the repository.
 
+### A 48XP stand-in on an RP2350 board (ours, 2026-12-19; untried)
+
+The owner plans to test the XP board's 48XP side before recruiting
+testers: a DB25 breakout and a small, cheap microcontroller board
+(owner: probably an RP2350 board from AliExpress, not a Pico 2)
+standing in for the 48XP. The RP2350's PIO state machines answer the
+strobes and time them. The PIO rules below are from memory of the
+RP2350 datasheet: to be checked against it.
+
+**PIO pin rules that decide the map:**
+
+- Each state machine maps four groups, each a base pin and a count of
+  consecutive GPIOs (wrapping from 31 to 0): OUT (and the pin
+  directions) and IN up to 32 pins, SET and side-set up to 5. Bit 0 is
+  at the base pin.
+- `jmp pin` tests one pin, any GPIO, chosen per state machine. `wait
+  pin` counts from the IN base; `wait gpio` takes an absolute number.
+- Three PIO blocks, 32 instructions each, shared by their four state
+  machines. Inputs pass a 2-flop synchroniser (2 clocks, about 13 ns
+  at 150 MHz), which can be bypassed per pin for timing.
+- GPIOBASE (a PIO block seeing GPIO 16..47) exists only on the 48-GPIO
+  RP2350B; the map below stays inside GPIO 0..31 and needs none.
+
+**The map** (DB25 pins on the 48XP side of the board):
+
+| GPIO | Signal | DB25 | Direction (from the stand-in) | Why there |
+|---|---|---|---|---|
+| GP0..GP7 | AD0..AD7 | 2..9 | both | one OUT/IN group, bit 0 = AD0: `out pins, 8`, `in pins, 8` and the pin directions on one byte |
+| GP8 | nAStrb | 17 | in | the strobes follow the data ... |
+| GP9 | nDStrb | 14 | in | |
+| GP10 | nWrite | 1 | in | |
+| GP11 | nInit | 16 | in | |
+| GP12 | nWait | 11 | out | side-set base: the instruction that takes a byte can also drive nWait, without an extra cycle |
+| GP13 | Busy inverted | 12 | out | side-set or SET group |
+| GP14 | Intr | 10 | out | |
+| GP15 | Select | 13 | out | |
+| GP16 | nError | 15 | out | |
+| GP17.. | spare | | | a scope trigger; more outputs |
+| ground | Ground | 18 | | the 48XP's cable-inserted detect |
+
+- With the IN base at GP0, one `in pins, 12` samples the data and all
+  four strobes: a second state machine can record them at the system
+  clock, a 12-bit logic analyser.
+- nAStrb, nDStrb and nWrite side by side give an 8-way jump on the
+  strobe state: IN base GP8, `mov osr, pins`, `out pc, 3`, about 2
+  cycles. `out pc` jumps to absolute addresses, so the program must be
+  loaded at a known offset.
+- Only GP0..GP12 must stay in one row. The other status outputs can
+  move to any free GPIO as long as they do not need to share a SET or
+  side-set group with nWait.
+
+**Checks on the chosen board** (not every board brings out GP0..GP16):
+
+- The chip: many cheap boards carry the RP2040, with the same PIO rules
+  but **no 5 V tolerance at all** (pull-ups then to 3.3 V only).
+- For an RP2350, the stepping: erratum E9 on A2 (a pin with its input
+  enabled and only the internal pull-down can sit at about 2.2 V; use
+  an external pull-down of 8.2K or less, or none), fixed in A4.
+- Which GPIOs reach the pads. "Zero"-style boards often bring out
+  GP0..GP15 on the edge and the rest on pads underneath; on some,
+  GP16 drives an RGB LED (then nError moves to GP17 or later).
+- GPIOs the board uses itself: an LED, a button, PSRAM (on RP2350B
+  boards its chip select can be on GP8 or GP19). GP0/GP1 are the
+  default stdio UART: free when stdio goes over USB.
+- On the Pico 2 (for comparison): GP23, GP24, GP25 and GP29 are the
+  SMPS power save, VBUS sense, LED and VSYS/3, not on the header;
+  GP26..28 are the ADC pins, not 5 V tolerant.
+
+**Electrical:**
+
+- The RP2350's ordinary GPIOs are 5 V tolerant only while it is
+  powered: never pull a pin to 5 V while the stand-in is off.
+- The XP board only pulls the data lines and the strobes low and
+  relies on the 48XP's pull-ups, so the stand-in must supply them.
+  **1K to 5 V, as on the 48XP** (owner, 2026-12-19; partial schematic,
+  Electrical, above), from the dev board's USB 5 V: the RP2350 and the
+  pull-ups then come and go together. Pin 17's pull-up also feeds the
+  board's power-sense divider (100K/200K to PD0) as a real 48XP would.
+- With 5 V pull-ups the stand-in **never drives a pin high**: every
+  output is open drain, made in the PIO by switching the pin direction
+  with the output level held at 0 (low = output, high = input, released
+  to the pull-up). A pin driven high at 3.3 V against 1K to 5 V would
+  push about 1.7 mA into the RP2350's 3.3 V rail, and the 5 V tolerance
+  (from memory of the datasheet, to be checked) holds for an input or a
+  pin driving low. The status outputs and the data in the read
+  direction both work this way; the side-set and OUT groups drive pin
+  directions as easily as levels.
+- Not with an RP2040 board (no 5 V tolerance): there, 3.3 V pull-ups,
+  and PD0 gets only about 2.2 V from the divider.
+
 ### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
 
 The board is made for the 48XP's EPP cycles. Whether it could serve
