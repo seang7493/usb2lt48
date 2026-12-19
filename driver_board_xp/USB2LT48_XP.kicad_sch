@@ -17906,7 +17906,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp no)
+		(dnp yes)
 		(fields_autoplaced yes)
 		(uuid "a4e5e4de-038e-4a1e-9d1d-5e6f256a3b78")
 		(property "Reference" "R9"

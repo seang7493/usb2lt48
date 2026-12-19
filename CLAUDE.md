@@ -1004,6 +1004,15 @@ can hang until the adapter is unplugged.
      calculated in the note), R8 (JW1) 100R, and 10K pulldowns on
      pins 1, 14, 16, 17 (the CTL0..2/CLKOUT nets: at most 3.57 V with
      the PA7 pull-ups on, inside VCC + 0.5 V).
+     2026-12-19 (owner): the BOM `USB2LT48_XP.csv` comes from the
+     schematic editor's BOM export (comma-separated; the PCB editor's
+     Fabrication Outputs BOM always uses semicolons). R9 keeps the
+     value `D.N.P.` on purpose, so the schematic shows that R8 and R9
+     are never both fitted; it also has the DNP attribute, which keeps
+     it out of the 3D render. 3D render `USB2LT48_XP.png` (cropped to
+     the board, flattened: KiCad 10 saves it with stray alpha).
+     `*.kicad_pro.lck` ignored (KiCad's lock files only hold host and
+     user name).
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K
