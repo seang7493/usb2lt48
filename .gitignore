@@ -36,6 +36,7 @@ fp-info-cache
 _autosave-*
 *.kicad_sch.lck
 *.kicad_pcb.lck
+*.kicad_pro.lck
 .history/
 *.dsn
 
