@@ -1028,3 +1028,22 @@ can hang until the adapter is unplugged.
      checked in idle before the hold (PD2 reads low in it). **Presence
      check** while powered: pull PD2 low, see the 100K bring it back
      high (a short can only pull low).
+   - **nWait as the EPP handshake** (owner, 2026-12-19, working
+     assumption): the 48XP drives nWait (real EPP mode ends each cycle
+     on it; the software's byte mode without feedback is a shortcut to
+     save time). Unconfirmed until a 48XP is measured; board, firmware
+     and GPIF work are designed on it. Scoping note, "Protocol".
+   - **GPIF bench harness** (owner's idea, 2026-12-19; untried; scoping
+     note, "A bench harness for the GPIF"): to design and scope the
+     access-type waveforms on the adapter alone. One BC547 on a DB25
+     plug: base pin 1, collector pin 11 (nWait, RDY0), emitter pin 18;
+     no resistors, the adapter's PA7 pull-ups on; CTL0 open-drain
+     (GPIFCTLCFG), so a strobe (pin 1 low) turns it off and nWait rises.
+     Or a wire from pin 1 to pin 11. The FX2 must not sleep while the
+     pull-ups are on (the 3.3 V rail could rise); never with the XP
+     board. The stock firmware has no GPIF code (`Gpif` 0): the harness
+     firmware sets up IFCONFIG (port B becomes the GPIF bus), WAVEDATA,
+     single read/write via XGPIFSGLDATLX/NOX, and restores everything.
+     Simulated Busy: INTRDY (GPIFREADYCFG bit 7) from the CPU, later
+     RDY1; every wait on nWait needs a time limit. Register details are
+     from memory of the TRM, to be checked.
