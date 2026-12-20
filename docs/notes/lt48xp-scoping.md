@@ -2129,6 +2129,36 @@ RP2350 datasheet: to be checked against it.
 - Not with an RP2040 board (no 5 V tolerance): there, 3.3 V pull-ups,
   and PD0 gets only about 2.2 V from the divider.
 
+**The candidate: Waveshare RP2350-Plus** (owner, 2026-12-20; from
+Waveshare's product page and wiki pinout, read the same day; not
+bought or tried):
+
+- RP2350A (stepping not stated: check the chip's marking for E9),
+  520 KB SRAM, 4 MB or 16 MB flash, USB-C. Also a Li-ion charger, a
+  battery connector and a buck-boost converter: leave the battery off.
+- **The header is the Pico 2's, pin for pin**: GP0..GP22 and GP26..28
+  on the header, so the map above (GP0..GP16) fits unchanged. **VBUS
+  on pin 40** is the USB 5 V for the 1K pull-ups (not VSYS, which can
+  come from the battery). SWD on three pads at the bottom edge.
+- **Firmware in:** the drive it presents is the RP2350's boot ROM
+  (BOOT held while plugging in): a `.uf2` dropped on it is written to
+  flash and run. `picotool` does the same from the command line, and
+  firmware that supports it can be sent back to the boot ROM by the
+  host (usually the 1200 baud touch on its serial port), so the button
+  is needed only once.
+- **Test data in and out:** the running firmware presents its own USB
+  device on the same cable. A CDC serial port (Pico SDK, TinyUSB
+  underneath) needs no driver on Windows or Linux; full speed, about
+  1 MB/s in practice. A run: a script in (answers, Busy times, when to
+  raise Intr), the XP board's cycles captured into RAM (data, strobes
+  and a timestamp, about 100,000 samples), the capture out afterwards.
+  A vendor bulk interface only if serial proves too slow (it needs
+  WinUSB on Windows).
+- Debugging, if needed: a second RP2350 board as a debug probe on the
+  SWD pads.
+- Plug it and the FX2 adapter into the same PC; their grounds also meet
+  at DB25 pin 18.
+
 ### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
 
 The board is made for the 48XP's EPP cycles. Whether it could serve
