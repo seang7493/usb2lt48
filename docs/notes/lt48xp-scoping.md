@@ -2129,6 +2129,44 @@ RP2350 datasheet: to be checked against it.
 - Not with an RP2040 board (no 5 V tolerance): there, 3.3 V pull-ups,
   and PD0 gets only about 2.2 V from the divider.
 
+**Buffered through a second XP board** (owner's idea, 2026-12-20;
+untried): the stand-in's data goes through a second XP board, FX2 side
+to the RP2350, 48XP sides joined to the board under test. Checked
+against the gate tables above:
+
+- **The second board never drives the strobes:** JWS fitted on it, and
+  pin 1 (nStb_nReset) held high. Then g = 0 and ng = 1, so iAS = iDS =
+  0 and Write = NOR(RnW, ng) = 0. (With JW1, nWrite would be low
+  through the whole write phase.) nStb high never enters the hold
+  either.
+- **The data bus is buffered:** the RP2350 drives the second board's
+  nOE (pin 14) and RnW_DnA (pin 17) as the FX2 does: RnW_DnA set while
+  nOE is high (latch open), then nOE low. Write direction: its
+  74LVC06As put the stand-in's answer on the 48XP side. Read direction:
+  its 74LVC541A (Ioff) passes the board under test's bytes back, so the
+  RP2350's data pins see 3.3 V levels only and are protected while it
+  is unpowered; they drive push-pull, as the FX2's do. Both boards are
+  open drain on the data lines: if both drive, a wired AND, no
+  contention.
+- **The RP2350 powers the second board** on its PD1 pin (DB25 pin 22,
+  through R1) and drives its pin 1 high (the 10K pulldown would pull it
+  low).
+- **Direct, with 5 V on the RP2350's pins:** three wires soldered to
+  the 48XP-side strobe lines (nWrite, nDStrb, nAStrb; inputs only); a
+  fourth for nInit (pin 16) if the stand-in should see the reset, with
+  the second board's own Init input (FX2-side pin 16) kept low so its
+  driver stays off. The status lines pass straight through the board,
+  so the RP2350 still drives them open drain itself, crossed as on the
+  board: 48XP pin 12 (Busy inverted) is FX2-side pin 10, 48XP pin 10
+  (Intr) is FX2-side pin 12; nWait is pin 11 on both sides.
+- **The pull-ups:** neither board has the 48XP's, so the 1K to 5 V
+  resistors go where the two 48XP sides meet, fed from the RP2350
+  board's VBUS.
+- **The map:** GP0..GP7 the data (to the second board), GP8..GP11 the
+  strobe and nInit wires, GP12..GP16 the status lines (with the 10/12
+  cross), and new: nOE and RnW_DnA for the second board (for example
+  GP17 and GP18, a side-set pair), its PD1 supply and pin 1 high.
+
 **The candidate: Waveshare RP2350-Plus** (owner, 2026-12-20; from
 Waveshare's product page and wiki pinout, read the same day; not
 bought or tried):
