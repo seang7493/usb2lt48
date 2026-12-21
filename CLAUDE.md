@@ -1047,3 +1047,39 @@ can hang until the adapter is unplugged.
      Simulated Busy: INTRDY (GPIFREADYCFG bit 7) from the CPU, later
      RDY1; every wait on nWait needs a time limit. Register details are
      from memory of the TRM, to be checked.
+   - **Emulator board** (owner, 2026-12-21): KiCad 10 project in
+     `emulator_board/`, laid out, not yet ordered or built. A Waveshare
+     RP2350-Plus stands in for the 48XP, to test the XP board and its
+     firmware before anyone with a 48XP is asked (scoping note, "A 48XP
+     stand-in on an RP2350 board"). As for the XP board, Claude only
+     reads and checks it.
+     - Its data goes through a **second XP board**, turned round: JWS
+       fitted and nStb_nReset kept high, so that board never drives the
+       strobes; nOE and RnW_DnA set the direction. The strobes are wired
+       direct. Status lines are open drain with 1K to 5 V (VBUS): the
+       RP2350 never drives a 5 V line high, and its pins are 5 V
+       tolerant only while it is powered (GP26..28 never).
+     - GPIO: GP0..7 data; GP8 nAStrb, GP9 nDStrb, GP10 nWrite, GP11
+       nInit; GP12 nWait, GP13 nBusy, GP14 Intr, GP15 UD3/Select, GP16
+       UD2/nError; GP17 nOE, GP18 RnW_DnA, GP19 nStb_nRst, GP20
+       PeerSense (PD0), GP21 DrvSense (PD2), GP22 nPresent, GP26 DrvPwr
+       (PD1); GP27/GP28 spare. VSYS unconnected, no battery.
+     - Connectors: J1 to the second XP board's FX2 side, J3 to its 48XP
+       side; J5 to the board under test (male-to-male cable); J2 and J4
+       joined 1-to-1 by an external cable. GND (RP2350) and GND1 (front
+       end) are separate nets on purpose, joined through J2/J4 and the
+       XP board.
+     - RP2350 firmware (not written): drive nStb_nRst and nOE high
+       before switching DrvPwr on, or the pulldowns look like an address
+       strobe. Load by UF2 drive or `picotool`; test data over USB
+       serial on the same cable. GPIO map checked against the PIO's
+       pin groups (scoping note, "The emulator board"); 5 V tolerance
+       and erratum E9 still to be checked in the datasheet. No example
+       of an EPP peripheral found; PicoGUS's ISA PIO code is the
+       nearest model.
+     - Checked 2026-12-21: netlist as intended; DRC finds only
+       silkscreen, nothing unconnected; ERC nothing that matters.
+       Before ordering: breakaway tabs between the two outlines (owner
+       adds them); C18/C19
+       X5R/X7R, at least 10 V; print 1:1 and lay the real module and
+       connectors on it (footprints not checked against real parts).

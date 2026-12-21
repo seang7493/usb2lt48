@@ -2045,8 +2045,10 @@ The owner plans to test the XP board's 48XP side before recruiting
 testers: a DB25 breakout and a small, cheap microcontroller board
 (owner: probably an RP2350 board from AliExpress, not a Pico 2)
 standing in for the 48XP. The RP2350's PIO state machines answer the
-strobes and time them. The PIO rules below are from memory of the
-RP2350 datasheet: to be checked against it.
+strobes and time them. The pin groups, their sizes, the input
+synchroniser and IN_COUNT below were checked against the Pico SDK's
+source on 2026-12-21; the rest of the PIO rules, the 5 V tolerance and
+erratum E9 are still to be checked against the RP2350 datasheet.
 
 **PIO pin rules that decide the map:**
 
@@ -2083,9 +2085,13 @@ RP2350 datasheet: to be checked against it.
   four strobes: a second state machine can record them at the system
   clock, a 12-bit logic analyser.
 - nAStrb, nDStrb and nWrite side by side give an 8-way jump on the
-  strobe state: IN base GP8, `mov osr, pins`, `out pc, 3`, about 2
-  cycles. `out pc` jumps to absolute addresses, so the program must be
-  loaded at a known offset.
+  strobe state. A state machine has only one IN base, so with base GP8
+  its `in pins, 8` would no longer read the data. Either IN base GP0
+  and `mov osr, pins`, `out null, 8`, `out pc, 3` (about 3 cycles), or
+  IN base GP8 without the `out null`, and a second state machine takes
+  the data. The jump overwrites the OSR, so an answer byte is pulled
+  after it. `out pc` jumps to absolute addresses, so the program must
+  be loaded at a known offset.
 - Only GP0..GP12 must stay in one row. The other status outputs can
   move to any free GPIO as long as they do not need to share a SET or
   side-set group with nWait.
@@ -2164,8 +2170,8 @@ against the gate tables above:
   board's VBUS.
 - **The map:** GP0..GP7 the data (to the second board), GP8..GP11 the
   strobe and nInit wires, GP12..GP16 the status lines (with the 10/12
-  cross), and new: nOE and RnW_DnA for the second board (for example
-  GP17 and GP18, a side-set pair), its PD1 supply and pin 1 high.
+  cross), and the second board's control lines, as on the emulator
+  board (below).
 
 **The candidate: Waveshare RP2350-Plus** (owner, 2026-12-20; from
 Waveshare's product page and wiki pinout, read the same day; not
@@ -2196,6 +2202,58 @@ bought or tried):
   SWD pads.
 - Plug it and the FX2 adapter into the same PC; their grounds also meet
   at DB25 pin 18.
+
+**The emulator board** (owner, 2026-12-21; KiCad project in
+`emulator_board/`, laid out, not built): the RP2350-Plus and the
+48XP's front end, for use with the second XP board. GP0..GP12 are as
+in the map above; the rest:
+
+| GPIO | Signal | Second XP board, FX2 side | Direction (from the RP2350) |
+|---|---|---|---|
+| GP13 | nBusy | 10 | out, open drain |
+| GP14 | Intr | 12 | out, open drain |
+| GP15 | UD3 (Select) | 13 | out, open drain |
+| GP16 | UD2 (nError) | 15 | out, open drain |
+| GP17 | nOE | 14 | out |
+| GP18 | RnW_DnA | 17 | out |
+| GP19 | nStb_nRst | 1 | out, kept high |
+| GP20 | PeerSense | 21 (PD0) | in |
+| GP21 | DrvSense | 23 (PD2) | in |
+| GP22 | nPresent | none (front end) | in |
+| GP26 | DrvPwr | 22 (PD1) | out |
+| GP27, GP28 | spare | | a scope trigger |
+
+The allocation, checked 2026-12-21 (ours; nothing run yet):
+
+- **One state machine can run a whole cycle:** OUT group GP0..GP7 (data
+  and its directions), side-set GP12 on pin directions (nWait, open
+  drain), SET group GP17/GP18 (nOE, RnW_DnA). nBusy (GP13) can join
+  nWait's side-set group. A second state machine can record GP0..GP26
+  with one `in pins, 27`.
+- **Turning the data round** in a read cycle: nOE high, RnW_DnA to the
+  write direction, the data pins to outputs, then nOE low; the reverse
+  afterwards. Otherwise the RP2350 and the second board's 74LVC541A
+  drive the same lines.
+- **Start-up:** nStb_nRst and nOE high before DrvPwr goes on, or the
+  second board's pulldowns look like an address strobe.
+- **Erratum E9 (A2)** also concerns PeerSense and DrvSense: they come
+  through the XP board's 100K/200K divider and 100K resistor, far above
+  8.2K, so once high they could stay at about 2.2 V and read high. No
+  board change: the firmware enables those two input buffers only while
+  it reads them.
+- GP26 is not 5 V tolerant, and only drives DrvPwr. Every 5 V line is on
+  GP8..GP16 or GP22.
+
+**Examples** (searched 2026-12-21): no RP2040 or RP2350 project was
+found that is an EPP peripheral, with PIO or without. The nearest:
+
+- PicoGUS (github.com/polpo/picogus, `sw/isa/isa_io.pio`): an ISA card;
+  PIO programs answer the bus reads and writes, stall the PC with a
+  side-set wait line and turn the data pins round. The best model.
+- ITE-EC-Pico-USB-Parallel-ISP (github.com/bernTP): real EPP cycles, but
+  as the host and in plain C; data on GP0..GP7, strobes from GP8.
+- LPTstore (github.com/ZXMicroJack/lptstore): a peripheral on a PC's
+  parallel port, with a nibble handshake in software.
 
 ### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
 
