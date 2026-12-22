@@ -210,7 +210,9 @@ from an unpacked application folder with the shim (`shim/README.md`).
 |---|---|
 | `docs/specs/` | Project specifications (see `docs/specs/README.md`) |
 | `docs/notes/` | Reviews, findings and measurements, test plan, notes for writing the firmware |
-| `driver_board/` | Driver board design: KiCad project, schematic, Gerbers, BOM |
+| [`driver_board/`](driver_board/README.md) | Driver board design: KiCad project, schematic, Gerbers, BOM |
+| [`driver_board_xp/`](driver_board_xp/README.md) | Experimental driver board for the LabTool-48XP (not tested; the 48XP is not supported) |
+| [`emulator_board/`](emulator_board/README.md) | Test equipment: stands in for a 48XP to test that board |
 | `firmware/` | FX2 extension module (8051 assembly, ASEM-51) |
 | `shim/` | Shim DLL and loader for `LT48WDR.exe` |
 | `tools/usb2lpt_probe/` | Probe: adapter discovery, firmware fingerprint, registers, timing, overlapped I/O tests |
