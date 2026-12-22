@@ -24625,30 +24625,6 @@
 			(justify left bottom)
 		)
 	)
-	(gr_text "Cutout"
-		(at 157 111.75 90)
-		(layer "Edge.Cuts")
-		(uuid "4b6c84d6-3a29-4b27-8d9c-27ac2f27e03e")
-		(effects
-			(font
-				(size 1 1)
-				(thickness 0.15)
-			)
-			(justify left bottom)
-		)
-	)
-	(gr_text "Cutout"
-		(at 157.1 94.7 90)
-		(layer "Edge.Cuts")
-		(uuid "ef8a0303-7b5a-4de6-b520-e4d2e725c2f6")
-		(effects
-			(font
-				(size 1 1)
-				(thickness 0.15)
-			)
-			(justify left bottom)
-		)
-	)
 	(segment
 		(start 117.5 88.9625)
 		(end 116.475 89.9875)
