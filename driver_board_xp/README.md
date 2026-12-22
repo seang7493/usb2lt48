@@ -51,5 +51,6 @@ and the placement file: tell an assembly house to leave it off.
 | `USB2LT48_XP-*.gbr`, `USB2LT48_XP-*.drl` | Gerbers and drill files |
 | `USB2LT48_XP.csv` | BOM |
 | `USB2LT48_XP-all.pos` | Placement file |
+| `USB2LT48_XP 39x39mm 20261222.zip` | The files for the board maker |
 
 The [emulator board](../emulator_board/README.md) is for testing this one.

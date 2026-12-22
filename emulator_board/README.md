@@ -61,5 +61,11 @@ The GPIO assignment, and what the firmware must do, are in the
 
 ## Files
 
-`emulator_board.kicad_*` is the KiCad project. There are no Gerbers here
-yet: export them, and the drill files, from KiCad.
+| File | Contents |
+|---|---|
+| `emulator_board.kicad_*` | KiCad project |
+| `USB2LT48_emulator_board Schematic.pdf`, `emulator_board Render3D.png` | Schematic and 3D picture |
+| `emulator_board-*.gbr`, `emulator_board-*.drl` | Gerbers and drill files, both parts on one PCB |
+| `emulator_board.csv` | BOM |
+| `emulator_board-all.pos` | Placement file |
+| `emulator_board_120x51mm_20261222.zip` | The files for the board maker |
