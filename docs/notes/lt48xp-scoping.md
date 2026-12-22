@@ -2047,8 +2047,10 @@ testers: a DB25 breakout and a small, cheap microcontroller board
 standing in for the 48XP. The RP2350's PIO state machines answer the
 strobes and time them. The pin groups, their sizes, the input
 synchroniser and IN_COUNT below were checked against the Pico SDK's
-source on 2026-12-21; the rest of the PIO rules, the 5 V tolerance and
-erratum E9 are still to be checked against the RP2350 datasheet.
+source on 2026-12-21; the rest of the PIO rules and erratum E9 are
+still to be checked against the RP2350 datasheet. The 5 V tolerance was
+checked there by the owner on 2026-12-22: the ADC pins (GP26, GP27,
+GP28) are not 5 V tolerant.
 
 **PIO pin rules that decide the map:**
 
@@ -2128,7 +2130,7 @@ erratum E9 are still to be checked against the RP2350 datasheet.
   with the output level held at 0 (low = output, high = input, released
   to the pull-up). A pin driven high at 3.3 V against 1K to 5 V would
   push about 1.7 mA into the RP2350's 3.3 V rail, and the 5 V tolerance
-  (from memory of the datasheet, to be checked) holds for an input or a
+  (checked in the datasheet, above) holds for an input or a
   pin driving low. The status outputs and the data in the read
   direction both work this way; the side-set and OUT groups drive pin
   directions as easily as levels.

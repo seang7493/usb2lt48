@@ -8880,6 +8880,16 @@
 			(embedded_fonts no)
 		)
 	)
+	(text "ADC not \"FT\" Fault Tolerant"
+		(exclude_from_sim no)
+		(at 271.78 87.63 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "c4d3415d-4a5f-4072-9d75-dba838d9ce0c")
+	)
 	(junction
 		(at 147.32 91.44)
 		(diameter 0)
@@ -9689,14 +9699,6 @@
 		(uuid "0193e1a0-a551-4acb-873a-428802260de2")
 	)
 	(no_connect
-		(at 256.54 86.36)
-		(uuid "0becc7df-41e6-44d7-b2ac-13d85dd2356b")
-	)
-	(no_connect
-		(at 256.54 91.44)
-		(uuid "2f8dea31-b001-4dee-b776-1bc6e393c428")
-	)
-	(no_connect
 		(at 256.54 96.52)
 		(uuid "47c2b456-05c5-437f-a93d-e987f4cb4769")
 	)
@@ -10295,6 +10297,16 @@
 			(type default)
 		)
 		(uuid "2d04e69e-0c09-4678-8668-ad1ad18c8cc4")
+	)
+	(polyline
+		(pts
+			(xy 270.51 85.09) (xy 270.51 95.25)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2d1c6950-592c-4daa-8665-7e20bd2fb309")
 	)
 	(wire
 		(pts
@@ -11716,6 +11728,16 @@
 		)
 		(uuid "a9d429b1-9011-4379-b077-ca2af0eb24a3")
 	)
+	(polyline
+		(pts
+			(xy 269.24 95.25) (xy 270.51 95.25)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "aa9205d9-8e6c-4cda-9dc9-25cd4a5dcdea")
+	)
 	(wire
 		(pts
 			(xy 71.12 172.72) (xy 77.47 172.72)
@@ -11795,6 +11817,16 @@
 			(type default)
 		)
 		(uuid "b032c4e6-3a6b-4a57-9def-06f4ce5799d2")
+	)
+	(polyline
+		(pts
+			(xy 269.24 85.09) (xy 270.51 85.09)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b2360df0-d97b-4352-badc-1c6353660719")
 	)
 	(wire
 		(pts
@@ -12946,7 +12978,7 @@
 		)
 		(uuid "3b7ad5c3-eb80-4961-91cf-508ec1c5f538")
 	)
-	(label "GP27(spare)"
+	(label "GP27"
 		(at 250.19 91.44 0)
 		(effects
 			(font
@@ -13006,7 +13038,7 @@
 		)
 		(uuid "77a52d6f-2015-4f4c-9b71-ef821bdfcbc8")
 	)
-	(label "GP28(spare)"
+	(label "GP28"
 		(at 250.19 86.36 0)
 		(effects
 			(font
@@ -14743,6 +14775,86 @@
 		)
 	)
 	(symbol
+		(lib_id "power:GND")
+		(at 264.16 88.9 90)
+		(mirror x)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "28a91e9f-9582-48d2-8969-815fa9f83f8f")
+		(property "Reference" "#PWR034"
+			(at 270.51 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 259.08 88.9 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" ""
+			(at 264.16 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 264.16 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 264.16 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "d4bcbe8e-70f0-492e-a8cb-170739d21d6d")
+		)
+		(instances
+			(project "emulator_board"
+				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
+					(reference "#PWR034")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Connector:TestPoint_Small")
 		(at 144.78 88.9 0)
 		(unit 1)
@@ -15659,7 +15771,7 @@
 				)
 			)
 		)
-		(property "Value" "10u"
+		(property "Value" "10u X7R 10V"
 			(at 80.5561 62.23 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17084,6 +17196,85 @@
 			(project "emulator_board"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R12")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint_Small")
+		(at 256.54 91.44 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "5bf53ec0-4bab-4b63-8eb9-4d9ceb4bd937")
+		(property "Reference" "TP27"
+			(at 257.81 90.1699 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GP27"
+			(at 257.81 91.44 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D1.5mm_Drill0.7mm"
+			(at 261.62 91.44 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 261.62 91.44 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "test point"
+			(at 256.54 91.44 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "f92cdb62-5837-4779-8adf-41a0542a66f2")
+		)
+		(instances
+			(project "emulator_board"
+				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
+					(reference "TP27")
 					(unit 1)
 				)
 			)
@@ -19054,7 +19245,7 @@
 			)
 		)
 		(pin "1"
-			(uuid "e90a5991-7453-41d7-bfc6-3c02e7fc6ef7")
+			(uuid "e90a5991-7453-41d7-bfc6-3c02e7fc6ef8")
 		)
 		(instances
 			(project "emulator_board"
@@ -23460,6 +23651,85 @@
 		)
 	)
 	(symbol
+		(lib_id "Connector:TestPoint_Small")
+		(at 256.54 86.36 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "dc8d317b-07c4-4121-b900-f837b966a683")
+		(property "Reference" "TP28"
+			(at 257.81 85.0899 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GP28"
+			(at 257.81 86.36 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D1.5mm_Drill0.7mm"
+			(at 261.62 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 261.62 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "test point"
+			(at 256.54 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "33c39ca2-f3ce-4604-8042-dd471b208155")
+		)
+		(instances
+			(project "emulator_board"
+				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
+					(reference "TP28")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:R")
 		(at 88.9 74.93 0)
 		(unit 1)
@@ -23886,7 +24156,7 @@
 				)
 			)
 		)
-		(property "Value" "10u"
+		(property "Value" "10u X7R 10V"
 			(at 80.5561 168.91 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -24177,6 +24447,85 @@
 			(project "emulator_board"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP123")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint_Small")
+		(at 264.16 88.9 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "ebd890ae-8aff-42b5-8fa7-54455d97948f")
+		(property "Reference" "TP29"
+			(at 266.7 87.63 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 259.08 88.9 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D1.5mm_Drill0.7mm"
+			(at 269.24 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 269.24 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "test point"
+			(at 264.16 88.9 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "ca312b80-d839-400c-8ac6-d75c19df88dc")
+		)
+		(instances
+			(project "emulator_board"
+				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
+					(reference "TP29")
 					(unit 1)
 				)
 			)

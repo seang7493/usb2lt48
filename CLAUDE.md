@@ -1074,12 +1074,14 @@ can hang until the adapter is unplugged.
        strobe. Load by UF2 drive or `picotool`; test data over USB
        serial on the same cable. GPIO map checked against the PIO's
        pin groups (scoping note, "The emulator board"); 5 V tolerance
-       and erratum E9 still to be checked in the datasheet. No example
+       checked in the datasheet (owner, 2026-12-22; not the ADC pins
+       GP26..28), erratum E9 still to be checked there. No example
        of an EPP peripheral found; PicoGUS's ISA PIO code is the
        nearest model.
      - Checked 2026-12-21: netlist as intended; DRC finds only
        silkscreen, nothing unconnected; ERC nothing that matters.
-       Before ordering: breakaway tabs between the two outlines (owner
-       adds them); C18/C19
-       X5R/X7R, at least 10 V; print 1:1 and lay the real module and
+       2026-12-22: breakaway tabs (mouse bites), probe points for GP27,
+       GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
+       Before ordering: take the two "Cutout" texts off Edge.Cuts;
+       print 1:1 and lay the real module and
        connectors on it (footprints not checked against real parts).
