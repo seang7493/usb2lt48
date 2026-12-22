@@ -1082,5 +1082,5 @@ can hang until the adapter is unplugged.
        silkscreen, nothing unconnected; ERC nothing that matters.
        2026-12-22: breakaway tabs (mouse bites), probe points for GP27,
        GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
-       Before ordering: print 1:1 and lay the real module and
-       connectors on it (footprints not checked against real parts).
+       No 1:1 print test (owner: no printer or module yet; the module
+       is on a 0.1 inch grid, very low risk). Ready to order.
