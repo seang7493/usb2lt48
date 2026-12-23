@@ -741,10 +741,11 @@ on the pins; names as an EPP port's):
 
 C4 is E4 with bit 5 (direction) clear: the data lines driven.
 
-- So **the reset is made with both strobes and nInit low** (open question
-  3). Which part of it the 48XP needs (nInit alone, or only with both
-  strobes low) is not known; a board that can make the whole sequence
-  needs no answer.
+- So **the reset is most likely made with both strobes and nInit low**
+  (open question 3). Which part of it the 48XP needs (nInit alone, or only
+  with both strobes low) is not known; a board that can make the whole
+  sequence needs no answer. The XP board cannot ("The reset sequence and
+  the XP board", below).
 - Attempt 3 is the LT48's own reset (parallel spec, section 3): 02 is
   nReset (pin 14) low, for 0.2 s, with nCommand (pin 16) low. It looks
   for an LT48 there (seventh run).
@@ -755,6 +756,58 @@ C4 is E4 with bit 5 (direction) clear: the data lines driven.
 
 Next: `USB2LT48_STATUS=A0`, the status register reads bits 7 and 5 set,
 the owner's condition for ready.
+
+### The reset sequence and the XP board (2026-12-23)
+
+**What is known:** only what the software wrote to the port (sixth run,
+above). nInit is pulsed for 0.3 s inside a 0.5 s pulse on both strobes;
+the strobes fall and rise in one port write; nWrite stays high, so no byte
+is written. That it is a reset is a deduction: nobody has seen a 48XP
+answer it.
+
+**On an LT48 or 48LV the same sequence is a valid reset** (owner's
+question): pin 14 is nReset, whose falling edge starts it, and by the end
+of the 0.5 s the LT48 has restarted (Busy cleared about 326 ms after the
+edge; findings, "Hard reset of the LT48"). Pins 16 (nCommand) and 17
+(BackMux) do nothing without a strobe on pin 1.
+
+**So it is not proven to be aimed at the 48XP.** For it: EPP cycles
+follow it, which an LT48 does not understand; the LT48 has its own
+attempt (attempt 3); and the nInit pulse does nothing on an LT48. The
+software's message names the 48XP and the 48UXP together, so it may be for
+either. Two readings (ours), which the log cannot tell apart:
+
+1. **A catch-all:** pin 14 resets an LT48-style programmer, pin 16 an
+   EPP-style one. Then nInit alone resets a 48XP.
+2. **A combination:** the strobes held low arm the reset, so that nInit
+   alone cannot make one by accident. Then all three are needed, perhaps
+   in this order.
+
+**The XP board cannot make this sequence.** RnW_DnA steers the one strobe
+to nAStrb or to nDStrb, so the two are never low together. nInit alone, or
+with either one of them, is possible. With reading 1 the board is right as
+it is; with reading 2 it needs a change. A sketch, not checked in detail:
+a dual Schottky diode (BAT54C type) from Init to the clamped inputs of the
+two strobe drivers (U1 pin 9, U2 pin 5), so that Init high pulls all three
+lines low. The strobes would then fall and rise with nInit, not 0.1 s
+before and after it, and nInit could no longer go low alone. It could also
+be soldered on by hand later. Not decided.
+
+**The test:** `tools/xp_reset_test/` is a Python script for someone with a
+48XP and a real parallel port, under Linux (`/dev/port`, nothing to
+install). It pulls each pin alone, the pairs, all three, then the
+software's sequence. Watching Busy alone would show nothing: on the LT48 a
+reset raises Busy only through a byte sent soon after it. So the script
+leaves an Echo command half sent (4Ch) and sees afterwards whether the
+programmer still waits for the rest. It assumes the 48XP's Echo and byte
+mode work as its software uses them (seventh run). It also records the
+status register while each strobe is held low, a first look at nWait.
+Tried against a simulated programmer only.
+
+Without a parallel port: short the pins to ground at the connector, with
+pin 18 grounded (the cable detect), and watch the LEDs. Weaker: whether
+the LEDs show a reset is not known, and ground must be found with a meter
+first.
 
 ### Seventh run: the 48XP's bus protocol, register by register (2026-12-12)
 
@@ -2527,9 +2580,11 @@ From the owner's description (2026-12-11):
 2. **The other status pins:** nWait: working assumption (owner,
    2026-12-19) that it is the EPP handshake, to be confirmed on a 48XP,
    with its timing; Intr, Select, nError: used, and how?
-3. **Reset:** which pin or pin combination resets the 48XP (not
-   known; nInit is the only free output; Protocol, above), and its
-   timing.
+3. **Reset:** which pin or pin combination resets the 48XP, and its
+   timing. The software pulses nInit while both strobes are low, which the
+   XP board cannot do; whether nInit alone is enough is what
+   `tools/xp_reset_test/` asks ("The reset sequence and the XP board",
+   above).
 4. **COMMAND_MODE and DEFAULT_MODE:** answered (owner, 2026-12-11): the
    LT48's Command Mode and Default Mode; an EPP address byte is Command
    Mode, a data byte Default Mode.
