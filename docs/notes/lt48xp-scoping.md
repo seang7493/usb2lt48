@@ -777,19 +777,36 @@ attempt (attempt 3); and the nInit pulse does nothing on an LT48. The
 software's message names the 48XP and the 48UXP together, so it may be for
 either.
 
-**Why the strobes are low** is not known. The log cannot tell these
-apart:
+**What the control bits do in EPP mode** (owner's question, 2026-12-23).
+Attempt 1 writes the ECR (94h, EPP) first, so its reset is made in EPP
+mode. Bits 0, 1 and 3 are 0 at every EPP access (C4, E4); bits 1 and 3 are
+1 only during the reset (EE, EA), where no EPP register is accessed. Two
+datasheets:
 
-1. **To keep the port quiet** (owner, 2026-12-23; the leading theory). An
-   integrated EPP port makes its cycles by itself, and software cannot
-   easily tell whether one is still running. With both strobes held low
-   from the control register, the port can put no strobe edge on the cable
-   while nInit is pulsed. That explains the order: strobes low first and
-   released last, with waits far longer than the EPP timeout (about
-   10 us). It assumes that the control bits pull the pins low whatever the
-   EPP hardware does (ours, not checked). It does not explain why the byte
-   mode attempt, which has no automatic cycles, does the same; perhaps
-   both share one reset routine. Then **nInit alone resets a 48XP**.
+- National PC87332 (May 1995): the bits directly control the pins, and
+  must be 0 before the EPP registers are accessed, because the hardware
+  drives those pins during an access. (Its ECR has mode 100 as reserved:
+  EPP is chosen elsewhere, so the software expects another kind of chip.)
+- SMSC FDC37C672: in EPP mode with no cycle running, the outputs are as
+  set by the control port. For EPP 1.7 the same rule for bits 0, 1 and 3.
+  During a cycle, bit 0 set forces nWrite low; nothing is said about
+  bits 1 and 3.
+
+So on such chips EE pulls pins 14 and 17 low in EPP mode too, as in the
+table above. The log shows register writes only; no pin was measured.
+
+**Why the strobes are low** is not known, and no explanation leads. The
+log cannot tell these apart:
+
+1. **To keep the port quiet** (owner's idea, 2026-12-23): with both
+   strobes held low, no cycle still running can put a strobe edge on the
+   cable while nInit is pulsed. Weakened the same day: a cycle starts only
+   when the CPU accesses an EPP register, and the chip holds the CPU until
+   the cycle can finish or times out (about 10 us), so almost nothing can
+   still be running at the next port write. That the bits would override a
+   running cycle is not documented either (above), and the byte mode
+   attempt, with no automatic cycles, does the same. It may still be a
+   precaution. Then nInit alone resets a 48XP.
 2. **A catch-all** (ours): pin 14 resets an LT48-style programmer, pin 16
    an EPP-style one. Then too nInit alone is enough.
 3. **A guard** (ours): both strobes low never happens in a normal cycle, so
@@ -814,7 +831,7 @@ can switch the 48XP off and on, which presumably resets it.
 **The test:** `tools/xp_reset_test/` is a Python script for someone with a
 48XP and a real parallel port, under Linux (`/dev/port`, nothing to
 install). It pulls each pin alone, the pairs, all three, then the
-software's sequence. Theories 1 and 2 predict that pin 16 alone resets it.
+software's sequence. With 1 or 2 pin 16 alone resets it; with 3 or 4 it does not.
 Watching Busy alone would show nothing: on the LT48 a
 reset raises Busy only through a byte sent soon after it. So the script
 leaves an Echo command half sent (4Ch) and sees afterwards whether the
