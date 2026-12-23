@@ -54,7 +54,11 @@ and ground.
 - **The second driver board needs R9 fitted and R8 left off.** Otherwise
   it drives nWrite against the board under test.
 - **Don't leave a 5 V source on J5 while the RP2350's USB is unplugged.**
-  Its pins are 5 V tolerant only while it is powered.
+  Its pins are 5 V tolerant only while it is powered. Wired as designed,
+  this takes care of itself: the XP_AFE's pull-ups get their 5 V from the
+  RP2350's USB, over the DE9 cable, so both lose power together. It
+  matters if you power the XP_AFE from another supply, or connect
+  something to J5 that puts out 5 V itself.
 - **GP26, GP27 and GP28 are never 5 V tolerant.** Connect at most 3.3 V to the
   GP27 and GP28 probe points.
 
