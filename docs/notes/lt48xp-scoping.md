@@ -2310,6 +2310,73 @@ found that is an EPP peripheral, with PIO or without. The nearest:
 - LPTstore (github.com/ZXMicroJack/lptstore): a peripheral on a PC's
   parallel port, with a nibble handshake in software.
 
+### An EPP host to test the stand-in against (2026-12-23; nothing bought or tried)
+
+The owner's idea: develop the RP2350's EPP side against an off-the-shelf
+host first, then our FX2 (CPU loops, then GPIF) against the RP2350. If
+both ends were only ever tested against each other, a mistake in our
+reading of EPP would pass on both.
+
+**The hosts considered:**
+
+| Host | Use |
+|---|---|
+| USB printer cable (owner's choice, to get first) | see below |
+| Old PC with a built-in parallel port, EPP in its BIOS | the best reference, if one turns up. Also runs `tools/xp_reset_test/`, the XP build, and the original driver for a pass-through capture |
+| CH341A module | EPP, as the converted cable below; takes as long to get as the PCBs (owner) |
+| USB2LPT with its stock firmware | makes EPP cycles that wait for nWait, but it is one person's reading of the standard (owner): a check of the wiring, not a reference. Not into J5 with the 5 V pull-ups on: its control pins are not 5 V tolerant |
+
+None of them shows how a 48XP behaves. The rules to judge a recorded cycle
+by, order and timing, come from IEEE 1284-2000 itself, the same for every
+host, ours included.
+
+**The printer cable as it is:** the PC can only hand it bytes to print; the
+chip decides what the pins do. So no address cycles, no reads and no
+nWait. It still tests, against hardware that is not ours:
+
+- the recorder and the data pins;
+- catching a strobe (on a CH341 about 1 us, or 0.5 us in its high-speed
+  mode);
+- Busy and nAck as open-drain outputs, and whether the host waits while
+  Busy is held;
+- the wiring at 5 V. Power the RP2350 first; GP26..28 stay off the bus.
+
+An RP2350-Plus, the cable and a DB25 breakout on a breadboard are enough,
+before the PCBs arrive. A cable with a DB25 socket fits the breakout; one
+with the 36-pin printer plug does not.
+
+**A cable with a CH341 inside could be made an EPP host** (from WCH's CH341
+datasheet, version 3C; not tried). Its printer and EPP signals share the
+chip's pins, and fall on the EPP pins of the DB25:
+
+| DB25 pin | CH341 pin | Printer mode | EPP mode | 48XP signal |
+|---|---|---|---|---|
+| 2..9 | 22..15 | D0..D7, out | D0..D7, both ways | AD0..AD7 |
+| 1 | 25 | STB# | WR# | nWrite |
+| 14 | 4 | AFD# | DS# | nDStrb |
+| 17 | 3 | SIN# | AS# | nAStrb |
+| 16 | 26 | INI# | RST# | nInit |
+| 11 | 27 | BUSY | WAIT# | nWait |
+| 10 | 7 | ACK# | INT# | Intr |
+
+- **The mode is a strap:** SDA joined to SCL is the printer port (USB
+  product ID 5584h); SDA to ground with SCL open is EPP/MEM (5512h). One
+  cut and one wire, if the plug can be opened and there is no
+  configuration EEPROM. The product ID shows what is inside before
+  opening it. EPP then needs WCH's own driver.
+- **It may not be the full EPP handshake.** The datasheet calls the mode
+  "similar to EPP V1.7 or EPP V1.9" and WAIT# a request to wait, active low,
+  with a built-in pull-up. That reads as if a cycle ends by itself when
+  nobody answers and the device can only stretch it (ours, to be
+  measured). It gives no EPP timing; that is in a second manual, not
+  read.
+- **To measure with the RP2350 on WAIT#:** leave it alone (does the cycle
+  end?); answer late by different amounts (does the strobe stretch?);
+  never answer (is there a timeout?); answer as EPP requires.
+- Run from 3.3 V, nothing connected to the chip may be above 3.3 V
+  (datasheet); a cable made for 5 V printers should run it from 5 V (to
+  check).
+
 ### Not a general IEEE 1284 port: nibble mode and negotiation (ours, 2026-12-18)
 
 The board is made for the 48XP's EPP cycles. Whether it could serve
