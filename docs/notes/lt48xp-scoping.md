@@ -775,28 +775,47 @@ edge; findings, "Hard reset of the LT48"). Pins 16 (nCommand) and 17
 follow it, which an LT48 does not understand; the LT48 has its own
 attempt (attempt 3); and the nInit pulse does nothing on an LT48. The
 software's message names the 48XP and the 48UXP together, so it may be for
-either. Two readings (ours), which the log cannot tell apart:
+either.
 
-1. **A catch-all:** pin 14 resets an LT48-style programmer, pin 16 an
-   EPP-style one. Then nInit alone resets a 48XP.
-2. **A combination:** the strobes held low arm the reset, so that nInit
-   alone cannot make one by accident. Then all three are needed, perhaps
-   in this order.
+**Why the strobes are low** is not known. The log cannot tell these
+apart:
+
+1. **To keep the port quiet** (owner, 2026-12-23; the leading theory). An
+   integrated EPP port makes its cycles by itself, and software cannot
+   easily tell whether one is still running. With both strobes held low
+   from the control register, the port can put no strobe edge on the cable
+   while nInit is pulsed. That explains the order: strobes low first and
+   released last, with waits far longer than the EPP timeout (about
+   10 us). It assumes that the control bits pull the pins low whatever the
+   EPP hardware does (ours, not checked). It does not explain why the byte
+   mode attempt, which has no automatic cycles, does the same; perhaps
+   both share one reset routine. Then **nInit alone resets a 48XP**.
+2. **A catch-all** (ours): pin 14 resets an LT48-style programmer, pin 16
+   an EPP-style one. Then too nInit alone is enough.
+3. **A guard** (ours): both strobes low never happens in a normal cycle, so
+   needing it keeps a stray nInit from making a reset. Then all three are
+   needed.
+4. **A mode choice** (ours): the 48XP samples the strobes when nInit is
+   released. Then the order matters as well.
 
 **The XP board cannot make this sequence.** RnW_DnA steers the one strobe
 to nAStrb or to nDStrb, so the two are never low together. nInit alone, or
-with either one of them, is possible. With reading 1 the board is right as
-it is; with reading 2 it needs a change. A sketch, not checked in detail:
-a dual Schottky diode (BAT54C type) from Init to the clamped inputs of the
-two strobe drivers (U1 pin 9, U2 pin 5), so that Init high pulls all three
-lines low. The strobes would then fall and rise with nInit, not 0.1 s
-before and after it, and nInit could no longer go low alone. It could also
-be soldered on by hand later. Not decided.
+with either one of them, is possible. With 1 and 2 that is enough, and the
+strobes need no such care here: our firmware knows when a cycle is running
+(with the GPIF, its DONE bit).
+
+**Decided (owner, 2026-12-23): the board stays as it is.** A dual diode
+from Init to the two strobe drivers' inputs was considered and left out:
+it would pull and release all three lines together, not in the software's
+order, and nInit could no longer go low alone. If the test shows that both
+strobes are needed, the board needs a proper redesign. Until then a user
+can switch the 48XP off and on, which presumably resets it.
 
 **The test:** `tools/xp_reset_test/` is a Python script for someone with a
 48XP and a real parallel port, under Linux (`/dev/port`, nothing to
 install). It pulls each pin alone, the pairs, all three, then the
-software's sequence. Watching Busy alone would show nothing: on the LT48 a
+software's sequence. Theories 1 and 2 predict that pin 16 alone resets it.
+Watching Busy alone would show nothing: on the LT48 a
 reset raises Busy only through a byte sent soon after it. So the script
 leaves an Echo command half sent (4Ch) and sees afterwards whether the
 programmer still waits for the rest. It assumes the 48XP's Echo and byte
