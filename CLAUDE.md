@@ -1044,6 +1044,25 @@ can hang until the adapter is unplugged.
      on it; the software's byte mode without feedback is a shortcut to
      save time). Unconfirmed until a 48XP is measured; board, firmware
      and GPIF work are designed on it. Scoping note, "Protocol".
+   - **The 48XP's reset** (2026-12-23; scoping note, "The reset sequence
+     and the XP board"): known only from the software's port writes, never
+     seen on a 48XP. In EPP mode it pulls both strobes (pins 14 and 17)
+     low for 0.5 s and pulses nInit (pin 16) low for 0.3 s inside that.
+     Why the strobes are low is not known; four explanations, none leads.
+     The XP board can pull nInit low alone or with one strobe, never with
+     both. Decided (owner): **the board stays as it is**, no diode; if the
+     test shows both strobes are needed, a proper redesign.
+     `tools/xp_reset_test/` is the script for someone with a 48XP and a
+     real parallel port (Linux, `/dev/port`; its own test passes, never run
+     on a real port).
+   - **An EPP host to test the emulator against** (owner's idea,
+     2026-12-23; nothing bought; scoping note, "An EPP host to test
+     the stand-in against"):
+     a USB printer cable first (print strobes only; one with a CH341 inside
+     might be converted to EPP: product ID 5584h, then 5512h), an old PC
+     with an EPP port as the better reference. The stock USB2LPT's EPP is
+     a wiring check, not a reference (owner). IEEE 1284-2000 judges every
+     host.
    - **GPIF bench harness** (owner's idea, 2026-12-19; untried; scoping
      note, "A bench harness for the GPIF"): to design and scope the
      access-type waveforms on the adapter alone. One BC547 on a DB25
