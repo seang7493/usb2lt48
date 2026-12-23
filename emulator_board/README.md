@@ -9,6 +9,8 @@ It imitates only the 48XP's parallel port. It cannot program chips.
 
 **Status:** designed, not built. Its firmware is not written.
 
+![The emulator board, 3D picture](emulator_board%20Render3D.png)
+
 ## Two boards in one
 
 The PCB is two boards joined by breakaway tabs. The names are on the

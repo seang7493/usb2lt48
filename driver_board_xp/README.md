@@ -9,6 +9,8 @@ differently from the LabTool-48 (LT48), so the
 there is no firmware for this board yet, and nobody has tried it on a
 48XP. Don't build it expecting a working programmer.
 
+![The 48XP driver board, 3D picture](USB2LT48_XP.png)
+
 ## What it does
 
 - Lets the adapter both write to and read from the data lines (EPP),

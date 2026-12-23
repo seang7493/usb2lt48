@@ -6,6 +6,8 @@ through USB2LT48.
 
 **Status:** built, tested and in use.
 
+![The driver board, 3D picture](Render3D.png)
+
 ## What it does
 
 - Drives the LT48's lines through 74LVC07A open-collector drivers. They

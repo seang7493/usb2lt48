@@ -1013,6 +1013,17 @@ can hang until the adapter is unplugged.
      the board, flattened: KiCad 10 saves it with stray alpha).
      `*.kicad_pro.lck` ignored (KiCad's lock files only hold host and
      user name).
+   - **Manufacturing files** (2026-12-22, owner; both boards, checked
+     against the saved boards, committed): Gerbers, drill files, BOM,
+     placement file, and a zip of them for the board maker in each
+     board's folder; not yet ordered. The D-subs have real part numbers
+     (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
+     are expected, but must be solder cup, to straddle the 1.6 mm board
+     edge. The zips don't state the thickness: it goes on the order
+     form. The connector pads are 0.25 mm from the board edge on purpose
+     (`.kicad_dru`). **R9 is still in the XP board's placement file**
+     (DNP only in the BOM): tell an assembler "R9 not fitted", or export
+     it again without DNP parts. Each board folder has a README.
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K
@@ -1083,4 +1094,5 @@ can hang until the adapter is unplugged.
        2026-12-22: breakaway tabs (mouse bites), probe points for GP27,
        GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
        No 1:1 print test (owner: no printer or module yet; the module
-       is on a 0.1 inch grid, very low risk). Ready to order.
+       is on a 0.1 inch grid, very low risk). Ready to order:
+       manufacturing files above.
