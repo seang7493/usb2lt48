@@ -6,6 +6,12 @@ Nothing written or tried. **Nothing will be built until there is
 evidence that the 48XP really works as described here** (owner,
 2026-12-11).
 
+**The interface itself has a draft specification** (2026-12-24):
+`docs/specs/LabTool-48XP to PC Parallel Interface Specification
+(draft).md`. New facts about the 48XP's pins, transfers, reset or timing
+go there; this note keeps the history, the software's side and the
+hardware design.
+
 Naming: write "48XP" or "LabTool-48XP" for the programmer, never a bare
 "XP", which in this project means Windows XP.
 
@@ -302,11 +308,17 @@ What it means for the driver board (ours):
   diode drop beyond it; about 3 pF per input. It adds little to the
   edges. Its V+ is on the 48XP's 5 V rail (owner, 2026-12-11).
 - **Edges:** each line rises through 1K into the bypass capacitor, the
-  SP720 (about 3 pF) and the cable. The capacitor values are not known
-  and may never be (small ceramics; one would have to come off the
-  board to be measured, owner). With 1 nF the rise would be about 2 us
-  (1K x 1 nF x 2.2, 10..90 %), much slower than the LT48's (about
-  0.45 us at 0 m). The pin timing (strobe width, data setup, the time
+  SP720 (about 3 pF) and the cable. **The capacitor values, as on the
+  emulator board's front end** (owner, 2026-12-24): from someone on a forum,
+  so indicative only. 220 pF at the connector on every line (the LT48 has
+  180 pF), and 390 pF more after the series resistor on pins 1, 14 and 17.
+  The 390 pF is a through-hole part marked "390", which would be 39 pF as
+  a three-digit code; 390 pF is assumed, as too much is safer than too
+  little (owner). Calculated rise (2.2 x 1K x C, 10..90 %, no cable):
+  about 0.5 us, and on those three about 1.3 us, or 0.6 us with 39 pF (the
+  LT48's: about 0.45 us at 0 m, measured). One exception (ours): slow
+  strobes give the data extra setup time, so test the setup on the
+  emulator without C101, C114 and C117 too. The pin timing (strobe width, data setup, the time
   after a strobe before the next read) has to allow for it. Without
   removing a capacitor (ours): on a 48XP, the 10..90 % rise time of a
   released line divided by 2.2 x 1K gives the line's total capacitance,
@@ -2797,8 +2809,8 @@ From the owner's description (2026-12-11):
    pull-ups to 5 V on the logic side, RF bypass capacitors, SP720
    protection arrays and series resistors marked "220" (22 ohm, owner's
    reading, TENTATIVE) on most or all lines. Open: confirm 22 ohm; each
-   line's capacitance (from its rise time on a 48XP; the capacitors
-   themselves may never be known); the 48XP's own data drivers.
+   line's capacitance (from its rise time on a 48XP; the values reported,
+   220 pF and 390 pF, are indicative, and the second may be 39 pF); the 48XP's own data drivers.
 8. **Detection and power:** in part: with a 1K pull-up on pin 17 (nAStrb)
    the power-sense divider works. Open: confirm pin 17 has one.
 9. **The connector and cable:** DB25; pin 18 is a cable-inserted detect

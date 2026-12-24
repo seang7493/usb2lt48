@@ -1054,6 +1054,11 @@ can hang until the adapter is unplugged.
      measured) and echo and reads in byte mode. The first XP board
      (`driver_board_xp/`) cannot pull both strobes low: **don't order
      it.**
+   - **Draft interface spec** (2026-12-24): `docs/specs/LabTool-48XP to PC
+     Parallel Interface Specification (draft).md`, 0.1. Every statement is
+     marked C (confirmed on a 48XP), S (seen from the software), D
+     (described) or A (assumed); no timing yet. New facts about the
+     interface go there.
    - **The new XP board** (owner, 2026-12-24): KiCad project
      `driver_board_xp2/` (`USB2LT48_XP2`), kept out of the repository for
      now (ignored in `.git/info/exclude`, so git does not back it up).
