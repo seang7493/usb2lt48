@@ -1016,7 +1016,8 @@ can hang until the adapter is unplugged.
    - **Manufacturing files** (2026-12-22, owner; both boards, checked
      against the saved boards, committed): Gerbers, drill files, BOM,
      placement file, and a zip of them for the board maker in each
-     board's folder; not yet ordered. The D-subs have real part numbers
+     board's folder; not yet ordered. **Both need redoing** for the reset
+     change (2026-12-24, below). The D-subs have real part numbers
      (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
      are expected, but must be solder cup, to straddle the 1.6 mm board
      edge. The zips don't state the thickness: it goes on the order
@@ -1050,13 +1051,22 @@ can hang until the adapter is unplugged.
      pins 14, 17 and 16 (both strobes and nInit) low together, in any
      order, nWrite high; no single pin or pair does it. The same run
      confirmed nWait's levels (high while a strobe is low; timing not
-     measured) and echo and reads in byte mode. The XP board as drawn
-     cannot pull both strobes low: **don't order it before this is
-     settled.** Proposal (ours, the owner decides): the software's staged
-     sequence with two BSS138 on the strobe lines (gates on Init), 2K2 and
-     a Schottky diode so that RnW_DnA lets nInit go low; firmware keeps
-     Init low until the board is known to be an XP board. Fallback: one
-     diode, soldered on. The emulator board needs no change.
+     measured) and echo and reads in byte mode. The first XP board
+     (`driver_board_xp/`) cannot pull both strobes low: **don't order
+     it.**
+   - **The new XP board** (owner, 2026-12-24): KiCad project
+     `driver_board_xp2/` (`USB2LT48_XP2`), kept out of the repository for
+     now (ignored in `.git/info/exclude`, so git does not back it up).
+     Schematic checked, no layout yet (its PCB file is the old board's).
+     Pin 16 is **nInitSel, active low** (the stock firmware idles it
+     high): low pulls both strobes low, and RnW_DnA high then also pulls
+     nInit low, so the software's staged reset works. Q6 holds nInit off
+     while the board powers up: a FET on purpose, a gate could glitch.
+     nInitSel high and RnW_DnA low before PD1. To do: footprints for U7
+     and U9, a 100 nF for U9, the title block. **The emulator board
+     needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
+     ordered: the owner wants it to play either end of the link. Scoping
+     note, "The reset sequence and the XP board".
    - **An EPP host to test the emulator against** (owner's idea,
      2026-12-23; nothing bought; scoping note, "An EPP host to test
      the stand-in against"):
@@ -1115,5 +1125,5 @@ can hang until the adapter is unplugged.
        2026-12-22: breakaway tabs (mouse bites), probe points for GP27,
        GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
        No 1:1 print test (owner: no printer or module yet; the module
-       is on a 0.1 inch grid, very low risk). Ready to order:
-       manufacturing files above.
+       is on a 0.1 inch grid, very low risk). Not ready to order
+       since 2026-12-24: J1 pin 16 needs its GPIO (above).

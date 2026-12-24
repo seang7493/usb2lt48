@@ -847,56 +847,73 @@ What it shows:
   test: the reset does not clear the 48XP's reply latch. The next reply
   was the new echo's 5Ah.
 
-**The XP board as drawn cannot make this reset.** RnW_DnA steers the one
-strobe to nAStrb or to nDStrb, so the two are never low together. The
-decision of 2026-12-23 to leave the board as it is rested on nInit alone
-being enough, and no longer holds. **Don't order the XP board before this
-is settled.** The emulator board needs no change.
+**The first XP board (`driver_board_xp/`, December 22) cannot make this
+reset.** RnW_DnA steers the one strobe to nAStrb or to nDStrb, so the two
+are never low together. The decision of 2026-12-23 to leave the board as
+it is rested on nInit alone being enough, and no longer holds. **Don't
+order that board.**
 
-**Proposal: the software's sequence, staged (2026-12-24; ours, for the
-owner to decide; logic checked against the netlist, not simulated or
-built).** Init is never high in normal running, so while it is high
-RnW_DnA can have a second meaning: Init pulls both strobes low, RnW_DnA
-then lets nInit go low. To add:
+**The new reset circuit (owner's design, 2026-12-24; netlist checked by
+us, not simulated or built).** It is in a new version of the schematic,
+`USB2LT48_XP2`, kept out of the repository until it is ready; no layout
+yet. Pin 16 is now **active low** (owner): the stock firmware drives it
+high, a PC port's idle level, and that must mean "no reset". Its net on
+the FX2 side is **nInitSel**; Init is an internal net, nInit the 48XP's
+line.
 
-- two BSS138 (or a dual), gates on Init, sources to ground, drains on
-  nAStrb and nDStrb at J2 (pins 17 and 14), in parallel with the
-  74LVC06A's open-drain outputs;
-- 2K2 in the trace from Init to the nInit driver's input (U1 pin 11);
-- a Schottky diode (BAT54 type), anode on U1 pin 11, cathode on RnW_DnA:
-  while RnW_DnA is low it holds that input at about 0.3 V, so nInit stays
-  high.
+| Net | Made by | Meaning |
+|---|---|---|
+| nStb | OR(nStb_nReset, nOE) | low = a strobe while enabled (was ng) |
+| nWOE | OR(nOE, RnW) | low = write drive on (as before) |
+| iDS | NAND(nInitSel, OR(nStb, WnR_AnD)) | nDStrb low: a data strobe, or nInitSel low |
+| iAS | NAND(nInitSel, OR(nStb, RnW_DnA)) | nAStrb low: an address strobe, or nInitSel low |
+| Write | NOR(RnW, nOE (R8) or nStb (R9)) | nWrite low (as before) |
+| Init | RnW_DnA through R18 (100K), held low by Q6 while nInitSel is high | nInit low: nInitSel low and RnW_DnA high |
 
-nStb_nReset and nOE stay high all the time (no clamp on the strobe
-drivers, data and nWrite drivers and the 74LVC541A off):
+WnR_AnD, OE and the direction latch are as before, and so are the clamps
+on iDS and iAS. Normal cycles (nInitSel high) are unchanged.
 
-| Step | Init | RnW_DnA | nDStrb, nAStrb | nInit | As the software's | Held for |
+The reset, with the software's stages; nStb_nReset and nOE stay high
+all the time (no clamp on the strobe drivers; the data and nWrite
+drivers and the 74LVC541A off):
+
+| Step | nInitSel | RnW_DnA | nDStrb, nAStrb | nInit | As the software's | Held for |
 |---|---|---|---|---|---|---|
-| idle | 0 | 0 | high | high | E4 | |
-| 1 | 1 | 0 | **low** | high | EE | 0.1 s |
-| 2 | 1 | 1 | **low** | **low** | EA | 0.3 s |
-| 3 | 1 | 0 | **low** | high | EE | 0.1 s |
-| 4 | 0 | 0 | high | high | E4 | |
+| idle | 1 | 0 | high | high | E4 | |
+| 1 | 0 | 0 | **low** | high | EE | 0.1 s |
+| 2 | 0 | 1 | **low** | **low** | EA | 0.3 s |
+| 3 | 0 | 0 | **low** | high | EE | 0.1 s |
+| 4 | 1 | 0 | high | high | E4 | |
 
 - RnW_DnA only moves the direction latch meanwhile (it is transparent
   while nOE is high); the next cycle sets it again.
-- PA2 supplies about 1.7 mA at most (estimate: 2K2 into the low RnW_DnA,
-  and R15); the FX2's outputs are rated for 4 mA.
-- The strobe logic is unchanged. Each strobe line gains one BSS138's
-  output capacitance.
-- At rest R15 and R16 (10K) keep Init and RnW_DnA low.
+- **Q6 is a transistor, not a gate, on purpose** (owner): it must hold
+  Init low without a glitch while the board's supply rises, and a gate's
+  output is not defined then. Q6 (BSS138, gate on nInitSel through R17,
+  1K) is driven by the FX2, which always has power.
+- **R18 makes Init slow** (a few us, estimate), so the edges of nInit may
+  chatter; the strobes do not depend on it. 10K would be about ten times
+  faster and cost 0.33 mA from PA3 while RnW_DnA is high. Kept at 100K so
+  far.
+- **R15 (10K to ground) is on nInitSel**, for the 5 V protection of the
+  CLKOUT net (below). It pulls towards *active*: the FX2 must drive pin 16
+  high whenever the board has power.
+- **Board without power:** nothing pulls the 48XP's lines, whatever the
+  pins do. That covers the stock firmware's idle (pin 16 high, pin 17
+  low, so Init is held off as well), USB suspend, and the time before the
+  board type is known.
+- **Firmware rules:** nInitSel high and RnW_DnA low, with the hold on,
+  before PD1 is switched on or off. nInitSel low only for the reset,
+  never in the hold (the clamps would keep the strobes high).
 - Lost: nInit low without the strobes, which does nothing (table above).
-- **Firmware rule:** Init stays low until the board is known to be an XP
-  board. The two FETs work even when the board has no power.
+- **Parts:** 3 x 74LVC02A, 1 x 74LVC00A, 1 x 74LVC32A, 1 x 74LVC1G02,
+  2 x 74LVC06A, 1 x 74LVC541A; no gate spare. New: Q6, R17, R18.
+- **The emulator board needs a change:** its J1 pin 16 must be driven by
+  a GPIO ("Buffered through a second XP board", below).
 
-**The fallback, one diode** (it can be soldered onto a finished board): a
-BAT54 type from Init (anode) to U2 pin 5, the nAStrb driver's input
-(cathode). The firmware starts a data read, which holds nDStrb low with
-nWrite high, then raises Init: nInit and nAStrb go low together. PA2
-supplies about 3.2 mA (estimate). Init must never be high while the
-strobe drivers' inputs are clamped (nOE high, nStb_nReset low). Pin 14
-first, then 16 and 17, is an order not tried on a 48XP; it should work,
-as the order does not matter above.
+An earlier proposal of ours (two FETs on the strobe lines, their gates on
+an active-high Init) was wrong: the stock firmware's idle would have held
+both strobes low, even with the board unpowered.
 
 Until then a user can switch the 48XP off and on.
 
@@ -1625,6 +1642,15 @@ section 4, footnotes 3 and 4). Ours, calculated, not measured:
   board is switched off before a USB suspend (extension v0.29), and the
   stock firmware keeps PD1 low.
 
+**Changed on 2026-12-24** by the new reset circuit ("The reset sequence
+and the XP board", above). The rest of this section describes the first
+board (`driver_board_xp/`). On the new one pin 16 is nInitSel, active low
+(rests high); nStb, nWOE, iAS and iDS are made by a 74LVC32A and the
+74LVC00A; nInit is driven from Init, which Q6 holds low. So where the
+sequences below say "Init low", the new board needs **nInitSel high and
+RnW_DnA low**. With the pins undriven, a powered new board would pull both
+strobes low.
+
 The owner's challenge: two hex inverting open-drain drivers (74LVC06A),
 one 74LVC541A and as many 74LVC02A as needed, internal senses free. On
 2026-12-13 the owner added one 74LVC00A (quad NAND) and asked for 16 NOR
@@ -2291,6 +2317,15 @@ untried): the stand-in's data goes through a second XP board, FX2 side
 to the RP2350, 48XP sides joined to the board under test. Checked
 against the gate tables above:
 
+- **With the new XP board, pin 16 must be held high** (2026-12-24): the
+  second board's R15 pulls nInitSel low, which would hold both strobes
+  low all the time. The emulator board leaves its J1 pin 16 unconnected.
+  It gets a GPIO, push-pull (GP27 proposed), not a fixed pull-up: the
+  owner wants the board to be able to play **either end of the link**,
+  and as the adapter it must be able to make the reset. High before
+  DrvPwr (GP26) goes on. GP27 is not 5 V tolerant, but nothing on the
+  XP board puts 5 V on this net. Pin 16 is the only adapter signal
+  missing from J1 (checked in the netlist).
 - **The second board never drives the strobes:** JWS fitted on it, and
   pin 1 (nStb_nReset) held high. Then g = 0 and ng = 1, so iAS = iDS =
   0 and Write = NOR(RnW, ng) = 0. (With JW1, nWrite would be low
@@ -2311,7 +2346,8 @@ against the gate tables above:
 - **Direct, with 5 V on the RP2350's pins:** three wires soldered to
   the 48XP-side strobe lines (nWrite, nDStrb, nAStrb; inputs only); a
   fourth for nInit (pin 16) if the stand-in should see the reset, with
-  the second board's own Init input (FX2-side pin 16) kept low so its
+  the second board's own FX2-side pin 16 kept inactive (low on the
+  first XP board, high on the new one, above) so its
   driver stays off. The status lines pass straight through the board,
   so the RP2350 still drives them open drain itself, crossed as on the
   board: 48XP pin 12 (Busy inverted) is FX2-side pin 10, 48XP pin 10
@@ -2485,7 +2521,7 @@ of the standard: to be checked against it):
 | 1 | nWrite (nStrobe) | JW1: the whole enabled phase in the write direction; JWS: only during a strobe in the write direction |
 | 14 | nDStrb (nAutoFd) | only during a strobe with RnW_DnA = 1 |
 | 17 | nAStrb (nSelectIn) | only during a strobe with RnW_DnA = 0 |
-| 16 | nInit | any time (straight from Init) |
+| 16 | nInit | any time (straight from Init); on the new board (2026-12-24) only together with both strobes |
 | 2..9 | data | driven only in the write direction; open drain, highs from the peripheral's pull-ups |
 | 10..13, 15 | status | straight through to the FX2 (10 and 12 crossed, above) |
 
@@ -2744,8 +2780,8 @@ From the owner's description (2026-12-11):
    2026-12-19) that it is the EPP handshake; its levels confirmed on a
    48XP (2026-12-24: high while a strobe is low), its timing not; Intr, Select, nError: used, and how?
 3. **Reset:** answered on a 48XP (2026-12-24): nAStrb, nDStrb and nInit
-   low together ("The reset sequence and the XP board", above). Open: the
-   change to the XP board, how short the pulse may be, and how long the
+   low together ("The reset sequence and the XP board", above). The new
+   XP board makes this reset (designed, not built). Open: how short the pulse may be, and how long the
    48XP takes to restart (it answered 1 s after the release).
 4. **COMMAND_MODE and DEFAULT_MODE:** answered (owner, 2026-12-11): the
    LT48's Command Mode and Default Mode; an EPP address byte is Command
