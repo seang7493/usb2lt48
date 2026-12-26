@@ -1009,7 +1009,7 @@ can hang until the adapter is unplugged.
      Fabrication Outputs BOM always uses semicolons). R9 keeps the
      value `D.N.P.` on purpose, so the schematic shows that R8 and R9
      are never both fitted; it also has the DNP attribute, which keeps
-     it out of the 3D render. 3D render `USB2LT48_XP.png` (cropped to
+     it out of the 3D render. 3D render `USB2LT48_XP Render3D.png` (cropped to
      the board, flattened: KiCad 10 saves it with stray alpha).
      `*.kicad_pro.lck` ignored (KiCad's lock files only hold host and
      user name).
@@ -1072,8 +1072,7 @@ can hang until the adapter is unplugged.
      while the board powers up: a FET on purpose, a gate could glitch.
      nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
      on purpose (owner: one small gate, enough capacitors around it). To
-     do: manufacturing files, schematic PDF and 3D picture, then the file
-     table and picture in its README. **The emulator board
+     do: manufacturing files, then the file table in its README. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".

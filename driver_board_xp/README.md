@@ -10,6 +10,8 @@ tested. **USB2LT48 does not support the 48XP**: there is no firmware for
 this board yet, and nobody has tried it on a 48XP. Don't build it expecting
 a working programmer.
 
+![The 48XP driver board, 3D picture](USB2LT48_XP%20Render3D.png)
+
 ## The first version cannot reset a 48XP
 
 **Don't build a board, or use files, dated before 20261226** (the date is
@@ -62,8 +64,9 @@ it off.
 | File | Contents |
 |---|---|
 | `USB2LT48_XP.kicad_*` | KiCad project |
+| `USB2LT48_XP Schematic.pdf`, `USB2LT48_XP Render3D.png` | Schematic and 3D picture |
 
-The Gerbers, drill files, BOM, placement file, schematic PDF and 3D picture
-of this version are not exported yet.
+The Gerbers, drill files, BOM and placement file of this version are not
+exported yet.
 
 The [emulator board](../emulator_board/README.md) is for testing this one.
