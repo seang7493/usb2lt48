@@ -36,7 +36,8 @@ section 5.
 | `Schematic.pdf`, `Render3D.png` | Schematic and 3D picture |
 | `USB2LT48-1V0-250411.zip` | Gerbers, drill files and BOM for ordering |
 | `USB2LT48-*.gbr`, `USB2LT48-*.drl` | The Gerbers and drill files on their own |
-| `USB2LT48.csv` | BOM |
+| `USB2LT48 BOM.csv` | BOM with manufacturers and part numbers, for ordering (not in the zip) |
+| `USB2LT48.csv` | The original BOM, as in the zip |
 | `USB2LT48-top.pos`, `USB2LT48-bottom.pos` | Placement files |
 
 The board can also be ordered from a PCBWay shared project: see

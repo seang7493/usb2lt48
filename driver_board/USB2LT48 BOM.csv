@@ -1,0 +1,8 @@
+"Reference","Qty","Value","Manufacturer","Manufacturer Part Number","Description","Package","DNP"
+"C1,C2,C3","3","100n X7R 25V","KEMET","C0805C104K5RACTU","Capacitor MLCC 100 nF 50 V X7R 10%","0805 (2012 metric)",""
+"C4","1","1u X7R 25V","KEMET","C0805C105K3RACTU","Capacitor MLCC 1 uF 25 V X7R 10%","0805 (2012 metric)",""
+"J1","1","ITT Cannon ZDB25P","ITT Cannon","ZDB25P","D-sub plug 25-way solder cup","DB25 board edge",""
+"J2","1","ITT Cannon ZDB25S","ITT Cannon","ZDB25S","D-sub socket 25-way solder cup","DB25 board edge",""
+"R1,R2,R3,R4","4","100K","Yageo","RC0805FR-07100KL","Resistor thick film 100 kohm 1% 0.125 W","0805 (2012 metric)",""
+"U1,U2","2","74LVC07APW","Nexperia","74LVC07APW,118","Hex buffer open drain","TSSOP14",""
+"U3","1","74LVC02APW","Nexperia","74LVC02APW,118","Quad 2-input NOR","TSSOP14",""
