@@ -34,6 +34,10 @@ The logic and the reasons for it are in the
 | J1, DB25 plug | the USB2LPT adapter |
 | J2, DB25 socket | the 48XP |
 
+The round pads TP1 (next to J2) and TP2 (next to J1) are for grounding the
+connectors' metal shells: solder a short wire from the pad to the shell.
+TP3 is a second one for J2. No part is fitted there. The holes are 0.7 mm.
+
 ## R8 or R9: never both
 
 R8 and R9 choose when nWrite goes low. Fit **one** of them (100R). With
@@ -56,7 +60,7 @@ it off.
 | `USB2LT48_XP-*.gbr`, `USB2LT48_XP-*.drl`, `USB2LT48_XP-job.gbrjob` | Gerbers, drill files and Gerber job file |
 | `USB2LT48_XP BOM.csv` | BOM with manufacturers and part numbers, for ordering |
 | `USB2LT48_XP.csv` | BOM as KiCad exports it |
-| `USB2LT48_XP-all.pos` | Placement file (without R9) |
+| `USB2LT48_XP-all.pos` | Placement file (without R9 and the shell pads) |
 | `USB2LT48_XP 39x39mm 20261226.zip` | The files for the board maker |
 
 Order the board 1.6 mm thick: the connectors straddle its edge. The zip does
@@ -73,6 +77,7 @@ The [emulator board](../emulator_board/README.md) is for testing this one.
 - The FX2's pin 16 is now nInitSel, active low: low pulls both strobes
   low, and with RnW_DnA high also nInit.
 - New parts: U7 (74LVC32A), U9 (74LVC1G02), Q6, R17 and R18.
+- Added pads for grounding the connector shells (TP1 to TP3).
 
 **20261222**
 
