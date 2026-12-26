@@ -1024,7 +1024,7 @@ can hang until the adapter is unplugged.
      edge. The zips don't state the thickness: it goes on the order
      form. The connector pads are 0.25 mm from the board edge on purpose
      (`.kicad_dru`). R9 is set to stay out of the
-     XP board's placement file. Each board folder has a README.
+     XP board's placement file, like its shell pads. Each board folder has a README.
    - **Detailed BOMs for all three boards** (2026-12-26): `<board> BOM.csv`
      beside KiCad's `<board>.csv`, with manufacturer and orderable part
      number. Owner's makers: Nexperia (ICs, MOSFETs), ITT Cannon (D-subs),
@@ -1086,8 +1086,15 @@ can hang until the adapter is unplugged.
      nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
      on purpose (owner: one small gate, enough capacitors around it). U9 is
      a 74LVC1G02GW (SOT353, pinout checked in Nexperia's datasheet).
-     Manufacturing files exported and checked 2026-12-26: ready to order.
-     The BOM in the zip is the detailed one (below). **The emulator board
+     **Shell ground pads** (owner, 2026-12-26): TP1 and TP3 beside J2, TP2
+     beside J1, plated 0.7 mm holes on GND1, to ground the connector
+     shells with a short hand-soldered wire. Not parts: marked DNP and
+     kept out of the BOM and the placement file.
+     Manufacturing files exported again with the pads and checked against
+     the saved board 2026-12-26, zip rebuilt: ready to order (a zip of the
+     same name from before `d8323b6` lacks the pads).
+     The BOM in the zip is the detailed one (above). The LT48's board and
+     the emulator board have no shell pads. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".
