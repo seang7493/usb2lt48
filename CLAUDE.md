@@ -1062,13 +1062,17 @@ can hang until the adapter is unplugged.
    - **The new XP board** (owner, 2026-12-24): KiCad project
      `driver_board_xp2/` (`USB2LT48_XP2`), kept out of the repository for
      now (ignored in `.git/info/exclude`, so git does not back it up).
-     Schematic checked, no layout yet (its PCB file is the old board's).
+     Schematic checked; laid out and routed, checked 2026-12-26: matches
+     the schematic, nothing unconnected, no DRC errors. Not simulated,
+     ordered or built.
      Pin 16 is **nInitSel, active low** (the stock firmware idles it
      high): low pulls both strobes low, and RnW_DnA high then also pulls
      nInit low, so the software's staged reset works. Q6 holds nInit off
      while the board powers up: a FET on purpose, a gate could glitch.
-     nInitSel high and RnW_DnA low before PD1. To do: footprints for U7
-     and U9, a 100 nF for U9, the title block. **The emulator board
+     nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
+     on purpose (owner: one small gate, enough capacitors around it). To
+     do: delete the doubled ground via at (155.71, 110.30), the title
+     block (still the old board's), manufacturing files. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".

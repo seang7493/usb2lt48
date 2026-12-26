@@ -867,8 +867,8 @@ order that board.**
 
 **The new reset circuit (owner's design, 2026-12-24; netlist checked by
 us, not simulated or built).** It is in a new version of the schematic,
-`USB2LT48_XP2`, kept out of the repository until it is ready; no layout
-yet. Pin 16 is now **active low** (owner): the stock firmware drives it
+`USB2LT48_XP2`, kept out of the repository until it is ready; laid out
+and routed since 2026-12-26. Pin 16 is now **active low** (owner): the stock firmware drives it
 high, a PC port's idle level, and that must mean "no reset". Its net on
 the FX2 side is **nInitSel**; Init is an internal net, nInit the 48XP's
 line.
