@@ -5,11 +5,24 @@ USB2LPT 1.7 adapter and the programmer. The 48XP uses the parallel port
 differently from the LabTool-48 (LT48), so the
 [LT48's driver board](../driver_board/README.md) does not fit it.
 
-**Status:** designed, not tested. **USB2LT48 does not support the 48XP**:
-there is no firmware for this board yet, and nobody has tried it on a
-48XP. Don't build it expecting a working programmer.
+**Status:** designed (version 20261226), not built or
+tested. **USB2LT48 does not support the 48XP**: there is no firmware for
+this board yet, and nobody has tried it on a 48XP. Don't build it expecting
+a working programmer.
 
-![The 48XP driver board, 3D picture](USB2LT48_XP.png)
+## The first version cannot reset a 48XP
+
+**Don't build a board, or use files, dated before 20261226** (the date is
+printed on the board). A test on a real 48XP showed that its reset needs
+both strobes and nInit (pins 14, 17 and 16) low together, and the first
+version could not pull both strobes low at once. Changed since then:
+
+- The FX2's pin 16 is now **nInitSel, active low**: low pulls both strobes
+  low, and with RnW_DnA high also nInit.
+- New parts: U7 (74LVC32A), U9 (74LVC1G02), Q6, R17 and R18.
+
+The first version was never built. It is kept in git under the tag
+`xp-board-20261222`.
 
 ## What it does
 
@@ -41,18 +54,16 @@ both, two outputs drive against each other.
 | R8 (JW1, the default) | for the whole write phase |
 | R9 (JWS) | only during a write strobe |
 
-R9 is marked `D.N.P.` (do not populate), but is still listed in the BOM
-and the placement file: tell an assembly house to leave it off.
+R9 is marked `D.N.P.` (do not populate): tell an assembly house to leave
+it off.
 
 ## Files
 
 | File | Contents |
 |---|---|
 | `USB2LT48_XP.kicad_*` | KiCad project |
-| `USB2LT48_XP Schematic.pdf`, `USB2LT48_XP.png` | Schematic and 3D picture |
-| `USB2LT48_XP-*.gbr`, `USB2LT48_XP-*.drl` | Gerbers and drill files |
-| `USB2LT48_XP.csv` | BOM |
-| `USB2LT48_XP-all.pos` | Placement file |
-| `USB2LT48_XP 39x39mm 20261222.zip` | The files for the board maker |
+
+The Gerbers, drill files, BOM, placement file, schematic PDF and 3D picture
+of this version are not exported yet.
 
 The [emulator board](../emulator_board/README.md) is for testing this one.

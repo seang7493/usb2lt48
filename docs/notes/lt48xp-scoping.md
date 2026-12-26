@@ -859,16 +859,16 @@ What it shows:
   test: the reset does not clear the 48XP's reply latch. The next reply
   was the new echo's 5Ah.
 
-**The first XP board (`driver_board_xp/`, December 22) cannot make this
-reset.** RnW_DnA steers the one strobe to nAStrb or to nDStrb, so the two
+**The first XP board (December 22, git tag `xp-board-20261222`) cannot make
+this reset.** RnW_DnA steers the one strobe to nAStrb or to nDStrb, so the two
 are never low together. The decision of 2026-12-23 to leave the board as
 it is rested on nInit alone being enough, and no longer holds. **Don't
 order that board.**
 
 **The new reset circuit (owner's design, 2026-12-24; netlist checked by
-us, not simulated or built).** It is in a new version of the schematic,
-`USB2LT48_XP2`, kept out of the repository until it is ready; laid out
-and routed since 2026-12-26. Pin 16 is now **active low** (owner): the stock firmware drives it
+us, not simulated or built).** It is in the new version of the board, which
+replaced the first one in `driver_board_xp/` on 2026-12-26, laid out and
+routed. Pin 16 is now **active low** (owner): the stock firmware drives it
 high, a PC port's idle level, and that must mean "no reset". Its net on
 the FX2 side is **nInitSel**; Init is an internal net, nInit the 48XP's
 line.
@@ -1656,7 +1656,7 @@ section 4, footnotes 3 and 4). Ours, calculated, not measured:
 
 **Changed on 2026-12-24** by the new reset circuit ("The reset sequence
 and the XP board", above). The rest of this section describes the first
-board (`driver_board_xp/`). On the new one pin 16 is nInitSel, active low
+board (git tag `xp-board-20261222`). On the new one pin 16 is nInitSel, active low
 (rests high); nStb, nWOE, iAS and iDS are made by a 74LVC32A and the
 74LVC00A; nInit is driven from Init, which Q6 holds low. So where the
 sequences below say "Init low", the new board needs **nInitSel high and

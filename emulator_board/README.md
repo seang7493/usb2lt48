@@ -7,7 +7,10 @@ programmer.
 
 It imitates only the 48XP's parallel port. It cannot program chips.
 
-**Status:** designed, not built. Its firmware is not written.
+**Status:** designed, not built. Its firmware is not written. **Don't
+order this version:** pin 16 of J1 is not connected, and the current 48XP
+driver board (20261226) needs it held high. Left open, that board pulls both
+strobes low.
 
 ![The emulator board, 3D picture](emulator_board%20Render3D.png)
 

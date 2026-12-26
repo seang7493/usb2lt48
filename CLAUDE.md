@@ -1017,14 +1017,13 @@ can hang until the adapter is unplugged.
      against the saved boards, committed): Gerbers, drill files, BOM,
      placement file, and a zip of them for the board maker in each
      board's folder; not yet ordered. **Both need redoing** for the reset
-     change (2026-12-24, below). The D-subs have real part numbers
+     change (2026-12-24, below); the XP board's old ones are deleted. The D-subs have real part numbers
      (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
      are expected, but must be solder cup, to straddle the 1.6 mm board
      edge. The zips don't state the thickness: it goes on the order
      form. The connector pads are 0.25 mm from the board edge on purpose
-     (`.kicad_dru`). **R9 is still in the XP board's placement file**
-     (DNP only in the BOM): tell an assembler "R9 not fitted", or export
-     it again without DNP parts. Each board folder has a README.
+     (`.kicad_dru`). Export the XP board's placement file
+     without DNP parts, or R9 is in it. Each board folder has a README.
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K
@@ -1052,27 +1051,29 @@ can hang until the adapter is unplugged.
      order, nWrite high; no single pin or pair does it. The same run
      confirmed nWait's levels (high while a strobe is low; timing not
      measured) and echo and reads in byte mode. The first XP board
-     (`driver_board_xp/`) cannot pull both strobes low: **don't order
+     (tag `xp-board-20261222`) cannot pull both strobes low: **don't order
      it.**
    - **Draft interface spec** (2026-12-24): `docs/specs/LabTool-48XP to PC
      Parallel Interface Specification (draft).md`, 0.1. Every statement is
      marked C (confirmed on a 48XP), S (seen from the software), D
      (described) or A (assumed); no timing yet. New facts about the
      interface go there.
-   - **The new XP board** (owner, 2026-12-24): KiCad project
-     `driver_board_xp2/` (`USB2LT48_XP2`), kept out of the repository for
-     now (ignored in `.git/info/exclude`, so git does not back it up).
+   - **The new XP board** (owner, 2026-12-24): replaced the first one in
+     `driver_board_xp/` on 2026-12-26, under the same name (`USB2LT48_XP`,
+     rev 20261226). It was drawn as `driver_board_xp2/`, which may still be
+     on the owner's PC, ignored by git: no longer the current copy.
      Schematic checked; laid out and routed, checked 2026-12-26: matches
      the schematic, nothing unconnected, no DRC errors. Not simulated,
-     ordered or built.
+     ordered or built. `Custom_Symbols.kicad_sym` (edited KiCad library
+     symbols) stays out of git: the schematic embeds what it uses.
      Pin 16 is **nInitSel, active low** (the stock firmware idles it
      high): low pulls both strobes low, and RnW_DnA high then also pulls
      nInit low, so the software's staged reset works. Q6 holds nInit off
      while the board powers up: a FET on purpose, a gate could glitch.
      nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
      on purpose (owner: one small gate, enough capacitors around it). To
-     do: delete the doubled ground via at (155.71, 110.30), the title
-     block (still the old board's), manufacturing files. **The emulator board
+     do: manufacturing files, schematic PDF and 3D picture, then the file
+     table and picture in its README. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".
