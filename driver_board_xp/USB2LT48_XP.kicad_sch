@@ -15780,7 +15780,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "74LVC1G02"
+		(property "Value" "74LVC1G02GW"
 			(at 62.23 171.45 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -19972,7 +19972,7 @@
 				)
 			)
 		)
-		(property "Value" "74LVC1G02"
+		(property "Value" "74LVC1G02GW"
 			(at 186.69 67.31 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -20436,7 +20436,7 @@
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp yes)
 		(fields_autoplaced yes)
 		(uuid "a4e5e4de-038e-4a1e-9d1d-5e6f256a3b78")

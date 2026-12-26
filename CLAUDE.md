@@ -1013,17 +1013,18 @@ can hang until the adapter is unplugged.
      the board, flattened: KiCad 10 saves it with stray alpha).
      `*.kicad_pro.lck` ignored (KiCad's lock files only hold host and
      user name).
-   - **Manufacturing files** (2026-12-22, owner; both boards, checked
-     against the saved boards, committed): Gerbers, drill files, BOM,
-     placement file, and a zip of them for the board maker in each
-     board's folder; not yet ordered. **Both need redoing** for the reset
-     change (2026-12-24, below); the XP board's old ones are deleted. The D-subs have real part numbers
+   - **Manufacturing files** (owner; checked against the saved boards,
+     committed): Gerbers, drill files, BOM, placement file, and a zip of
+     them for the board maker in each board's folder; not yet ordered.
+     The XP board's are of 2026-12-26, for the new version; **the emulator
+     board's (2026-12-22) need redoing** once J1 pin 16 has its GPIO
+     (below). The D-subs have real part numbers
      (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
      are expected, but must be solder cup, to straddle the 1.6 mm board
      edge. The zips don't state the thickness: it goes on the order
      form. The connector pads are 0.25 mm from the board edge on purpose
-     (`.kicad_dru`). Export the XP board's placement file
-     without DNP parts, or R9 is in it. Each board folder has a README.
+     (`.kicad_dru`). R9 is set to stay out of the
+     XP board's placement file. Each board folder has a README.
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K
@@ -1071,8 +1072,9 @@ can hang until the adapter is unplugged.
      nInit low, so the software's staged reset works. Q6 holds nInit off
      while the board powers up: a FET on purpose, a gate could glitch.
      nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
-     on purpose (owner: one small gate, enough capacitors around it). To
-     do: manufacturing files, then the file table in its README. **The emulator board
+     on purpose (owner: one small gate, enough capacitors around it). U9 is
+     a 74LVC1G02GW (SOT353, pinout checked in Nexperia's datasheet).
+     Manufacturing files exported and checked 2026-12-26: ready to order. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".
