@@ -1074,7 +1074,9 @@ can hang until the adapter is unplugged.
      nInitSel high and RnW_DnA low before PD1. U9 has no 100 nF of its own
      on purpose (owner: one small gate, enough capacitors around it). U9 is
      a 74LVC1G02GW (SOT353, pinout checked in Nexperia's datasheet).
-     Manufacturing files exported and checked 2026-12-26: ready to order. **The emulator board
+     Manufacturing files exported and checked 2026-12-26: ready to order.
+     `USB2LT48_XP BOM.csv` (part numbers, by hand) is the BOM in the zip;
+     KiCad's export `USB2LT48_XP.csv` does not update it. **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".

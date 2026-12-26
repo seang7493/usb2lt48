@@ -66,7 +66,8 @@ it off.
 | `USB2LT48_XP.kicad_*` | KiCad project |
 | `USB2LT48_XP Schematic.pdf`, `USB2LT48_XP Render3D.png` | Schematic and 3D picture |
 | `USB2LT48_XP-*.gbr`, `USB2LT48_XP-*.drl`, `USB2LT48_XP-job.gbrjob` | Gerbers, drill files and Gerber job file |
-| `USB2LT48_XP.csv` | BOM |
+| `USB2LT48_XP BOM.csv` | BOM with manufacturers and part numbers, for ordering |
+| `USB2LT48_XP.csv` | BOM as KiCad exports it |
 | `USB2LT48_XP-all.pos` | Placement file (without R9) |
 | `USB2LT48_XP 39x39mm 20261226.zip` | The files for the board maker |
 
