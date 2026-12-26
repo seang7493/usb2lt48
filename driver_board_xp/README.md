@@ -1,30 +1,17 @@
 # 48XP driver board (USB2LT48_XP)
 
 An experimental driver board for the LabTool-48XP, to go between the
-USB2LPT 1.7 adapter and the programmer. The 48XP uses the parallel port
-differently from the LabTool-48 (LT48), so the
-[LT48's driver board](../driver_board/README.md) does not fit it.
+USB2LPT 1.7 adapter and the programmer. The current version is
+**20261226**; the date is printed on the board.
 
-**Status:** designed (version 20261226), not built or
-tested. **USB2LT48 does not support the 48XP**: there is no firmware for
-this board yet, and nobody has tried it on a 48XP. Don't build it expecting
-a working programmer.
+The 48XP uses the parallel port differently from the LabTool-48 (LT48), so
+the [LT48's driver board](../driver_board/README.md) does not fit it.
+
+**Status:** designed, not built or tested. **USB2LT48 does not support the
+48XP**: there is no firmware for this board yet, and nobody has tried it on
+a 48XP. Don't build it expecting a working programmer.
 
 ![The 48XP driver board, 3D picture](USB2LT48_XP%20Render3D.png)
-
-## The first version cannot reset a 48XP
-
-**Don't build a board, or use files, dated before 20261226** (the date is
-printed on the board). A test on a real 48XP showed that its reset needs
-both strobes and nInit (pins 14, 17 and 16) low together, and the first
-version could not pull both strobes low at once. Changed since then:
-
-- The FX2's pin 16 is now **nInitSel, active low**: low pulls both strobes
-  low, and with RnW_DnA high also nInit.
-- New parts: U7 (74LVC32A), U9 (74LVC1G02), Q6, R17 and R18.
-
-The first version was never built. It is kept in git under the tag
-`xp-board-20261222`.
 
 ## What it does
 
@@ -32,6 +19,7 @@ The first version was never built. It is kept in git under the tag
   through 74LVC06A open-drain drivers and a 74LVC541A read buffer.
 - Makes the 48XP's address strobe, data strobe and nWrite from three
   lines of the adapter: strobe, output enable and direction.
+- Resets the 48XP, by pulling both strobes and nInit low together.
 - Holds the strobes off while the board's power is switched.
 - Lets the firmware detect the board and a powered 48XP before it
   switches the board on, as on the LT48's board. The adapter powers it.
@@ -75,3 +63,19 @@ Order the board 1.6 mm thick: the connectors straddle its edge. The zip does
 not say so.
 
 The [emulator board](../emulator_board/README.md) is for testing this one.
+
+## Change log
+
+**20261226** (current)
+
+- Added the 48XP's reset. A test on a real 48XP showed that it needs
+  both strobes and nInit (pins 14, 17 and 16) low together.
+- The FX2's pin 16 is now nInitSel, active low: low pulls both strobes
+  low, and with RnW_DnA high also nInit.
+- New parts: U7 (74LVC32A), U9 (74LVC1G02), Q6, R17 and R18.
+
+**20261222**
+
+- First design, never built. Replaced by 20261226 because it could not
+  pull both strobes low at once. Its files are in git under the tag
+  `xp-board-20261222`.
