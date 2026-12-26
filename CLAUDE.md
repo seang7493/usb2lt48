@@ -1025,6 +1025,18 @@ can hang until the adapter is unplugged.
      form. The connector pads are 0.25 mm from the board edge on purpose
      (`.kicad_dru`). R9 is set to stay out of the
      XP board's placement file. Each board folder has a README.
+   - **Detailed BOMs for all three boards** (2026-12-26): `<board> BOM.csv`
+     beside KiCad's `<board>.csv`, with manufacturer and orderable part
+     number. Owner's makers: Nexperia (ICs, MOSFETs), ITT Cannon (D-subs),
+     Yageo 1 % thick film, KEMET. Written by hand: a changed part means
+     updating it and the zip too. Only the XP board's zip has it; the
+     emulator board's gets it when its files are redone; the LT48 board's
+     release zip stays as built. Sizes are written "0603 (1608 metric)", as
+     Excel drops a leading zero. The module is the RP2350-Plus-M (4 MB, pin
+     headers fitted). The LT48 board's schematic still calls U1/U2 74LCX07
+     and U3 SN74LVC02APWR; its BOMs have the right parts (74LVC07APW,
+     74LVC02APW). Stock not checked for an order: 74LVC06APW and ZDE9P
+     had conflicting active/discontinued listings.
    - Decided 2026-12-14/15 (owner; scoping note, net names as in the
      schematic): **pin 1 nStb_nReset and pin 14 nOE, both active low**
      (rest high; the strobe stays on pin 1, where the detection 100K
@@ -1075,8 +1087,7 @@ can hang until the adapter is unplugged.
      on purpose (owner: one small gate, enough capacitors around it). U9 is
      a 74LVC1G02GW (SOT353, pinout checked in Nexperia's datasheet).
      Manufacturing files exported and checked 2026-12-26: ready to order.
-     `USB2LT48_XP BOM.csv` (part numbers, by hand) is the BOM in the zip;
-     KiCad's export `USB2LT48_XP.csv` does not update it. **The emulator board
+     The BOM in the zip is the detailed one (below). **The emulator board
      needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
      ordered: the owner wants it to play either end of the link. Scoping
      note, "The reset sequence and the XP board".
