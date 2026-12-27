@@ -1168,6 +1168,8 @@ can hang until the adapter is unplugged.
        `emulator_board/xp_afe/`, a KiCad project and manufacturing files
        each, one README. Same reference designators, circuit and layout;
        checked against the combined board, zips built: ready to order.
-       The breakaway version is the tag `emulator-board-20261227`, with
-       its manufacturing files, for another board maker; later fixes
-       don't reach it.
+       Two equivalent forms, each tagged with its manufacturing files:
+       `emulator-board-20261227-split` (two PCBs, the current files) and
+       `emulator-board-20261227` (one PCB with breakaway tabs, for
+       another board maker; later fixes don't reach it). Table in the
+       README, "Two ways to order it".

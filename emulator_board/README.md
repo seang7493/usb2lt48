@@ -93,14 +93,29 @@ folder:
 The PCB must be 1.6 mm thick, as the connectors straddle its edge. The
 files don't say so: give it with the order.
 
+## Two ways to order it
+
+Version 20261227 exists in two forms. They are **electrically the same**:
+the same parts, reference designators, connections and tracks. Order
+whichever your board maker charges less for.
+
+| | Two separate PCBs | One PCB with breakaway tabs |
+|---|---|---|
+| Git tag | [`emulator-board-20261227-split`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227-split/emulator_board) | [`emulator-board-20261227`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227/emulator_board) |
+| Zips for the board maker | `emulator_rp2350_62x51mm_20261227.zip` and `emulator_xp_afe_56x51mm_20261227.zip` | `emulator_board_120x51mm_20261227.zip` |
+| Size | 61.8 x 51 mm and 56 x 51 mm | 119.8 x 51 mm; snap it apart along the tabs |
+
+They differ only in the board outline: the breakaway form has a slot and
+two perforated tabs between the boards. The files in this folder are the
+two separate PCBs. Later changes are made only to those, so the breakaway
+form stays at version 20261227.
+
 ## Change log
 
 - **20261227, two PCBs:** the same circuit and layout, cut into two boards,
   because board makers may charge much more for breakaway tabs.
-- **20261227, one PCB:** both boards joined by breakaway tabs, with
-  manufacturing files, is kept under the tag
-  [`emulator-board-20261227`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227/emulator_board).
-  J1 pin 16 (nInitSel) is driven by GP27. The current 48XP
-  driver board needs it held high, or it pulls both strobes low. Ground
-  pads for the connector shells. The GP27 probe point is gone.
+- **20261227, one PCB:** both boards joined by breakaway tabs. J1 pin 16
+  (nInitSel) is driven by GP27: the current 48XP driver board needs it
+  held high, or it pulls both strobes low. Ground pads for the connector
+  shells. The GP27 probe point is gone.
 - **20261222:** first version. Don't order it: J1 pin 16 is not connected.
