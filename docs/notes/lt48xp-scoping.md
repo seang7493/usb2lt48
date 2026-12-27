@@ -2401,9 +2401,9 @@ bought or tried):
 - Plug it and the FX2 adapter into the same PC; their grounds also meet
   at DB25 pin 18.
 
-**The emulator board** (owner, 2026-12-21; KiCad project in
-`emulator_board/`, laid out, not built): the RP2350-Plus and the
-48XP's front end, for use with the second XP board. GP0..GP12 are as
+**The emulator board** (owner, 2026-12-21; two KiCad projects in
+`emulator_board/`, laid out, not built; one PCB with breakaway tabs until
+2026-12-27): the RP2350-Plus and the 48XP's front end, for use with the second XP board. GP0..GP12 are as
 in the map above; the rest:
 
 | GPIO | Signal | Second XP board, FX2 side | Direction (from the RP2350) |

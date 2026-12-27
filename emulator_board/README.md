@@ -7,12 +7,10 @@ programmer.
 
 It imitates only the 48XP's parallel port. It cannot program chips.
 
-**Status:** being split into two separate PCBs. The two KiCad projects
-here still hold both boards, so **don't order from them yet**. Version
-20261227, both boards on one PCB joined by breakaway tabs, is complete and
-has its manufacturing files: see the tag
-[`emulator-board-20261227`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227/emulator_board).
-Nothing has been built, and the firmware is not written.
+It is two separate PCBs, joined by a cable.
+
+**Current version: 20261227**, both boards. The design is complete, but
+nothing has been built, and the firmware is not written.
 
 ## The two boards
 
@@ -20,6 +18,14 @@ Nothing has been built, and the firmware is not written.
 |---|---|
 | **RP2350** (`rp2350/`) | Carries a Waveshare RP2350-Plus module (Raspberry Pi Pico 2 pinout), which plays the 48XP: it answers the strobes and records what it sees. Probe points for GP28 and ground. |
 | **XP_AFE** (`xp_afe/`) | The 48XP's analogue front end: series resistors, capacitors and 1K pull-ups to 5 V on the parallel port lines, with a test point on each side of every series resistor. |
+
+The RP2350 board:
+
+![The RP2350 board, 3D picture](rp2350/rp2350%20Render3D.png)
+
+The XP_AFE board:
+
+![The XP_AFE board, 3D picture](xp_afe/xp_afe%20Render3D.png)
 
 ## How it is connected
 
@@ -71,15 +77,30 @@ The GPIO assignment, and what the firmware must do, are in the
 
 ## Files
 
+`rp2350/` and `xp_afe/` hold the same set of files, named after the
+folder:
+
 | File | Contents |
 |---|---|
-| `rp2350/rp2350.kicad_*` | KiCad project of the RP2350 board |
-| `xp_afe/xp_afe.kicad_*` | KiCad project of the XP_AFE board |
+| `*.kicad_*` | KiCad project |
+| `* Schematic.pdf`, `* Render3D.png` | Schematic and 3D picture |
+| `*.gbr`, `*.drl`, `*-job.gbrjob` | Gerbers, drill files and Gerber job file |
+| `* BOM.csv` | BOM with manufacturers and part numbers, for ordering |
+| `rp2350.csv`, `xp_afe.csv` | BOM as KiCad exports it |
+| `*-all.pos` | Placement file (without the test points and shell pads) |
+| `emulator_rp2350_62x51mm_20261227.zip`, `emulator_xp_afe_56x51mm_20261227.zip` | The files for the board maker |
+
+The PCB must be 1.6 mm thick, as the connectors straddle its edge. The
+files don't say so: give it with the order.
 
 ## Change log
 
-- **20261227:** J1 pin 16 (nInitSel) is driven by GP27. The current 48XP
+- **20261227, two PCBs:** the same circuit and layout, cut into two boards,
+  because board makers may charge much more for breakaway tabs.
+- **20261227, one PCB:** both boards joined by breakaway tabs, with
+  manufacturing files, is kept under the tag
+  [`emulator-board-20261227`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227/emulator_board).
+  J1 pin 16 (nInitSel) is driven by GP27. The current 48XP
   driver board needs it held high, or it pulls both strobes low. Ground
   pads for the connector shells. The GP27 probe point is gone.
-  The last version with both boards on one PCB.
 - **20261222:** first version. Don't order it: J1 pin 16 is not connected.

@@ -1116,8 +1116,9 @@ can hang until the adapter is unplugged.
      Simulated Busy: INTRDY (GPIFREADYCFG bit 7) from the CPU, later
      RDY1; every wait on nWait needs a time limit. Register details are
      from memory of the TRM, to be checked.
-   - **Emulator board** (owner, 2026-12-21): KiCad 10 project in
-     `emulator_board/`, laid out, not yet ordered or built. A Waveshare
+   - **Emulator board** (owner, 2026-12-21): two KiCad 10
+     projects in `emulator_board/` (one until 2026-12-27), laid out, not
+     yet ordered or built. A Waveshare
      RP2350-Plus stands in for the 48XP, to test the XP board and its
      firmware before anyone with a 48XP is asked (scoping note, "A 48XP
      stand-in on an RP2350 board"). As for the XP board, Claude only
@@ -1158,10 +1159,11 @@ can hang until the adapter is unplugged.
        shell ground pads TP26, TP27, TP30..TP32, test points kept out of
        the placement file. Board and manufacturing files checked, zip
        rebuilt: ready to order.
-     - **To be split into two boards** (owner, 2026-12-27: PCBWay charges
-       much more for breakaway tabs; the projects are made, each still a
-       full copy, to be cut down): two KiCad projects,
-       `emulator_board/rp2350/` and `emulator_board/xp_afe/`, one README,
-       reference designators kept. The halves share no nets. The
-       breakaway version stays as tag `emulator-board-20261227`, with
-       its manufacturing files, for another board maker; later fixes don't reach it.
+     - **Split into two boards** (owner, 2026-12-27: PCBWay charges much
+       more for breakaway tabs): `emulator_board/rp2350/` and
+       `emulator_board/xp_afe/`, a KiCad project and manufacturing files
+       each, one README. Same reference designators, circuit and layout;
+       checked against the combined board, zips built: ready to order.
+       The breakaway version is the tag `emulator-board-20261227`, with
+       its manufacturing files, for another board maker; later fixes
+       don't reach it.

@@ -1,0 +1,9 @@
+### Footprint positions - created on 2026-12-27T10:23:57 ###
+### Printed by KiCad version 10.0.8
+## Unit = mm, Angle = deg.
+## Side : All
+# Ref     Val                    Package                                PosX       PosY       Rot  Side
+J1        ITT_Cannon_ZDB25S      DSUB-25_Socket_EdgeMount_P2.77mm   217.2900  -100.0000   90.0000  top
+J2        ITT_Cannon_ZDE9S       DSUB-9_Socket_EdgeMount_P2.77mm    199.5000   -76.4900  180.0000  top
+M1        Waveshare_RP2350-Plus  RaspberryPi_Pico_Common_THT        161.5000   -75.8700    0.0000  top
+## End

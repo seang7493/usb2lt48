@@ -1,0 +1,4 @@
+"Reference","Qty","Value","Manufacturer","Manufacturer Part Number","Description","Package","DNP"
+"J1","1","ITT Cannon ZDB25S","ITT Cannon","ZDB25S","D-sub socket 25-way solder cup","DB25 board edge",""
+"J2","1","ITT Cannon ZDE9S","ITT Cannon","ZDE9S","D-sub socket 9-way solder cup","DE9 board edge",""
+"M1","1","Waveshare RP2350-Plus","Waveshare","RP2350-Plus-M","RP2350 module 4 MB flash with pin headers","Pico module 2x20 pins",""
