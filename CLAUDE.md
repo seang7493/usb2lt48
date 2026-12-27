@@ -1159,8 +1159,9 @@ can hang until the adapter is unplugged.
        the placement file. Board and manufacturing files checked, zip
        rebuilt: ready to order.
      - **To be split into two boards** (owner, 2026-12-27: PCBWay charges
-       much more for breakaway tabs): two KiCad projects,
+       much more for breakaway tabs; the projects are made, each still a
+       full copy, to be cut down): two KiCad projects,
        `emulator_board/rp2350/` and `emulator_board/xp_afe/`, one README,
        reference designators kept. The halves share no nets. The
-       breakaway version stays as tag `emulator-board-20261227`, for
-       another board maker; later fixes don't reach it.
+       breakaway version stays as tag `emulator-board-20261227`, with
+       its manufacturing files, for another board maker; later fixes don't reach it.

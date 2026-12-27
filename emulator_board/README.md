@@ -7,20 +7,19 @@ programmer.
 
 It imitates only the 48XP's parallel port. It cannot program chips.
 
-**Current version: 20261227.** The design is complete, but the board has
-not been built. Its firmware is not written.
+**Status:** being split into two separate PCBs. The two KiCad projects
+here still hold both boards, so **don't order from them yet**. Version
+20261227, both boards on one PCB joined by breakaway tabs, is complete and
+has its manufacturing files: see the tag
+[`emulator-board-20261227`](https://github.com/seang7493/usb2lt48/tree/emulator-board-20261227/emulator_board).
+Nothing has been built, and the firmware is not written.
 
-![The emulator board, 3D picture](emulator_board%20Render3D.png)
+## The two boards
 
-## Two boards in one
-
-The PCB is two boards joined by breakaway tabs. The names are on the
-silkscreen:
-
-| Part | What it is |
+| Board | What it is |
 |---|---|
-| **emulator_board - RP2350** | Carries a Waveshare RP2350-Plus module (Raspberry Pi Pico 2 pinout), which plays the 48XP: it answers the strobes and records what it sees. Probe points for GP28 and ground. |
-| **emulator_board - XP_AFE** | The 48XP's analogue front end: series resistors, capacitors and 1K pull-ups to 5 V on the parallel port lines, with a test point on each side of every series resistor. |
+| **RP2350** (`rp2350/`) | Carries a Waveshare RP2350-Plus module (Raspberry Pi Pico 2 pinout), which plays the 48XP: it answers the strobes and records what it sees. Probe points for GP28 and ground. |
+| **XP_AFE** (`xp_afe/`) | The 48XP's analogue front end: series resistors, capacitors and 1K pull-ups to 5 V on the parallel port lines, with a test point on each side of every series resistor. |
 
 ## How it is connected
 
@@ -39,13 +38,13 @@ USB2LPT adapter
       J2 --- second 48XP driver board ------ J1
 ```
 
-| Connector | Part | Goes to |
+| Connector | Board | Goes to |
 |---|---|---|
 | J5, DB25 socket | XP_AFE | J2 of the driver board under test |
 | J3, DB25 plug | XP_AFE | J2 of the second driver board |
 | J1, DB25 socket | RP2350 | J1 of the second driver board |
 | J2, DE9 socket | RP2350 | J4 on the XP_AFE |
-| J4, DE9 plug | XP_AFE | J2 on the RP2350 part |
+| J4, DE9 plug | XP_AFE | J2 on the RP2350 board |
 
 The DE9 cable carries the strobes, nInit, nPresent, 5 V for the pull-ups
 and ground.
@@ -74,17 +73,13 @@ The GPIO assignment, and what the firmware must do, are in the
 
 | File | Contents |
 |---|---|
-| `emulator_board.kicad_*` | KiCad project |
-| `USB2LT48_emulator_board Schematic.pdf`, `emulator_board Render3D.png` | Schematic and 3D picture |
-| `emulator_board-*.gbr`, `emulator_board-*.drl` | Gerbers and drill files, both parts on one PCB |
-| `emulator_board BOM.csv` | BOM with manufacturers and part numbers, for ordering |
-| `emulator_board.csv` | BOM as KiCad exports it |
-| `emulator_board-all.pos` | Placement file (without the test points and shell pads) |
-| `emulator_board_120x51mm_20261227.zip` | The files for the board maker |
+| `rp2350/rp2350.kicad_*` | KiCad project of the RP2350 board |
+| `xp_afe/xp_afe.kicad_*` | KiCad project of the XP_AFE board |
 
 ## Change log
 
 - **20261227:** J1 pin 16 (nInitSel) is driven by GP27. The current 48XP
   driver board needs it held high, or it pulls both strobes low. Ground
   pads for the connector shells. The GP27 probe point is gone.
+  The last version with both boards on one PCB.
 - **20261222:** first version. Don't order it: J1 pin 16 is not connected.

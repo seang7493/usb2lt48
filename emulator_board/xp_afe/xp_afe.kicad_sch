@@ -13670,7 +13670,7 @@
 			(uuid "e160b7e4-7fac-431e-b6fb-e33d2d9ca910")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP2")
 					(unit 1)
@@ -13749,7 +13749,7 @@
 			(uuid "814f3501-d756-4cc5-a23b-f5bc5497bdca")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R6")
 					(unit 1)
@@ -13830,7 +13830,7 @@
 			(uuid "f90d8468-8806-46ac-9a7c-823a773d267e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C14")
 					(unit 1)
@@ -13911,7 +13911,7 @@
 			(uuid "e3651461-7493-41aa-915f-29621f4c4644")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP124")
 					(unit 1)
@@ -13990,7 +13990,7 @@
 			(uuid "0a244f86-ae59-4b1c-8de1-c7f9e13219af")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R13")
 					(unit 1)
@@ -14069,7 +14069,7 @@
 			(uuid "f212b0e7-38cc-4dcd-beba-a36232b23c64")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR035")
 					(unit 1)
@@ -14151,7 +14151,7 @@
 			(uuid "649283a9-3a40-4861-bef6-16fc6365fe36")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP9")
 					(unit 1)
@@ -14230,7 +14230,7 @@
 			(uuid "37643b1e-7011-43f5-81fd-0b89bc22431c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP32")
 					(unit 1)
@@ -14309,7 +14309,7 @@
 			(uuid "9387a293-1744-4904-af58-cf5a0e4a2565")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR026")
 					(unit 1)
@@ -14390,7 +14390,7 @@
 			(uuid "e80044d5-2cd2-4ec2-800e-fca6f90eaba7")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R108")
 					(unit 1)
@@ -14472,7 +14472,7 @@
 			(uuid "fbea14e2-c34f-4c82-9f72-d1d47e082249")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP24")
 					(unit 1)
@@ -14554,7 +14554,7 @@
 			(uuid "791c5cd0-6523-458d-a7d7-f77cd0c9bb29")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C101")
 					(unit 1)
@@ -14633,7 +14633,7 @@
 			(uuid "37643b1e-7011-43f5-81fd-0b89bc22431d")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP26")
 					(unit 1)
@@ -14782,7 +14782,7 @@
 			(uuid "b0dc1ec1-fa97-49e6-abe0-60aa3b9a5c76")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "J3")
 					(unit 1)
@@ -14861,7 +14861,7 @@
 			(uuid "c3d48264-9166-46af-baf8-705179ce4b22")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R3")
 					(unit 1)
@@ -14943,7 +14943,7 @@
 			(uuid "5a352e5c-3801-4849-a1f6-af8544694571")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP20")
 					(unit 1)
@@ -15022,7 +15022,7 @@
 			(uuid "e5067aee-0271-45b2-bdb1-ab0ba63b6428")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR022")
 					(unit 1)
@@ -15100,7 +15100,7 @@
 			(uuid "8f42401e-4480-4ded-abb1-48089e3c9fb5")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR03")
 					(unit 1)
@@ -15182,7 +15182,7 @@
 			(uuid "ac22c5a2-8990-4ecf-86bb-5a4ca5857ec4")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C9")
 					(unit 1)
@@ -15262,7 +15262,7 @@
 			(uuid "d4bcbe8e-70f0-492e-a8cb-170739d21d6d")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR034")
 					(unit 1)
@@ -15343,7 +15343,7 @@
 			(uuid "f2491313-3216-48b7-aa04-8cebcf0630e0")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP101")
 					(unit 1)
@@ -15425,7 +15425,7 @@
 			(uuid "5d2cb52f-f8c8-4dd7-9675-43f22af1aaaa")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C1")
 					(unit 1)
@@ -15506,7 +15506,7 @@
 			(uuid "75643f6e-ce1c-4e42-95be-e56f74e81794")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R113")
 					(unit 1)
@@ -15588,7 +15588,7 @@
 			(uuid "91b5e97e-55da-42bd-b318-39763016558a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP23")
 					(unit 1)
@@ -15669,7 +15669,7 @@
 			(uuid "9ba04b5e-0e3b-4aad-a5fd-89d604b3bb36")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R111")
 					(unit 1)
@@ -15748,7 +15748,7 @@
 			(uuid "8282fe07-bf5b-4174-8dea-c461f889dcba")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR019")
 					(unit 1)
@@ -15830,7 +15830,7 @@
 			(uuid "3d126c9e-b823-487c-88ac-f65ffc972c1a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP21")
 					(unit 1)
@@ -15908,7 +15908,7 @@
 			(uuid "b0704307-2c6b-44d2-bc7d-a6b70249b324")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR036")
 					(unit 1)
@@ -15990,7 +15990,7 @@
 			(uuid "4df40737-0a70-4ce3-84e1-b93f01013ff4")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP11")
 					(unit 1)
@@ -16072,7 +16072,7 @@
 			(uuid "f4f4b0cd-f2cf-4891-bc52-707e33d50351")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP14")
 					(unit 1)
@@ -16154,7 +16154,7 @@
 			(uuid "21752ec7-3786-440a-9f5c-cb8e5e6c26ad")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP4")
 					(unit 1)
@@ -16235,7 +16235,7 @@
 			(uuid "692992de-d46d-4096-b320-5d128560385d")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C5")
 					(unit 1)
@@ -16315,7 +16315,7 @@
 			(uuid "ccb6502d-0dc8-44fd-b274-fa19543155bf")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C18")
 					(unit 1)
@@ -16393,7 +16393,7 @@
 			(uuid "0d41e4c4-6c6b-4fa5-9a4e-91252adb1538")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR02")
 					(unit 1)
@@ -16472,7 +16472,7 @@
 			(uuid "fedd0068-b6b5-4ddd-9e40-ed36617b8090")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR038")
 					(unit 1)
@@ -16553,7 +16553,7 @@
 			(uuid "028c2047-d467-4ba2-9106-3bc5ef3e8188")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP108")
 					(unit 1)
@@ -16634,7 +16634,7 @@
 			(uuid "198bedaf-8dd2-4a9f-a7e5-529f35702d46")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C15")
 					(unit 1)
@@ -16713,7 +16713,7 @@
 			(uuid "79efd49c-9eb4-4a8e-8fd1-731a7b042f97")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R11")
 					(unit 1)
@@ -16794,7 +16794,7 @@
 			(uuid "d4b4621a-ba99-4d1b-89cd-0d27bee75660")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP122")
 					(unit 1)
@@ -16876,7 +16876,7 @@
 			(uuid "e389dda5-33b1-42e3-b7e4-7a46de585743")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C13")
 					(unit 1)
@@ -16957,7 +16957,7 @@
 			(uuid "28e39e21-aa75-4b12-95c1-bb45a6968a33")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R118")
 					(unit 1)
@@ -17038,7 +17038,7 @@
 			(uuid "69c68949-773e-4528-94f8-9c132d6d0efb")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R117")
 					(unit 1)
@@ -17120,7 +17120,7 @@
 			(uuid "227b5288-cff4-4af2-aa20-26bf3c92051a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP18")
 					(unit 1)
@@ -17202,7 +17202,7 @@
 			(uuid "e15b7c82-48e0-4ca2-bfa1-0a2ecbb0880d")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP22")
 					(unit 1)
@@ -17283,7 +17283,7 @@
 			(uuid "89053085-0bef-4c0f-86a1-f856344f9247")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP109")
 					(unit 1)
@@ -17362,7 +17362,7 @@
 			(uuid "b4433542-2023-4315-91e1-6f1ddcca5187")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR027")
 					(unit 1)
@@ -17444,7 +17444,7 @@
 			(uuid "7e00f653-8969-44d2-bd2e-a412c487a0b1")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP19")
 					(unit 1)
@@ -17525,7 +17525,7 @@
 			(uuid "a1d8314b-abc4-4fd9-a75c-858d13dfb2cb")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R103")
 					(unit 1)
@@ -17604,7 +17604,7 @@
 			(uuid "37643b1e-7011-43f5-81fd-0b89bc22431e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP30")
 					(unit 1)
@@ -17685,7 +17685,7 @@
 			(uuid "89ad269c-4193-47b4-947a-2db8fcbf8dbf")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C117")
 					(unit 1)
@@ -17766,7 +17766,7 @@
 			(uuid "0665b8e6-2f2f-44fa-819c-14dd9745c418")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP104")
 					(unit 1)
@@ -17845,7 +17845,7 @@
 			(uuid "0c2d7704-3cc4-43fb-bf45-e81671fce2be")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R12")
 					(unit 1)
@@ -17994,7 +17994,7 @@
 			(uuid "c6cd158e-6161-44cb-b6a3-bf21d05c152e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "J1")
 					(unit 1)
@@ -18073,7 +18073,7 @@
 			(uuid "6af07c7e-8b55-4d4c-8cee-66a865d699e0")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R15")
 					(unit 1)
@@ -18152,7 +18152,7 @@
 			(uuid "e346160d-903a-4cfc-8997-a5966af941dc")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R5")
 					(unit 1)
@@ -18233,7 +18233,7 @@
 			(uuid "dc4837ed-c7f4-4140-8c14-351f84bade44")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C17")
 					(unit 1)
@@ -18312,7 +18312,7 @@
 			(uuid "a13e28b0-ddf1-439e-916b-eb5363ac2314")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR015")
 					(unit 1)
@@ -18391,7 +18391,7 @@
 			(uuid "b42d597a-1f46-437e-8f8e-3a70d5403142")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR08")
 					(unit 1)
@@ -18473,7 +18473,7 @@
 			(uuid "14d4bcfc-9d2a-4ae8-9340-20cd8262a4b4")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP3")
 					(unit 1)
@@ -18622,7 +18622,7 @@
 			(uuid "e719c7d4-0619-4c73-9d2b-36072717dedc")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "J5")
 					(unit 1)
@@ -18703,7 +18703,7 @@
 			(uuid "7eee3e6f-a202-41dc-8692-3ecc8c81b243")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP1")
 					(unit 1)
@@ -18784,7 +18784,7 @@
 			(uuid "8d3f8844-23a4-4879-b26e-5dff6efb36bf")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP107")
 					(unit 1)
@@ -18866,7 +18866,7 @@
 			(uuid "b91a4529-13ba-4aaa-9ff6-77517cbfef11")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP7")
 					(unit 1)
@@ -18944,7 +18944,7 @@
 			(uuid "a6b1f012-961c-4d1d-91be-70c4a6578fbf")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR06")
 					(unit 1)
@@ -19025,7 +19025,7 @@
 			(uuid "29b01626-174c-459a-b124-ae389003f07c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP120")
 					(unit 1)
@@ -19104,7 +19104,7 @@
 			(uuid "b24148ff-5ab5-4e6f-b71e-1d87a144781e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR010")
 					(unit 1)
@@ -19186,7 +19186,7 @@
 			(uuid "a88de621-7f72-4ba2-9173-cf5731297de6")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP16")
 					(unit 1)
@@ -19267,7 +19267,7 @@
 			(uuid "f6187ccc-9c0f-4e4b-9600-7329c2f0f72b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C8")
 					(unit 1)
@@ -19346,7 +19346,7 @@
 			(uuid "6293bd5d-7572-43e8-92bd-df7023c7002a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR014")
 					(unit 1)
@@ -19425,7 +19425,7 @@
 			(uuid "230172df-b852-492f-9035-3feca6fc2d2e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R16")
 					(unit 1)
@@ -19504,7 +19504,7 @@
 			(uuid "26f95cb2-ffea-4069-8e65-e6e865b669c9")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R10")
 					(unit 1)
@@ -19583,7 +19583,7 @@
 			(uuid "f70782a0-2702-4952-9bbb-7cc4e27f8011")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR023")
 					(unit 1)
@@ -19661,7 +19661,7 @@
 			(uuid "e90a5991-7453-41d7-bfc6-3c02e7fc6ef7")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR017")
 					(unit 1)
@@ -19739,7 +19739,7 @@
 			(uuid "5b34d389-9903-4552-8c4e-68c386d53381")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR04")
 					(unit 1)
@@ -19820,7 +19820,7 @@
 			(uuid "cedae729-4532-47f0-9999-8f7594c38f03")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP102")
 					(unit 1)
@@ -19898,7 +19898,7 @@
 			(uuid "e90a5991-7453-41d7-bfc6-3c02e7fc6ef8")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR033")
 					(unit 1)
@@ -19980,7 +19980,7 @@
 			(uuid "b52eefed-a031-4725-8326-352809ad2171")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C12")
 					(unit 1)
@@ -20062,7 +20062,7 @@
 			(uuid "e7d07a37-6c41-426e-8bca-81d78c4cd76b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP10")
 					(unit 1)
@@ -20144,7 +20144,7 @@
 			(uuid "cfea08cf-595c-409c-8d3f-73ab76f8a908")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP25")
 					(unit 1)
@@ -20223,7 +20223,7 @@
 			(uuid "e7bfbc4f-1425-44f0-b8d7-1d82aa13eb2f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR024")
 					(unit 1)
@@ -20304,7 +20304,7 @@
 			(uuid "bccbbeb2-87e2-4b11-8362-f137a6c6b77b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP115")
 					(unit 1)
@@ -20383,7 +20383,7 @@
 			(uuid "5010af69-e1dd-4310-a8de-0cc6c1b12a92")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R14")
 					(unit 1)
@@ -20461,7 +20461,7 @@
 			(uuid "a73694ac-ed55-46c0-ac6f-4e4a5889a48e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR01")
 					(unit 1)
@@ -20540,7 +20540,7 @@
 			(uuid "05137abb-ed67-4464-a7ef-53681870c0c2")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR032")
 					(unit 1)
@@ -20621,7 +20621,7 @@
 			(uuid "9ad3be1c-81a9-4b8e-99a7-19dd3ac8b4b4")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R115")
 					(unit 1)
@@ -20703,7 +20703,7 @@
 			(uuid "d4574c90-7c4a-40d0-baee-39507390983c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP12")
 					(unit 1)
@@ -20784,7 +20784,7 @@
 			(uuid "152700b3-53d8-432d-81ca-95f6118ae718")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R105")
 					(unit 1)
@@ -20863,7 +20863,7 @@
 			(uuid "6056435e-6522-432e-b87f-be9f6f222347")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR029")
 					(unit 1)
@@ -20942,7 +20942,7 @@
 			(uuid "b0de51b4-62d4-4744-ac9d-04de54ee1871")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR031")
 					(unit 1)
@@ -21021,7 +21021,7 @@
 			(uuid "202ac04d-fd9e-4217-8efe-dad355256b9f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R9")
 					(unit 1)
@@ -21102,7 +21102,7 @@
 			(uuid "846067e5-eef9-4b96-b9db-b2d76dbfb8b2")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R102")
 					(unit 1)
@@ -21181,7 +21181,7 @@
 			(uuid "e8f2c2eb-a55e-45fc-81cd-075d9e9b4500")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR037")
 					(unit 1)
@@ -21262,7 +21262,7 @@
 			(uuid "9a4e0158-962e-4cfa-ad38-e97cad182efd")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP103")
 					(unit 1)
@@ -21343,7 +21343,7 @@
 			(uuid "13a82c6b-4739-41b3-9135-b35d25f7741b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C11")
 					(unit 1)
@@ -21422,7 +21422,7 @@
 			(uuid "4f0de264-e5ca-491e-bd7f-71efd790ddc2")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR030")
 					(unit 1)
@@ -21503,7 +21503,7 @@
 			(uuid "1bf883cc-2106-4c8e-a200-9e9b73bcdc88")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP119")
 					(unit 1)
@@ -21582,7 +21582,7 @@
 			(uuid "f65efde8-2d94-42e3-b50e-b62044e0c2e6")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR011")
 					(unit 1)
@@ -21663,7 +21663,7 @@
 			(uuid "8ec2461d-268a-438a-a2fc-bfe65229d287")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP106")
 					(unit 1)
@@ -21742,7 +21742,7 @@
 			(uuid "cf467aa4-cb57-427c-9e8e-0426f36303ae")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR018")
 					(unit 1)
@@ -21821,7 +21821,7 @@
 			(uuid "69f0e009-f2b7-4109-b14f-95ad09b855be")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR012")
 					(unit 1)
@@ -21902,7 +21902,7 @@
 			(uuid "6d6aaeb4-856f-423e-ae65-2c944445d190")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C16")
 					(unit 1)
@@ -22003,7 +22003,7 @@
 			(uuid "271e324e-81c6-4b03-b12c-c474e3a6595f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "J2")
 					(unit 1)
@@ -22082,7 +22082,7 @@
 			(uuid "e2385d4e-9d52-4da0-96e0-077db0958c72")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R4")
 					(unit 1)
@@ -22163,7 +22163,7 @@
 			(uuid "262930f8-83fd-4e20-8dda-d88be9a6b751")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R106")
 					(unit 1)
@@ -22245,7 +22245,7 @@
 			(uuid "00c38ccf-e41a-4d75-a1d4-79696329984a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP8")
 					(unit 1)
@@ -22327,7 +22327,7 @@
 			(uuid "48d78a3f-b040-4610-8bb5-a495eb2b3695")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP6")
 					(unit 1)
@@ -22408,7 +22408,7 @@
 			(uuid "ce28a1fc-41b3-48c3-9408-cd4a026caf70")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R116")
 					(unit 1)
@@ -22489,7 +22489,7 @@
 			(uuid "5e681f6e-da86-4cf6-8eb3-56ccba42b2d9")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP113")
 					(unit 1)
@@ -22570,7 +22570,7 @@
 			(uuid "de430f42-753e-4413-8f1f-97079c2c1ac0")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP112")
 					(unit 1)
@@ -22651,7 +22651,7 @@
 			(uuid "59433365-8cc7-4b31-9b87-21dc2e54a6c9")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R107")
 					(unit 1)
@@ -22729,7 +22729,7 @@
 			(uuid "e499ecaf-c437-4a68-b344-47e26813e301")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR016")
 					(unit 1)
@@ -22810,7 +22810,7 @@
 			(uuid "5785d14c-eeb0-4165-851c-a477f12d36cd")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP118")
 					(unit 1)
@@ -22888,7 +22888,7 @@
 			(uuid "e5067aee-0271-45b2-bdb1-ab0ba63b6429")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR09")
 					(unit 1)
@@ -22969,7 +22969,7 @@
 			(uuid "cce4fb7d-7c5c-4d99-89ef-68d8c2a13230")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C3")
 					(unit 1)
@@ -23050,7 +23050,7 @@
 			(uuid "2936657c-4b26-4209-921c-51db9a28e61e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP116")
 					(unit 1)
@@ -23128,7 +23128,7 @@
 			(uuid "e5067aee-0271-45b2-bdb1-ab0ba63b642a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR021")
 					(unit 1)
@@ -23209,7 +23209,7 @@
 			(uuid "d5c5275a-5c40-4db2-9b54-af193a065fa1")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP111")
 					(unit 1)
@@ -23403,7 +23403,7 @@
 			(uuid "b4684a53-e553-4675-b2c7-bc60789abad0")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "M1")
 					(unit 1)
@@ -23482,7 +23482,7 @@
 			(uuid "66174d56-090c-4869-85fb-ec2acfb5ae1c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R8")
 					(unit 1)
@@ -23561,7 +23561,7 @@
 			(uuid "ddb1e5ae-a247-4ed4-a10c-8b25ebc8ed44")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R2")
 					(unit 1)
@@ -23642,7 +23642,7 @@
 			(uuid "ee1f4c0b-59fc-46a1-83dc-3648d06f899a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R109")
 					(unit 1)
@@ -23721,7 +23721,7 @@
 			(uuid "a6f47b9f-b982-4403-9a56-ea5ae5d88fd2")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR025")
 					(unit 1)
@@ -23802,7 +23802,7 @@
 			(uuid "416f70c3-80c4-4c76-be87-5f1e5f95190c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R112")
 					(unit 1)
@@ -23884,7 +23884,7 @@
 			(uuid "6e35521c-a427-4b1e-83c9-72e417a1e9f5")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP5")
 					(unit 1)
@@ -23966,7 +23966,7 @@
 			(uuid "eb28daf2-5d48-4df5-b19b-f2d5c79d536c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C114")
 					(unit 1)
@@ -24047,7 +24047,7 @@
 			(uuid "2f736b4c-0a86-4f05-80ca-31ef2b6b2a38")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP117")
 					(unit 1)
@@ -24128,7 +24128,7 @@
 			(uuid "3033445e-c42e-4018-8024-a1678cb7d91b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C7")
 					(unit 1)
@@ -24207,7 +24207,7 @@
 			(uuid "c208c9ae-b132-4a66-a0e4-74f73bde224c")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR013")
 					(unit 1)
@@ -24289,7 +24289,7 @@
 			(uuid "d5909c3b-69d2-4553-ac66-93ec81c77fae")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP13")
 					(unit 1)
@@ -24370,7 +24370,7 @@
 			(uuid "2f0a42e6-76eb-402b-bf57-5cdc6e351b9e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP125")
 					(unit 1)
@@ -24449,7 +24449,7 @@
 			(uuid "33c39ca2-f3ce-4604-8042-dd471b208155")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP28")
 					(unit 1)
@@ -24530,7 +24530,7 @@
 			(uuid "9ebe04e1-2a5d-4734-a1e7-46f1d61bcc4b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R101")
 					(unit 1)
@@ -24611,7 +24611,7 @@
 			(uuid "a76bd50c-7334-41ad-9377-d844d7230dfc")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP110")
 					(unit 1)
@@ -24692,7 +24692,7 @@
 			(uuid "e98f40a1-d726-4b74-a835-fb2c6c71419b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C6")
 					(unit 1)
@@ -24773,7 +24773,7 @@
 			(uuid "de2802ad-676c-482b-8040-c0b7db4276be")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP121")
 					(unit 1)
@@ -24854,7 +24854,7 @@
 			(uuid "275043b8-85e3-4d5a-861e-646632f9459f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R114")
 					(unit 1)
@@ -24934,7 +24934,7 @@
 			(uuid "ccb6502d-0dc8-44fd-b274-fa19543155c0")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C19")
 					(unit 1)
@@ -25012,7 +25012,7 @@
 			(uuid "4a68565f-52be-4281-af96-a28d8f6c474a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR05")
 					(unit 1)
@@ -25091,7 +25091,7 @@
 			(uuid "39c3a823-38e8-4602-a71d-fe360ec8372b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR020")
 					(unit 1)
@@ -25172,7 +25172,7 @@
 			(uuid "0a7b7734-4da0-42a3-8fdd-3833ce91e23e")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP123")
 					(unit 1)
@@ -25251,7 +25251,7 @@
 			(uuid "ca312b80-d839-400c-8ac6-d75c19df88dc")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP29")
 					(unit 1)
@@ -25329,7 +25329,7 @@
 			(uuid "9426d4a9-5377-41c1-b044-5529e31a2972")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR07")
 					(unit 1)
@@ -25408,7 +25408,7 @@
 			(uuid "ba7fcbeb-34e0-429b-a707-4bac96a82565")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R17")
 					(unit 1)
@@ -25487,7 +25487,7 @@
 			(uuid "37643b1e-7011-43f5-81fd-0b89bc22431f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP31")
 					(unit 1)
@@ -25566,7 +25566,7 @@
 			(uuid "0ad0f351-e0e3-4ad8-b4c0-4645796635ea")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "#PWR028")
 					(unit 1)
@@ -25647,7 +25647,7 @@
 			(uuid "e49c0ad1-e9e8-4cd9-9d13-c23cd3ae9bc1")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C4")
 					(unit 1)
@@ -25750,7 +25750,7 @@
 			(uuid "ab131ee9-7c96-4bc8-b64e-e0ed551b4e20")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "J4")
 					(unit 1)
@@ -25831,7 +25831,7 @@
 			(uuid "472eb4c5-873f-4e49-bab8-c6a183e85063")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP114")
 					(unit 1)
@@ -25912,7 +25912,7 @@
 			(uuid "6f0381c2-3cbf-4a31-b766-03f476d4c2f1")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R110")
 					(unit 1)
@@ -25994,7 +25994,7 @@
 			(uuid "668f67c6-8df5-4edc-8e7f-4093296fee19")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP15")
 					(unit 1)
@@ -26073,7 +26073,7 @@
 			(uuid "aaebe3b3-e3f4-43f6-9ffc-65da53923167")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R7")
 					(unit 1)
@@ -26152,7 +26152,7 @@
 			(uuid "db701956-82e1-4257-8277-d6d11b18ba61")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R1")
 					(unit 1)
@@ -26234,7 +26234,7 @@
 			(uuid "9d533129-12fb-4880-9710-c4cdb6650363")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP17")
 					(unit 1)
@@ -26315,7 +26315,7 @@
 			(uuid "c9ae1a58-c169-4ffc-93f7-9fc9e823b69b")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP105")
 					(unit 1)
@@ -26394,7 +26394,7 @@
 			(uuid "37643b1e-7011-43f5-81fd-0b89bc224320")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "TP27")
 					(unit 1)
@@ -26475,7 +26475,7 @@
 			(uuid "a0142365-4c7d-4ca6-8002-80bcbd664e2f")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "R104")
 					(unit 1)
@@ -26556,7 +26556,7 @@
 			(uuid "13ee06e2-5aa4-404d-bcee-f5d114399c1a")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C10")
 					(unit 1)
@@ -26637,7 +26637,7 @@
 			(uuid "00f62437-d0ff-4652-9206-4df243a014a1")
 		)
 		(instances
-			(project "emulator_board"
+			(project "xp_afe"
 				(path "/1d28a555-37f9-4d0b-9a42-93e9de969e53"
 					(reference "C2")
 					(unit 1)

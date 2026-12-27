@@ -152,7 +152,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/f8a29e94-37db-43e3-9ecb-f26f8416854f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -283,7 +283,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/60f6f0e0-3bf0-4c56-951f-e812dae733ae")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -456,7 +456,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/fbe69351-134c-4a07-bb65-9a592b751d1f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -581,7 +581,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/2db2900b-84b4-4047-bf74-777e4a52e1b0")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -712,7 +712,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/c4e1b397-13bb-4e16-bfee-c53b40f4e7f1")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -892,7 +892,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/cbe7f246-f4e1-4e9a-8fdc-e3243ca362ba")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1267,7 +1267,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/8809187e-efc1-467f-8eb4-c576a75b5c1b")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1391,7 +1391,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/592ce4ad-156f-4e25-9d32-00ae8651e31b")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1522,7 +1522,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/ac6393c8-126c-47d1-a624-605d47176de0")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1696,7 +1696,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/fb30a917-9363-4928-bc22-44b369609af7")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1827,7 +1827,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/7bf717c6-be51-4e7b-bd84-880df3736f6f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2001,7 +2001,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/477ecf49-3c64-4752-b1c8-a964581a3e16")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2126,7 +2126,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/6b10bc3a-7e08-43de-870f-3316ff854ade")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2257,7 +2257,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/95389d5b-0340-48ea-9a69-47530e2e16f8")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2431,7 +2431,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/56edb3f8-bf56-4cfb-bfcf-41be78e08b0d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2556,7 +2556,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/b57c56ab-d7c0-4315-ad45-aa263270785f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2687,7 +2687,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/dfd0e121-98b5-4729-8159-855d76842b4d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2861,7 +2861,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/4a52de34-3641-4a39-992a-80e9c36f47d1")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2992,7 +2992,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/ba5bc08c-13db-414d-b52b-bb883519efc3")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3172,7 +3172,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/0f790dbe-45f7-41ef-b092-caae357c5123")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3352,7 +3352,7 @@
 		(property ki_fp_filters "CP_*")
 		(path "/3ff66151-9144-47ee-8b27-25d3f686ec0b")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3526,7 +3526,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/bb06e017-5600-406d-a140-becd6cbdcb35")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3657,7 +3657,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/fd86ad66-5f01-45ed-bd5c-295f4e3358ba")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3831,7 +3831,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/6c7bc5ce-1ecb-448e-8b2a-bf928c0dd929")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3956,7 +3956,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/5261e607-1bec-4fcd-bdbf-ba2784babe2e")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4087,7 +4087,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/4a61a917-942a-4919-8460-cd70a47d33c8")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4267,7 +4267,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/d21e2335-030d-4962-bb81-bea665376b97")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4441,7 +4441,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/6b5e6d69-de66-4278-9920-092bc8fb18cd")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4566,7 +4566,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/09e7a6f5-f4e4-4519-8724-2157f953a55d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4691,7 +4691,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/a603dfed-b9ab-49a9-9e37-8a2a3d8625cc")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4815,7 +4815,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/17140092-589e-44ea-bdb7-1f4c131a0fd5")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4940,7 +4940,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/dea41323-1c22-4c50-b281-e62666d08d57")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5071,7 +5071,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/48592749-0fa3-4f24-addd-6233146c81d0")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5245,7 +5245,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/aa841ebc-8145-4561-9160-1aada5f4f499")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5376,7 +5376,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/ca60f25e-8048-4429-802c-60513adf1f86")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5556,7 +5556,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/746d8b11-befd-4736-81f1-f8eb8485109e")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5730,7 +5730,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/73a05464-32d3-4f78-aa0b-c074714c1338")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5861,7 +5861,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/04acd4a4-1164-42bd-8592-c6a6ef6fa577")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6041,7 +6041,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/199f1c37-fd9f-43f9-988e-a455697a4956")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6215,7 +6215,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/d9567785-adb8-4af7-9c7a-43b5bf7f84e7")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6346,7 +6346,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/5940c360-47e9-40ee-a25a-8f047fa1cb9c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6526,7 +6526,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/57d1a7a4-dba9-41c9-8a4d-00b9d8b6c33c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6706,7 +6706,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/4b6e487f-d387-478e-96bc-b2f61c0a8d8c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6880,7 +6880,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/1b2e214c-98e1-4302-afd0-e0c966371125")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7004,7 +7004,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/1b8be699-149f-49ba-bca2-2e91628208fc")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7129,7 +7129,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/1e2b52d9-89a4-4e98-b9ab-cfc5b4f01dc3")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7260,7 +7260,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/fdd65e70-b3e1-4291-ace0-9ec041ad735f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7434,7 +7434,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/667536bf-e93e-441b-bea3-4c6cffd0a229")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7559,7 +7559,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/00b9f421-7191-4724-b224-54e180623277")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7690,7 +7690,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/95f5edcf-15d1-49c1-a84b-db4cceb1d55f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7864,7 +7864,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/356cc95e-7846-45ba-9432-689c13f99feb")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7995,7 +7995,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/313ebe31-40af-492c-8412-56871e94b152")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8168,7 +8168,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/dc8d317b-07c4-4121-b900-f837b966a683")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8293,7 +8293,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/4e8d1f3e-0380-4c14-8cfe-121a6fe88c30")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8424,7 +8424,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/1ca16e89-1379-4e96-987a-2e48e5580889")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8604,7 +8604,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/f5eb1ea1-93f5-462c-bdfa-6e0893301da9")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8778,7 +8778,7 @@
 		(property ki_fp_filters "Connector*:*_2x??_*")
 		(path "/c4ab72c9-e35e-407d-a9d8-bdab9cb1d6a2")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10762,7 +10762,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/2c7f0a58-95a7-461e-b3c6-c761c1cd4f74")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10936,7 +10936,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/3a4bb9e5-deff-4760-9980-9da5f9ccb272")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11061,7 +11061,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/eaa4a7c9-97cb-421e-b16d-88877ef3d7e7")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11192,7 +11192,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/dd1cd0ab-f82f-4c9e-9a6e-1f59e4b09d37")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11366,7 +11366,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/b6ab0fa2-a330-4525-87f3-fc5464f18ad6")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11497,7 +11497,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/b2b835b8-e13d-44b6-92fa-3affab528ff7")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11677,7 +11677,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/996fd4be-3dd3-4efc-abfb-21de68974359")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11851,7 +11851,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/c29ace91-4ae7-42c9-9f3d-6061b3a1ff6a")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11975,7 +11975,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/ebd890ae-8aff-42b5-8fa7-54455d97948f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -12106,7 +12106,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/5d979747-a0f2-49fb-9e20-9df5ba927a92")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -12287,7 +12287,7 @@
 		(property ki_fp_filters "DSUB*Socket*")
 		(path "/affd34db-6fcb-48eb-9ec3-e0dea5d55614")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -12994,7 +12994,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/2dabea1a-db6c-460c-908b-2090d798a12d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13174,7 +13174,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/3d6680ad-9cbd-4d47-a7c8-25c79ebef4e0")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13354,7 +13354,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/896cc41a-f8b9-4c4d-98f7-d31cd9e541fa")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13534,7 +13534,7 @@
 		(property ki_fp_filters "CP_*")
 		(path "/e42d0d22-0561-4b37-961e-05c2121011a8")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13714,7 +13714,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/4d78492e-8977-4dc8-ae00-f506cabee709")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13894,7 +13894,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/1b4820b8-e95f-4cb6-9043-a2e3ffe8d95a")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14068,7 +14068,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/6e8cee93-4165-4eea-b197-15b42a6d7c78")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14199,7 +14199,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/b672d1d3-c902-402e-9a69-b554c83c7063")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14373,7 +14373,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/1331323c-1bf5-4b4c-9b11-55dd9962b05f")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14504,7 +14504,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/9187303e-363f-4d69-b448-82a3c2106377")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14684,7 +14684,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/9b0fdcbe-00a0-47e5-81a0-372722599e97")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14858,7 +14858,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/5acc4c6d-ddc3-4efe-bc3e-4c17a2a47134")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14983,7 +14983,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/c1540f8a-616f-4249-99dd-2b583eda8244")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15114,7 +15114,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/ef6181ad-ffbb-49fd-aa75-8cb1fc276f21")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15288,7 +15288,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/368a014c-54be-42be-b3f3-82afe11fe8a6")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15413,7 +15413,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/b4af72b3-82dd-4a6d-a17e-92ff3936007c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15545,7 +15545,7 @@
 		(property ki_fp_filters "DSUB*Pins*")
 		(path "/f6272f1b-8e20-430c-a31d-df32d5ab398b")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16252,7 +16252,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/62c56004-e014-43e8-a84e-d5878dff5140")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16432,7 +16432,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/d34bd345-84df-4d44-8d78-0e860ff81696")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16606,7 +16606,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/8c376e23-5bc5-45d7-9540-25edf9f808fa")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16932,7 +16932,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/9f81b2c5-3a2b-4e0c-aed1-05e20ec6594c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17063,7 +17063,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/5bc4035f-e038-48a1-a905-ca7d6bee27fb")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17237,7 +17237,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/95b81237-f708-447a-bcb5-be1149eb1171")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17368,7 +17368,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/f92a1150-5a8c-4aa3-b6d0-86b7d2066bb9")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17542,7 +17542,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/dff1a7c5-babe-462a-9712-63156702bef5")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17674,7 +17674,7 @@
 		(property ki_fp_filters "DSUB*Socket*")
 		(path "/5c009553-9521-41f6-8ec3-5d53c68b03c7")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -18895,7 +18895,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/b4adf5dc-01c5-488f-a077-041073a517f4")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19075,7 +19075,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/fe904533-6f21-41d1-8234-24a15660d36a")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19248,7 +19248,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/f01a3610-963c-4236-9016-f3859c7abad9")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19373,7 +19373,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/2b58ef28-4a26-45f9-b54f-29f287297591")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19504,7 +19504,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/4976f8ad-0535-4f19-88b1-1cd4e3083ec2")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19684,7 +19684,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/065e995d-b8e7-4eef-adf9-7c434ed1be03")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -19864,7 +19864,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/25effe3f-8760-4889-9184-c340b8ea33f8")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20044,7 +20044,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/a2b9d664-8cc0-452a-a619-4b093b1cf6ec")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20218,7 +20218,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/f6d6287f-4135-4363-bd98-dda7a139e167")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20349,7 +20349,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/e02d5aac-f921-4ba6-88c2-8815613d8c9e")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20529,7 +20529,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/f741d6f0-c89d-4f63-a788-d6572316dcf1")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20703,7 +20703,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/3c891000-8dae-496c-abc0-90f6842f80e9")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -20834,7 +20834,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/7b7e31c1-7be5-43fa-98ce-53e77f6fe49d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21008,7 +21008,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/5539f840-30e4-4bab-a7a6-ffa6599ac528")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21133,7 +21133,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/d329698a-e6d2-493c-9adb-e0e245270d8c")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21258,7 +21258,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/90f8a922-1a09-46e2-852b-ec4a03ef289e")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21383,7 +21383,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/d3c47e57-69b6-4927-b00a-e6bb79abdab2")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21508,7 +21508,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/b9e4c9a0-c14b-4208-a150-535db1df0192")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21633,7 +21633,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/8bf6b64e-652f-4e25-bb94-be1ae53f3747")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21764,7 +21764,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/c02ac086-7b0a-49ba-afc8-e0b0c45c2c9e")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -21938,7 +21938,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/dc7def4c-573b-401e-a950-95c56d9d5229")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -22069,7 +22069,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/d5f06d8d-2ae8-4bf1-a17e-e80b208bce37")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -22243,7 +22243,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/f9a011f8-8d5d-42ed-b138-ac0529731c3d")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -22374,7 +22374,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/f8a750ce-4e4e-4999-9b20-ce9b29217e98")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -22555,7 +22555,7 @@
 		(property ki_fp_filters "DSUB*Socket*")
 		(path "/684768bb-8b17-4ffb-8143-ff258d3c22f2")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -23777,7 +23777,7 @@
 		(property ki_fp_filters "DSUB*Pins*")
 		(path "/1bbbe412-bf5e-477d-97f1-8b0ac89ad471")
 		(sheetname "/")
-		(sheetfile "emulator_board.kicad_sch")
+		(sheetfile "xp_afe.kicad_sch")
 		(units
 			(unit
 				(name "A")

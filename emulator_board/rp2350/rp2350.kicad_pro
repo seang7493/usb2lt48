@@ -506,7 +506,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "emulator_board.kicad_pro",
+    "filename": "rp2350.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -686,8 +686,8 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "emulator_board.kicad_sch",
-        "name": "emulator_board",
+        "filename": "rp2350.kicad_sch",
+        "name": "rp2350",
         "uuid": "1d28a555-37f9-4d0b-9a42-93e9de969e53"
       }
     ],
