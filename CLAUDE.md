@@ -1015,22 +1015,26 @@ can hang until the adapter is unplugged.
      user name).
    - **Manufacturing files** (owner; checked against the saved boards,
      committed): Gerbers, drill files, BOM, placement file, and a zip of
-     them for the board maker in each board's folder; not yet ordered.
-     The XP board's are of 2026-12-26, for the new version; the emulator
-     board's of 2026-12-27. The D-subs have real part numbers
+     them for the board maker in each board's folder. **Ready to order,
+     not yet ordered** (2026-12-27): the XP board (20261226) and the two
+     emulator boards, RP2350 and XP_AFE (20261227). The D-subs have real part numbers
      (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
      are expected, but must be solder cup, to straddle the 1.6 mm board
      edge. The zips don't state the thickness: it goes on the order
      form. The connector pads are 0.25 mm from the board edge on purpose
      (`.kicad_dru`). R9 is set to stay out of the
-     XP board's placement file, like its shell pads. Each board folder has a README.
-   - **Detailed BOMs for all three boards** (2026-12-26): `<board> BOM.csv`
+     XP board's placement file, like its shell pads. Each board folder has
+     a README. When checking a new export: KiCad takes "exclude from
+     position files" from the PCB, not the schematic (run Update PCB
+     after ticking it), and compare the teardrops with the last version
+     (they once vanished from the emulator board unnoticed).
+   - **Detailed BOMs for all the boards** (2026-12-26): `<board> BOM.csv`
      beside KiCad's `<board>.csv`, with manufacturer and orderable part
      number. Owner's makers: Nexperia (ICs, MOSFETs), ITT Cannon (D-subs),
      Yageo 1 % thick film, KEMET. Written by hand: a changed part means
      updating it and the zip too. The XP and emulator boards' zips have
-     it; the LT48 board's release zip stays as built. Sizes are written "0603 (1608 metric)", as
-     Excel drops a leading zero. The module is the RP2350-Plus-M (4 MB, pin
+     it; the LT48 board's release zip stays as built. Sizes are written
+     "0603 (1608 metric)", as Excel drops a leading zero. The module is the RP2350-Plus-M (4 MB, pin
      headers fitted). The LT48 board's schematic still calls U1/U2 74LCX07
      and U3 SN74LVC02APWR; its BOMs have the right parts (74LVC07APW,
      74LVC02APW). Stock not checked for an order: 74LVC06APW and ZDE9P
@@ -1116,19 +1120,20 @@ can hang until the adapter is unplugged.
      Simulated Busy: INTRDY (GPIFREADYCFG bit 7) from the CPU, later
      RDY1; every wait on nWait needs a time limit. Register details are
      from memory of the TRM, to be checked.
-   - **Emulator board** (owner, 2026-12-21): two KiCad 10
-     projects in `emulator_board/` (one until 2026-12-27), laid out, not
-     yet ordered or built. A Waveshare
-     RP2350-Plus stands in for the 48XP, to test the XP board and its
+   - **Emulator board** (owner, 2026-12-21): two PCBs, two
+     KiCad 10 projects in `emulator_board/` (one until 2026-12-27), laid
+     out, not yet ordered or built. A Waveshare RP2350-Plus stands in for the 48XP, to test the XP board and its
      firmware before anyone with a 48XP is asked (scoping note, "A 48XP
      stand-in on an RP2350 board"). As for the XP board, Claude only
      reads and checks it.
      - Its data goes through a **second XP board**, turned round: JWS
        fitted and nStb_nReset kept high, so that board never drives the
        strobes; nOE and RnW_DnA set the direction. The strobes are wired
-       direct. Status lines are open drain with 1K to 5 V (VBUS): the
-       RP2350 never drives a 5 V line high, and its pins are 5 V
-       tolerant only while it is powered (GP26..28 never).
+       direct. So the setup needs two XP boards, the second with R9
+       fitted and R8 off (an assembly house fits R8). Status lines are
+       open drain with 1K to 5 V (VBUS): the RP2350 never drives a 5 V
+       line high, and its pins are 5 V tolerant only while it is powered
+       (GP26..28 never).
      - GPIO: GP0..7 data; GP8 nAStrb, GP9 nDStrb, GP10 nWrite, GP11
        nInit; GP12 nWait, GP13 nBusy, GP14 Intr, GP15 UD3/Select, GP16
        UD2/nError; GP17 nOE, GP18 RnW_DnA, GP19 nStb_nRst, GP20
@@ -1155,10 +1160,9 @@ can hang until the adapter is unplugged.
        GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
        No 1:1 print test (owner: no printer or module yet; the module
        is on a 0.1 inch grid, very low risk).
-     - **Version 20261227**: J1 pin 16 on GP27 (its probe point gone),
+     - **Version 20261227**, still one PCB: J1 pin 16 on GP27 (its probe point gone),
        shell ground pads TP26, TP27, TP30..TP32, test points kept out of
-       the placement file. Board and manufacturing files checked, zip
-       rebuilt: ready to order.
+       the placement file.
      - **Split into two boards** (owner, 2026-12-27: PCBWay charges much
        more for breakaway tabs): `emulator_board/rp2350/` and
        `emulator_board/xp_afe/`, a KiCad project and manufacturing files
