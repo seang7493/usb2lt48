@@ -920,8 +920,8 @@ drivers and the 74LVC541A off):
 - Lost: nInit low without the strobes, which does nothing (table above).
 - **Parts:** 3 x 74LVC02A, 1 x 74LVC00A, 1 x 74LVC32A, 1 x 74LVC1G02,
   2 x 74LVC06A, 1 x 74LVC541A; no gate spare. New: Q6, R17, R18.
-- **The emulator board needs a change:** its J1 pin 16 must be driven by
-  a GPIO ("Buffered through a second XP board", below).
+- **The emulator board** must drive its J1 pin 16 from a GPIO: GP27,
+  since 2026-12-27 ("Buffered through a second XP board", below).
 
 An earlier proposal of ours (two FETs on the strobe lines, their gates on
 an active-high Init) was wrong: the stock firmware's idle would have held
@@ -2331,13 +2331,12 @@ against the gate tables above:
 
 - **With the new XP board, pin 16 must be held high** (2026-12-24): the
   second board's R15 pulls nInitSel low, which would hold both strobes
-  low all the time. The emulator board leaves its J1 pin 16 unconnected.
-  It gets a GPIO, push-pull (GP27 proposed), not a fixed pull-up: the
+  low all the time. The emulator board drives it from GP27, push-pull
+  (since 2026-12-27; unconnected before), not a fixed pull-up: the
   owner wants the board to be able to play **either end of the link**,
   and as the adapter it must be able to make the reset. High before
   DrvPwr (GP26) goes on. GP27 is not 5 V tolerant, but nothing on the
-  XP board puts 5 V on this net. Pin 16 is the only adapter signal
-  missing from J1 (checked in the netlist).
+  XP board puts 5 V on this net.
 - **The second board never drives the strobes:** JWS fitted on it, and
   pin 1 (nStb_nReset) held high. Then g = 0 and ng = 1, so iAS = iDS =
   0 and Write = NOR(RnW, ng) = 0. (With JW1, nWrite would be low
@@ -2420,7 +2419,8 @@ in the map above; the rest:
 | GP21 | DrvSense | 23 (PD2) | in |
 | GP22 | nPresent | none (front end) | in |
 | GP26 | DrvPwr | 22 (PD1) | out |
-| GP27, GP28 | spare | | a scope trigger |
+| GP27 | nInitSel | 16 | out, kept high (low only to make the reset) |
+| GP28 | spare | none (probe point) | a scope trigger |
 
 The allocation, checked 2026-12-21 (ours; nothing run yet):
 
@@ -2433,8 +2433,9 @@ The allocation, checked 2026-12-21 (ours; nothing run yet):
   write direction, the data pins to outputs, then nOE low; the reverse
   afterwards. Otherwise the RP2350 and the second board's 74LVC541A
   drive the same lines.
-- **Start-up:** nStb_nRst and nOE high before DrvPwr goes on, or the
-  second board's pulldowns look like an address strobe.
+- **Start-up:** nStb_nRst, nOE and nInitSel high before DrvPwr goes on,
+  or the second board's pulldowns look like an address strobe, and its
+  pin 16 pulls both strobes low.
 - **Erratum E9 (A2)** also concerns PeerSense and DrvSense: they come
   through the XP board's 100K/200K divider and 100K resistor, far above
   8.2K, so once high they could stay at about 2.2 V and read high. No

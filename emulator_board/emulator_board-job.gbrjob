@@ -5,13 +5,13 @@
       "Application": "Pcbnew",
       "Version": "10.0.8"
     },
-    "CreationDate": "2026-12-22T17:15:36+06:00"
+    "CreationDate": "2026-12-27T09:51:28+06:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
       "Name": "emulator_board",
       "GUID": "656d756c-6174-46f7-925f-626f6172642e",
-      "Revision": "rev?"
+      "Revision": "20261227"
     },
     "Size": {
       "X": 119.83,

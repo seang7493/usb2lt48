@@ -1016,9 +1016,8 @@ can hang until the adapter is unplugged.
    - **Manufacturing files** (owner; checked against the saved boards,
      committed): Gerbers, drill files, BOM, placement file, and a zip of
      them for the board maker in each board's folder; not yet ordered.
-     The XP board's are of 2026-12-26, for the new version; **the emulator
-     board's (2026-12-22) need redoing** once J1 pin 16 has its GPIO
-     (below). The D-subs have real part numbers
+     The XP board's are of 2026-12-26, for the new version; the emulator
+     board's of 2026-12-27. The D-subs have real part numbers
      (ITT Cannon ZDB25P/S, ZDE9P/S; P = plug, S = socket). Substitutes
      are expected, but must be solder cup, to straddle the 1.6 mm board
      edge. The zips don't state the thickness: it goes on the order
@@ -1029,9 +1028,8 @@ can hang until the adapter is unplugged.
      beside KiCad's `<board>.csv`, with manufacturer and orderable part
      number. Owner's makers: Nexperia (ICs, MOSFETs), ITT Cannon (D-subs),
      Yageo 1 % thick film, KEMET. Written by hand: a changed part means
-     updating it and the zip too. Only the XP board's zip has it; the
-     emulator board's gets it when its files are redone; the LT48 board's
-     release zip stays as built. Sizes are written "0603 (1608 metric)", as
+     updating it and the zip too. The XP and emulator boards' zips have
+     it; the LT48 board's release zip stays as built. Sizes are written "0603 (1608 metric)", as
      Excel drops a leading zero. The module is the RP2350-Plus-M (4 MB, pin
      headers fitted). The LT48 board's schematic still calls U1/U2 74LCX07
      and U3 SN74LVC02APWR; its BOMs have the right parts (74LVC07APW,
@@ -1093,11 +1091,9 @@ can hang until the adapter is unplugged.
      Manufacturing files exported again with the pads and checked against
      the saved board 2026-12-26, zip rebuilt: ready to order (a zip of the
      same name from before `d8323b6` lacks the pads).
-     The BOM in the zip is the detailed one (above). The LT48's board and
-     the emulator board have no shell pads. **The emulator board
-     needs J1 pin 16 on a GPIO** (GP27 proposed, push-pull) before it is
-     ordered: the owner wants it to play either end of the link. Scoping
-     note, "The reset sequence and the XP board".
+     The BOM in the zip is the detailed one (above). The LT48's board
+     has no shell pads. Scoping note, "The reset sequence and the XP
+     board".
    - **An EPP host to test the emulator against** (owner's idea,
      2026-12-23; nothing bought; scoping note, "An EPP host to test
      the stand-in against"):
@@ -1136,15 +1132,16 @@ can hang until the adapter is unplugged.
        nInit; GP12 nWait, GP13 nBusy, GP14 Intr, GP15 UD3/Select, GP16
        UD2/nError; GP17 nOE, GP18 RnW_DnA, GP19 nStb_nRst, GP20
        PeerSense (PD0), GP21 DrvSense (PD2), GP22 nPresent, GP26 DrvPwr
-       (PD1); GP27/GP28 spare. VSYS unconnected, no battery.
+       (PD1); GP27 nInitSel (J1 pin 16, push-pull, so the board can play
+       either end of the link); GP28 spare. VSYS unconnected, no battery.
      - Connectors: J1 to the second XP board's FX2 side, J3 to its 48XP
        side; J5 to the board under test (male-to-male cable); J2 and J4
        joined 1-to-1 by an external cable. GND (RP2350) and GND1 (front
        end) are separate nets on purpose, joined through J2/J4 and the
        XP board.
-     - RP2350 firmware (not written): drive nStb_nRst and nOE high
-       before switching DrvPwr on, or the pulldowns look like an address
-       strobe. Load by UF2 drive or `picotool`; test data over USB
+     - RP2350 firmware (not written): drive nStb_nRst, nOE and nInitSel
+       high before switching DrvPwr on, or the pulldowns look like an
+       address strobe or a reset. Load by UF2 drive or `picotool`; test data over USB
        serial on the same cable. GPIO map checked against the PIO's
        pin groups (scoping note, "The emulator board"); 5 V tolerance
        checked in the datasheet (owner, 2026-12-22; not the ADC pins
@@ -1156,5 +1153,14 @@ can hang until the adapter is unplugged.
        2026-12-22: breakaway tabs (mouse bites), probe points for GP27,
        GP28 and ground, C18/C19 X7R 10 V; checked again, still good.
        No 1:1 print test (owner: no printer or module yet; the module
-       is on a 0.1 inch grid, very low risk). Not ready to order
-       since 2026-12-24: J1 pin 16 needs its GPIO (above).
+       is on a 0.1 inch grid, very low risk).
+     - **Version 20261227**: J1 pin 16 on GP27 (its probe point gone),
+       shell ground pads TP26, TP27, TP30..TP32, test points kept out of
+       the placement file. Board and manufacturing files checked, zip
+       rebuilt: ready to order.
+     - **To be split into two boards** (owner, 2026-12-27: PCBWay charges
+       much more for breakaway tabs): two KiCad projects,
+       `emulator_board/rp2350/` and `emulator_board/xp_afe/`, one README,
+       reference designators kept. The halves share no nets. The
+       breakaway version stays as tag `emulator-board-20261227`, for
+       another board maker; later fixes don't reach it.

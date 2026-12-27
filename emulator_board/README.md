@@ -7,10 +7,8 @@ programmer.
 
 It imitates only the 48XP's parallel port. It cannot program chips.
 
-**Status:** designed, not built. Its firmware is not written. **Don't
-order this version:** pin 16 of J1 is not connected, and the current 48XP
-driver board (20261226) needs it held high. Left open, that board pulls both
-strobes low.
+**Current version: 20261227.** The design is complete, but the board has
+not been built. Its firmware is not written.
 
 ![The emulator board, 3D picture](emulator_board%20Render3D.png)
 
@@ -21,7 +19,7 @@ silkscreen:
 
 | Part | What it is |
 |---|---|
-| **emulator_board - RP2350** | Carries a Waveshare RP2350-Plus module (Raspberry Pi Pico 2 pinout), which plays the 48XP: it answers the strobes and records what it sees. Probe points for GP27, GP28 and ground. |
+| **emulator_board - RP2350** | Carries a Waveshare RP2350-Plus module (Raspberry Pi Pico 2 pinout), which plays the 48XP: it answers the strobes and records what it sees. Probe points for GP28 and ground. |
 | **emulator_board - XP_AFE** | The 48XP's analogue front end: series resistors, capacitors and 1K pull-ups to 5 V on the parallel port lines, with a test point on each side of every series resistor. |
 
 ## How it is connected
@@ -52,6 +50,10 @@ USB2LPT adapter
 The DE9 cable carries the strobes, nInit, nPresent, 5 V for the pull-ups
 and ground.
 
+Beside each connector is a plated hole for grounding its metal shell with
+a short hand-soldered wire: TP26 (J5), TP27 (J3), TP30 (J4), TP31 (J1)
+and TP32 (J2). They are optional, and not in the BOM.
+
 ## Before you switch it on
 
 - **The second driver board needs R9 fitted and R8 left off.** Otherwise
@@ -63,7 +65,7 @@ and ground.
   matters if you power the XP_AFE from another supply, or connect
   something to J5 that puts out 5 V itself.
 - **GP26, GP27 and GP28 are never 5 V tolerant.** Connect at most 3.3 V to the
-  GP27 and GP28 probe points.
+  GP28 probe point.
 
 The GPIO assignment, and what the firmware must do, are in the
 [scoping note](../docs/notes/lt48xp-scoping.md), "The emulator board".
@@ -75,7 +77,14 @@ The GPIO assignment, and what the firmware must do, are in the
 | `emulator_board.kicad_*` | KiCad project |
 | `USB2LT48_emulator_board Schematic.pdf`, `emulator_board Render3D.png` | Schematic and 3D picture |
 | `emulator_board-*.gbr`, `emulator_board-*.drl` | Gerbers and drill files, both parts on one PCB |
-| `emulator_board BOM.csv` | BOM with manufacturers and part numbers, for ordering (not in the zip yet) |
+| `emulator_board BOM.csv` | BOM with manufacturers and part numbers, for ordering |
 | `emulator_board.csv` | BOM as KiCad exports it |
-| `emulator_board-all.pos` | Placement file |
-| `emulator_board_120x51mm_20261222.zip` | The files for the board maker |
+| `emulator_board-all.pos` | Placement file (without the test points and shell pads) |
+| `emulator_board_120x51mm_20261227.zip` | The files for the board maker |
+
+## Change log
+
+- **20261227:** J1 pin 16 (nInitSel) is driven by GP27. The current 48XP
+  driver board needs it held high, or it pulls both strobes low. Ground
+  pads for the connector shells. The GP27 probe point is gone.
+- **20261222:** first version. Don't order it: J1 pin 16 is not connected.
