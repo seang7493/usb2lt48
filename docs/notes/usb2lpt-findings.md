@@ -3741,6 +3741,49 @@ empty, the EEPROM read before and after each:
 Top board, words 30h and 31h: 14692, presumably the usage counter (to
 be compared with what the application shows).
 
+**Which EEPROM is on which board: confirmed** (2027-01-01). Both were read
+with the top board removed and again with it back in (`lt48_debug eeprom`,
+each read twice, nothing written):
+
+| Es | Without the top board | With it |
+|---|---|---|
+| 40h, top | all 128 bytes FFh | its usual contents |
+| 80h, bottom | its usual contents | the same |
+
+So the parallel spec's assignment (40h top, 80h bottom) is right, and a read
+of an EEPROM that is not there returns FFh. The LT48 answered with its
+version string without the top board too.
+
+**Since the first reading of 2026-12-12** only three counters had changed:
+
+| Board, word | 2026-12-12 | 2027-01-01 |
+|---|---|---|
+| top, 30h | 14692 | 14696 |
+| bottom, 28h | 547 | 580 |
+| bottom, 30h | 42419 | 42434 |
+
+Going up by only 4, word 30h of the top board may count sessions; still to
+be compared with the application's usage counter.
+
+**The last two words, 3Eh and 3Fh** (bytes in the order read). Their
+meaning is not known:
+
+| Board | 3Eh | 3Fh |
+|---|---|---|
+| top | 63 06 | 09 00 |
+| bottom | 63 06 | 11 02 |
+
+- They have not changed between the readings, so they are not counters.
+- Read as BCD, last byte first, they look like year, month and a four-digit
+  number: 00 09 0663 and 02 11 0663. Against a date and serial number: the
+  number on the unit's label is another one, and is found in neither EEPROM
+  (BCD or binary, either byte order); and the two boards have the same 0663
+  with dates two years apart. They may as well be codes for the boards.
+- The boards carry no production marks, only the silkscreen, which is the
+  same on all of them (owner). What is left to find out more: these words
+  from another LT48, or the date codes of the chips (a board can't be older
+  than its newest chip).
+
 ## Linux walkthrough 5: the 1.1 release candidate (2026-12-13)
 
 The owner followed `docs/linux.md` from the start on the bare-metal
