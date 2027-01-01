@@ -63,8 +63,11 @@ void u48_guard_reset(U48Guard *g)
 
 /* Whether byte may be the next parameter of a supply or ground command. The
    supply: only VCCP (Vn 0), at most VCCP_MAX, only to supply_pin. No ground
-   to that pin. Disconnecting is always allowed. */
+   to that pin. Disconnecting is always allowed, but only socket pins: the
+   LT48 does not check P1, and 1Eh with one past pin 48 changes a bit
+   somewhere in its internal RAM (parallel spec, section 8). */
 #define VCCP_MAX        110         /* 5.5 V in steps of 50 mV */
+#define P1_MAX          0x5F        /* pin 48, connect */
 #define CONNECT(pin)    ((((pin) - 1) << 1) | 1)
 static int parameter_ok(const U48Guard *g, u8 byte)
 {
@@ -75,8 +78,10 @@ static int parameter_ok(const U48Guard *g, u8 byte)
             return byte != 0 && (g->last[3] - g->last[2]) % byte == 0;
         return (g->op == 0x12 && g->taken > 4) || byte <= VCCP_MAX;
     case 0x1C:
+        if (byte > P1_MAX) return 0;
         return !(byte & 1) || byte == CONNECT(g->supply_pin);
     case 0x1D: case 0x1E:
+        if (byte > P1_MAX) return 0;
         return !g->supply_pin || byte != CONNECT(g->supply_pin);
     }
     return 1;

@@ -101,6 +101,7 @@ typedef struct {
 #define OP_PANIC            0x49
 #define OP_VERSION          0x51
 #define OP_IRAM_READ        0x52
+#define OP_IRAM_WRITE       0x53
 #define OP_CURRENT_LIMIT    0x56
 
 #define CONFIRM_1           0xAA
@@ -120,6 +121,12 @@ typedef struct {
 #define EEPROM_BOTTOM       0x80
 #define EEPROM_WORDS        0x40    /* Ea 0..3F */
 #define MAX_READ            256
+
+/* LABTOOL_OP_1D counts a disconnect in the bottom board's EEPROM at whatever
+   word address is in the LT48's internal RAM 0Ch (docs/notes/
+   lt48-firmware-errata.md, erratum 1) */
+#define IRAM_COUNTER_ADDRESS 0x0C
+#define UNUSED_COUNTER      0x38    /* words 38h, 39h: no relay's counter */
 
 /* ---- The DLL ---------------------------------------------------------------- */
 typedef HANDLE (WINAPI *CreateFileA_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
@@ -305,10 +312,20 @@ static void print_reach(const Supply *s)
     printf("\n");
 }
 
-/* P1: (Pin_Number - 1) << 1 + Pin_State (spec section 8) */
+/* -----------------------------------------------------------------------------
+ * route - connects a supply to a pin or disconnects it
+ * In:  s; pin (checked: s reaches it); state, ROUTE_ON or ROUTE_OFF
+ * Out: 1 on success
+ * P1 is (Pin_Number - 1) << 1 + Pin_State (spec section 8). Before a GND relay
+ * is disconnected, the address of the false count is set to an unused word;
+ * each relay connect changes it again, so this is done every time.
+ * -------------------------------------------------------------------------- */
 static int route(const Supply *s, int pin, int state)
 {
+    static const BYTE divert[] = { CONFIRM_1, CONFIRM_2, IRAM_COUNTER_ADDRESS, 0 /* one byte */, UNUSED_COUNTER };
     BYTE p1 = (BYTE)(((pin - 1) << 1) | state);
+    if (s->opcode == OP_ROUTE_GND_RELAY && state == ROUTE_OFF
+        && !command(OP_IRAM_WRITE, divert, sizeof divert, NULL, 0)) return 0;
     return command(s->opcode, &p1, 1, NULL, 0);
 }
 

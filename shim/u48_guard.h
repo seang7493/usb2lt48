@@ -8,7 +8,7 @@
  * or a read of the command in progress. A transfer passes only if every
  * strobe it would make belongs to a command on the list (no EEPROM write, no
  * supply DAC, routing or pin command; the weak pull-ups, the gentle sense,
- * the grounds (1Dh, 1Eh) and the over-current check (54h) are allowed;
+ * the grounds (1Dh, 1Eh; pins 1..48 only) and the over-current check (54h) are allowed;
  * memory only within the data RAM, and running only programs whose
  * fingerprints were allowed) or is an FPGA byte (Default Mode, no command in
  * progress), which only moves socket pins, as does loading an FPGA image:

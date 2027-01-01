@@ -3727,8 +3727,8 @@ empty, the EEPROM read before and after each:
 | 1Dh, GND, pin 34 | 28h |
 | 1Ch, VCCP, pins 25, 34, 36, 38, 40, 44, 46 | none |
 
-- So any GND disconnect adds to 28h, which the table has for VCCP pin 40.
-  Why is not known. Disconnects cannot give the map; connects can, one
+- So any GND disconnect adds to 28h, which the table has for VCCP pin 40
+  (explained in "Two faults in the LT48's firmware", below). Disconnects cannot give the map; connects can, one
   relay at a time.
 - A USB capture of a 1D 2E through the guard shows no 1Ch sent; the LT48
   then kept Busy high for about 20 ms at the next strobe.
@@ -3783,6 +3783,181 @@ meaning is not known:
   same on all of them (owner). What is left to find out more: these words
   from another LT48, or the date codes of the chips (a board can't be older
   than its newest chip).
+
+## Two faults in the LT48's firmware (2027-01-01)
+
+(All known faults: [`lt48-firmware-errata.md`](lt48-firmware-errata.md).)
+
+Both found by the owner in firmware 2.20, from their own analysis. What was
+compared with them here are measurements already made; nothing new was run
+on the LT48.
+
+**1. Disconnecting a ground relay counts at a leftover address.**
+LABTOOL_OP_1D with state 0 (disconnect) calls the routine that adds one to
+a relay cycle counter without giving it a counter: it uses what is in
+internal RAM 0Ch (R4 of register bank 1). A relay connect puts its
+counter's word address there, and by the owner's reading nothing else in
+the firmware uses it. LABTOOL_OP_1C does not have the fault.
+
+- **Agrees with the measurements.** In the seventeenth run of the 48XP's
+  software (`lt48xp-scoping.md`) GND 24 was connected, then VCCP 40, then
+  GND 24 disconnected: 30h went up by one and 28h, the last relay
+  connected, by two. In the series above, disconnects of GND 15, 24 and 34,
+  none of them connected, all added to 28h; VCCP disconnects added nothing.
+  That 28h was left from an earlier VCCP 40 connect is assumed.
+- So the extra count goes to the last relay connected, GND or VCCP: the
+  counters of both kinds are unreliable.
+- The bootstrap sets internal RAM 10h..2Fh but never 0Ch (owner). So after
+  power-on a disconnect before any connect counts at an undefined address,
+  with no other code involved, and a reset does not put it right.
+- Code of ours or the vendor's that changes 0Ch has the same effect. Our
+  soft opcodes don't touch it.
+- LABTOOL_OP_49 (safe state) moved no counter when that was checked:
+  better than 1Dh for letting go of a ground.
+
+**2. P1 is not range checked.** LABTOOL_OP_1E, 20, 21, 28, 29, 30 and 31
+look P1 up in a table that ends at pin 48, without a check. With P1 from
+60h up (pin 49 and above) they change a bit somewhere in internal RAM.
+
+- It may hit 0Ch (then fault 1 counts elsewhere), the copies of the supply
+  and relay registers at 20h..2Fh, or the stack. If a later command builds
+  its output from a changed copy, it may switch something nobody asked for.
+- LABTOOL_OP_22, 2A and 32 (VHH2) don't check P1 either. They use no table but
+  write to peripheral registers: past pin 48 they may change the virtual
+  ground routing or the LEDs (owner).
+- A pin of the wrong parity (an odd pin for VHH1A, an even one for VHH1B)
+  is safe: the write goes to address 0, which is R0, and the lookup itself
+  overwrites that at once (owner). So the accidental 30 01 of 2026-12-12
+  (above) did nothing to the RAM.
+- No program was seen sending such a P1. A lost or extra byte could: the
+  padding byte D0h, taken as P1, is pin 105.
+- The guard for the 48XP's software let 1Eh through with any P1; since
+  2027-01-01 it refuses P1 above 5Fh for 1Ch, 1Dh and 1Eh. `lt48_debug`
+  only takes pins 1..48 that the supply reaches.
+
+**The stray values in the bottom board's EEPROM** (backup of 2026-12-12).
+Outside the counter table most words are FFFFh, but these DWORDs are not.
+From blank, FFFFFFFFh, the first count gives 0:
+
+| Words | Value | Counts from blank |
+|---|---|---|
+| 0Dh/0Eh, 10h/11h, 13h/14h, 38h/39h, 3Ch/3Dh | 0 | 1 each |
+| 1Ch/1Dh | 5 | 6 |
+| 18h/19h | 34 | 35 |
+
+- Fault 1 explains such values; two of them start at odd addresses, where
+  no relay's counter is. Which values were in 0Ch, and why 18h so often,
+  is not known.
+- Whether fault 2 had a part cannot be told: 10h, 38h and 3Ch are one bit
+  from a counter's address, the other four at least two, about what chance
+  gives (16 of the 44 words outside the table are one bit away).
+- Word 34h is 0000h with 35h FFFFh: one count at 34h would have cleared
+  both. Not explained.
+
+**Fault 1 confirmed on the LT48** (2027-01-01, ZIF socket empty,
+`lt48_debug`): 0Ch set to 38h with LABTOOL_OP_53, then 1D 2E (pin 24, not
+connected). Word 38h went from 0 to 1, no other word of the bottom board
+changed, and the LT48 stayed in step.
+
+- **Before the test 0Ch held D8h**, which is no counter's address. Its low 6
+  bits, all an EEPROM of 64 words needs, are 18h: the stray word with 35
+  counts.
+- **Only the low 6 bits count:** with 0Ch set to D8h, a raw 1D 2E took word
+  18h from 34 to 35, and nothing else in the bottom board's EEPROM changed.
+  So every value in 0Ch hits some word of it.
+- **D8h is most likely what 0Ch comes up with after hours without power.**
+  The self-tests, which leave 2Ch there, were run in the morning; the LT48
+  was then unplugged until the afternoon (owner), and D8h was the first
+  reading after that. Lost bits cannot make D8h of 2Ch. Seen once; in six
+  short power cycles (next section) it did not come up. To be repeated after
+  a night without power (0Ch was left at 38h).
+- So a ground disconnect before any relay connect, after a long time off,
+  counts at 18h on this LT48. Whether that made the 35 counts is not known:
+  no capture shows the application sending one.
+- **When the stray words were counted:** 18h (34) and 1Ch (5) were the same in
+  every reading from the first, 2026-12-12 20:04, until the test above. All
+  their counts are older than that.
+- Since the reading earlier the same day every VCCP counter had gone up by
+  13 and every GND counter by 14, before this test: the owner had been
+  running the application's self-test (next section).
+
+## The LT48's internal RAM after power-on (2027-01-01)
+
+Six power cycles by the owner. After each, all 256 bytes were read
+(LABTOOL_OP_52) and a marker was written: 0Ch = 38h, and A5 5A C3 3C 96 69 0F
+F0 at F0h. The off times were not recorded; the first five power-ups were
+about 15 s apart, the last one 39 s.
+
+| Power-up | 0Ch (was 38h) | Bits lost (1 to 0), 50h..EFh | Bits gained | Ones left there |
+|---|---|---|---|---|
+| 1 | 28h | 17 | 0 | 167 |
+| 2 | 28h | 12 | 0 | 155 |
+| 3 | 28h | 0 | 0 | 155 |
+| 4 | 28h | 9 | 0 | 146 |
+| 5 | 28h | 0 | 0 | 146 |
+| 6 | 00h | 43 | 0 | 103 |
+
+- **The RAM keeps part of its contents through a short power-off.** What it
+  loses goes to 0. 38h became 28h five times, one bit lost, and 00h after the
+  longest gap. The marker at F0h was nearly all gone every time, so cells
+  differ.
+- Some cells come up as 1 by themselves: bit 7 of F1h, written 0, read 1
+  after the sixth.
+- So 0Ch after power-on is the old value with bits missing, or 0 after a
+  longer time off (seen once). A disconnect would then count at a wrong
+  counter, as 28h here, or at word 0. Word 0 of the bottom board is still
+  blank, so that has not happened on this LT48.
+- **After a long time off it is different.** The reading before the first
+  cycle, on the same afternoon as the D8h (previous section) and with no
+  power cycle since, had more ones: 184 in 50h..EFh. They were lost in the
+  cycles and not regained.
+
+## What the application's self-test does (2027-01-01)
+
+A capture of one run (`usb2lt48_run --capture`, LabTool-48 software, ZIF
+socket empty): 12,866 transfers, no errors, ended normally. A virus checker
+held the program for 10.2 s in the middle of step 2, between two transfers
+with no supply on; the LT48 was not disturbed.
+
+A "sweep" below: one pin is addressed, then the other 47 are read as inputs
+(FPGA bytes, state 2). The step passes if that pin alone differs.
+
+| Step | Sent | Checks |
+|---|---|---|
+| 1 | LEDs orange, red, green (40h), 100 x 1 ms each | by eye |
+| 2 | each pin low with the pull-ups on, then high with them off; 96 sweeps | the pin drivers; shorts between pins |
+| 3 | VCCP 5.0 V; each of its 7 relays on (1Ch), 20 ms, sweep, off | the VCCP relays |
+| 4 | VHH1A 6.3 V to each even pin (20h), VHH1B 6.3 V to each odd pin (21h), VHH2 7.0 V to all 48 (22h); a sweep each | the VHH routing |
+| 5 | pull-ups on; each of the 3 GND relays on (1Dh), sweep, off | the GND relays |
+| 6 | virtual ground (1Eh) to pins 3, 9..36, 41 and 45; a sweep each | the virtual grounds, these 31 pins only |
+| 7 | all 7 VCCP relays on together, VCCP 1.35 V, the 7 pins read, then off | VCCP's level |
+| 8 | VHH1A, then VHH1B, at 2.0, 2.1 and 2.2 V; VHH2 at 2.8 V; each pin read | the VHH levels |
+
+- After each of steps 3 to 6, and after each supply of step 4, 54h and a read
+  of the status lines check for over-current: 87h every time.
+- All 233 sweeps were right. In step 8 the pins read 0 at 2.0 V; at 2.1 V 21
+  of 24 (VHH1A) and 15 of 24 (VHH1B) read 1, and the rest at 2.2 V. Only pins
+  still at 0 are tried at the next voltage. So it looks for the voltage at
+  which an input switches.
+- It does not use LABTOOL_OP_49, and measures no voltage above 2.8 V beyond
+  "the pin reads 1": a wrong programming voltage would not be noticed.
+- When the program ends it reads the top board's words 30h and 31h and writes
+  them back, here unchanged (14696).
+
+**The relay counters go up by 2 in each run**, seen before and after: the
+VCCP relays are connected twice (steps 3 and 7). The GND relays are
+connected once (step 5), and the disconnect straight after it counts again on
+the same relay (fault 1 above), so the fault does not show. 0Ch held 2Ch
+afterwards, VCCP pin 46, the last relay connected.
+
+The 13 (VCCP) and 14 (GND) counts were added on 2027-01-01 between 08:07 and
+17:34. They fit six whole runs and
+one that stopped between steps 5 and 7. Not checked.
+
+Between 2026-12-12 23:09 and 2027-01-01 08:05 only two counters moved: GND
+pin 24 by 8 and VCCP pin 40 by 16. That is what 8 supply cycles of a chip
+give with fault 1: each GND disconnect counts on the VCCP relay, connected
+last.
 
 ## Linux walkthrough 5: the 1.1 release candidate (2026-12-13)
 

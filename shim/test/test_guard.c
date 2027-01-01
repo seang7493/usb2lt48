@@ -177,6 +177,14 @@ static void without_hardware(void)
     u48_guard_reset(&g);
     check(pass(0x1D, 0x1E, 0, 0, 0, NULL, 0, 0) && ends_after_next(), "virtual ground");
     check(!pass(0x1D, 0x20, 0, 0, 0, NULL, 0, 0), "not VHH1A");
+    /* P1 past pin 48: 1Eh would change a bit in the LT48's internal RAM */
+    u48_guard_reset(&g);
+    check(pass(0x36, 0, 0, 0, 0, "\x1E\x5E", 2, 0x5E) && pass(0x36, 0, 0, 0, 0, "\x1E\x5F", 2, 0x5F), "virtual ground, pin 48");
+    check(!pass(0x36, 0, 0, 0, 0, "\x1E\x60", 2, 0x60) && g.blocked == 0x1E && !pass(0x36, 0, 0, 0, 0, "\x1E\x61", 2, 0x61)
+          && !pass(0x36, 0, 0, 0, 0, "\x1E\xD0", 2, 0xD0) && !pass(0x36, 0, 0, 0, 0, "\x1E\xFF", 2, 0xFF), "virtual ground past pin 48");
+    check(!pass(0x36, 0, 0, 0, 0, "\x1D\x60", 2, 0x60) && !pass(0x36, 0, 0, 0, 0, "\x1D\xFF", 2, 0xFF), "ground relay past pin 48");
+    u48_guard_reset(&g);
+    check(pass(0x1D, 0x1E, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x60, 0, 0, 0, NULL, 0, 0), "past pin 48 in the next transfer");
     {   /* the supply: none unless allowed, then VCCP to one pin only */
         u8 rest[8];
         u48_guard_reset(&g);
@@ -193,6 +201,8 @@ static void without_hardware(void)
         check(!pass(0x36, 0, 0, 0, 0, "\x1C\x47", 2, 0x47) && !pass(0x36, 0, 0, 0, 0, "\x20\x4F", 2, 0x4F) && !g.powered, "VCCP to pin 36, VHH1A to 40");
         check(!pass(0x36, 0, 0, 0, 0, "\x1D\x4F", 2, 0x4F) && !pass(0x36, 0, 0, 0, 0, "\x1E\x4F", 2, 0x4F)
               && pass(0x36, 0, 0, 0, 0, "\x1E\x2F", 2, 0x2F), "no ground on the supply pin");
+        check(pass(0x36, 0, 0, 0, 0, "\x1C\x5E", 2, 0x5E) && !pass(0x36, 0, 0, 0, 0, "\x1C\x60", 2, 0x60)
+              && !pass(0x36, 0, 0, 0, 0, "\x1C\xCF", 2, 0xCF), "VCC relay past pin 48");
         check(pass(0x1D, 0x1C, 0, 0, 0, NULL, 0, 0) && pass(0x1D, 0x4F, 0, 0, 0, NULL, 0, 0) && g.powered, "VCCP to pin 40");
         check(pass(0x36, 0, 0, 0, 0, "\x49\xAA\x55", 3, 0x55) && !g.powered, "off with the safe state");
         check(pass(0x1D, 0x1C, 0, 0, 0, NULL, 0, 0) && !pass(0x1D, 0x47, 0, 0, 0, NULL, 0, 0)

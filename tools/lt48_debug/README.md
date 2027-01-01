@@ -80,6 +80,16 @@ cannot reach:
 
 `shift`, `poke` and `raw` write the hardware directly and bypass this.
 
+**Ground relay disconnects count in the EEPROM.** A fault in the LT48's
+firmware makes OP_1D add one to the EEPROM word whose address is in internal
+RAM 0Ch when it disconnects
+([errata](../../docs/notes/lt48-firmware-errata.md), no. 1). So before every
+OP_1D disconnect (`disconnect gnd`, `disconnect all`, and the break before
+make of `connect`) the tool writes 38h there with OP_53: the count then goes
+to words 38h and 39h of the bottom board, which no relay uses. Not for
+`raw 0x1D ...`. Tried on the LT48 (2027-01-01): only word 38h
+went up.
+
 ## How commands are sent
 
 The opcode goes as TT 1D (command mode), the bytes after it as TT 2C, and

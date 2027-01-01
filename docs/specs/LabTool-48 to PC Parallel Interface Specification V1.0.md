@@ -229,6 +229,10 @@ Confirmation bytes (**AA**, **55** in the command reference) are read one at a t
 
 **WARNING** It would seem to be possible to simultaniously connect multiple supply voltages to some pins with a dangerous sequence of operations, resulting in a short circuit between supply rails. There are no internal checks to prevent this and it is not clear if **hardware damage** is possible. Only ever set ONE VCC, VHH or GND for a given pin.
 
+**WARNING** **P1 is not range checked.** With a pin number above 48 (P1 from 60h up), **LABTOOL_OP_1E**, **20**, **21**, **28**, **29**, **30** and **31** change a bit somewhere in the LT48's internal RAM, which also holds the copies of the supply and relay registers and the stack (section 9.3). **LABTOOL_OP_22**, **2A** and **32** write to a peripheral register past those of VHH2 instead, which may change the virtual ground routing or the LEDs and pull-ups (section 9.4). Never send such a P1. A pin of the wrong parity for VHH1A or VHH1B is harmless.
+
+**WARNING** **Disconnecting with LABTOOL_OP_1D writes to the EEPROM.** The LT48 counts the cycles of its mechanical relays in the bottom board's EEPROM when they are connected. **LABTOOL_OP_1D** with state 0 also adds one, to the 32-bit value at whatever word address is in internal RAM 0x0C: normally the counter of the last relay connected, by **LABTOOL_OP_1C** or **LABTOOL_OP_1D**. The bootstrap does not initialize 0x0C, so after power-on, before the first connect, the address is undefined. Code run on the LT48 should leave internal RAM 0x0C unchanged.
+
 Symbols used for parameter bytes in the command definitions below.
 
 **Counts sent to the LT48 are the number of items minus one**, in one byte (**Nn**) or two (**Nl,Nm**): a count of 0 means one item, so a command with a count always has at least one item. Sending the number of items instead makes the LT48 take one byte too many, and every byte after that is interpreted out of step. Counts returned by the LT48 (**No**) are the actual number of items.
@@ -273,7 +277,7 @@ LABTOOL_OP_18|P2                - Pulse Logic Level on Pin {all pins} for 5.5 us
 LABTOOL_OP_19|P2,Tu             - Pulse Logic Level on Pin {all pins} for N us
 LABTOOL_OP_1A|P2,Tl,Tm          - Pulse Logic Level on Pin {all pins} for N/10 ms
 LABTOOL_OP_1C|P1                - Route VCCP "Relay VCC" to Pins {25,34,36,38,40,44,46}
-LABTOOL_OP_1D|P1                - Route GND "Relay GND" to Pins {15,24,34}
+LABTOOL_OP_1D|P1                - Route GND "Relay GND" to Pins {15,24,34}(buggy - disconnect adds to a leftover EEPROM address)
 LABTOOL_OP_1E|P1                - Route GND "Virtual GND" to Pin {all pins}
 LABTOOL_OP_20|P1                - Route VHH1A to Pin {2,4,6,...}
 LABTOOL_OP_21|P1                - Route VHH1B to Pin {1,3,5,...}
@@ -359,7 +363,8 @@ On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffe
 
 - On entry, the stack holds the return address into the command interpreter. The code returns with a plain RET, leaving the stack as it found it.
 - Register bank 0 must be selected on return (PSW bits RS1 = RS0 = 0).
-- The other registers do not need to be preserved: R0..R7, A, B, DPTR, the other PSW bits, and the port 2 register (SFR P2, A0h, the high address byte for MOVX @R0/@R1; not the **P2** parameter of section 8).
+- Internal RAM 0x0C (R4 of register bank 1) should be left unchanged (section 8, LABTOOL_OP_1D).
+- The other registers do not need to be preserved: R0..R7 of bank 0, A, B, DPTR, the other PSW bits, and the port 2 register (SFR P2, A0h, the high address byte for MOVX @R0/@R1; not the **P2** parameter of section 8).
 
 ### 9.2. LT48 MCU IO Port Connections
 
@@ -410,6 +415,7 @@ On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffe
 
 | Internal Address | Firmware usage   |
 | :--------------- | :-------------   |
+| 0x0C | EEPROM word address of the last connected relay's cycle counter. Not initialized by the bootstrap. Also used, without being set, when LABTOOL_OP_1D disconnects (section 8)  |
 | 0x10 | = 0x00. Bootstrap initialized  |
 | 0x11 | = 0x00. Bootstrap initialized  |
 | 0x12 | = 0x00. Bootstrap initialized  |
@@ -622,3 +628,11 @@ Corrections and measurements since 1.0 (2026-12-03):
   is pin number 52, state 0, and pulls socket pin 37 low. The claim that
   it helps recovery after lost synchronisation is removed.
 - **LABTOOL_OP_3E** counts 16-bit words, not bytes (measured 2026-12-12).
+
+## Changes since 1.1
+
+- **P1 is not range checked** (section 8): above pin 48, seven of the
+  routing and pulse commands change a bit in internal RAM, and the three for
+  VHH2 may change the virtual grounds or the LEDs.
+- **LABTOOL_OP_1D adds to an EEPROM word when it disconnects**, at the
+  address left in internal RAM 0x0C (sections 8, 9.1 and 9.3).
