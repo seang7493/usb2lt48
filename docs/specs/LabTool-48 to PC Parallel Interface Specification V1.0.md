@@ -1,5 +1,5 @@
-# The LabTool-48 to PC Parallel Interface Specification 1.1
-USB2LT48 Project. Sean Gallagher. 2026.
+# The LabTool-48 to PC Parallel Interface Specification 1.2
+USB2LT48 Project. Sean Gallagher. 2026-2027.
 
 The **LabTool-48** (LT48) is a production grade chip programmer produced by *Advanced Equipment Corporation (AEC) Taiwan*. It has been sold under various brands and model names and numbers.
 The LT48 interfaces to and is controlled by a personal computer running (long-obsolete versions of) the Microsoft Windows operating system.
@@ -241,7 +241,7 @@ Symbols used for parameter bytes in the command definitions below.
 Vn - DAC Number [0-3]->(VCCP,VHH1A,VHH1B,VHH2)
 Vv - DAC Value for Voltage Rail DAC [0-255] (50mV steps for VCCP, 100mV steps for VHH)
 Vp - DAC Value for Pullup DAC [0-F] 333mV steps (measured: about 1.06 V at 0, 0.32 V per step, about 5.25 V from D). For LABTOOL_OP_11 (Pullup Enable) only [0|F]: 0 off, F on (section 6).
-Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] Quanta??
+Vc - DAC Value for Over-Current threshold LABTOOL_OP_55:[0-a] or LABTOOL_OP_56:[0-f] (low nibble only) Quanta??
 Tl,Tm - Timer LSB,MSB [10ths of a millisecond] (unless stated otherwise)
 Tu,Tx - Timer [microseconds] (Tx is 256 microsecond extension)
 Ld - LED bitmask. 01h = Orange(D47), 02h = Red(D42), 04h = Green(D32)
@@ -316,7 +316,9 @@ LABTOOL_OP_52|AA,55,Xi,Nn,Do,Do,... - Read Internal RAM
 LABTOOL_OP_53|AA,55,Xi,Nn,Di,Di,... - Write Internal RAM
 LABTOOL_OP_54|                  - If over-current has occured, panic! - return to safe state
 LABTOOL_OP_55|Vc                - Set Current Limit DAC (buggy - overflow!)
-LABTOOL_OP_56|Vc,Di             - Set Current Limit DAC and Enable
+LABTOOL_OP_56|Vc,Di             - Set Current Limit DAC (Vc, low nibble only) and a flag (Di, bit 0 only):
+                                  sets/clears bit 24 of the VHH1B shift register (bit 0 of its copy at 0x2C).
+                                  What the bit does is T.B.D.; presumably it controls the over-current detection.
 LABTOOL_OP_57|AA,55,Do          - Read Stack Pointer
 LABTOOL_OP_58|P2,P2,Nn,Di,Di,...- Serial Right Shift Out. 1st P2 -> Data, 2nd P2 -> Clock
 LABTOOL_OP_59|P2,P2,Nn,Di,Di,...- Serial Left  Shift Out. 1st P2 -> Data, 2nd P2 -> Clock
@@ -444,7 +446,7 @@ On reset, the LT48 loads a single "RET" instruction into the "soft opcode" buffe
 | 0x29 | = VHH1A[23:16]. Last written value of UCN5833A write-only shift register  |
 | 0x2A | = VHH1A[15:08]. Last written value of UCN5833A write-only shift register  |
 | 0x2B | = VHH1A[07:00]. Last written value of UCN5833A write-only shift register  |
-| 0x2C | = VHH1B[31:24]. Last written value of UCN5833A write-only shift register. Switches relays, not VHH1; bit 0 is set by LABTOOL_OP_56  |
+| 0x2C | = VHH1B[31:24]. Last written value of UCN5833A write-only shift register. Switches relays, not VHH1; bit 0 is set or cleared by LABTOOL_OP_56 (its flag byte)  |
 | 0x2D | = VHH1B[23:16]. Last written value of UCN5833A write-only shift register  |
 | 0x2E | = VHH1B[15:08]. Last written value of UCN5833A write-only shift register  |
 | 0x2F | = VHH1B[07:00]. Last written value of UCN5833A write-only shift register  |
@@ -629,10 +631,14 @@ Corrections and measurements since 1.0 (2026-12-03):
   it helps recovery after lost synchronisation is removed.
 - **LABTOOL_OP_3E** counts 16-bit words, not bytes (measured 2026-12-12).
 
-## Changes since 1.1
+## Changes in 1.2 (2027-01-01)
 
 - **P1 is not range checked** (section 8): above pin 48, seven of the
   routing and pulse commands change a bit in internal RAM, and the three for
   VHH2 may change the virtual grounds or the LEDs.
 - **LABTOOL_OP_1D adds to an EEPROM word when it disconnects**, at the
   address left in internal RAM 0x0C (sections 8, 9.1 and 9.3).
+- **LABTOOL_OP_56 corrected** (sections 8 and 9.3): only the low nibble of
+  Vc is used, and the second byte is a flag, of which only bit 0 is used. It
+  sets or clears a bit of the VHH1B shift register. It was called an
+  enable, which is not known.

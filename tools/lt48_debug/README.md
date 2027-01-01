@@ -47,12 +47,12 @@ numbers and the pin lists swapped).
 | `dac vccp\|vhh1a\|vhh1b\|vhh2 V` | rail DAC (OP_10): a code 0..255, or volts with a V suffix (`5.00V`); VCCP 50 mV, VHH 100 mV per code |
 | `pullup V` | pull-up DAC (OP_0F): the level only, 0..15, or volts (333 mV per code) |
 | `pullen 0\|15` | pull-up enable (OP_11): on or off only; independent of `pullup` |
-| `ilimit CODE ENABLE` | over-current DAC 0..15 and its enable byte (OP_56), both raw |
+| `ilimit CODE 0\|1` | over-current DAC 0..15, and a flag that sets or clears bit 24 of the VHH1B shift register (OP_56); what the flag does is not known |
 | `connect SUPPLY PIN` | routes vccp, gnd, vgnd, vhh1a, vhh1b or vhh2 to a socket pin |
 | `disconnect SUPPLY\|all PIN` | takes one, or every, supply off a pin |
 | `shift vhh1a\|vhh1b B B B B` | writes a VHH shift register directly (OP_44, OP_45). **The first byte switches relays: keep it 0** |
 | `peek ADDR [N]` / `poke ADDR B ...` | external memory (OP_43/3A, OP_42/39): the DAC and relay registers of spec 9.4 |
-| `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh are listed as the last values written to the VHH shift registers, they follow `connect` but not `shift`; `ilimit` sets a bit in 2Ch |
+| `iram ADDR [N]` | internal RAM (OP_52); 28h..2Fh are listed as the last values written to the VHH shift registers, they follow `connect` but not `shift`; `ilimit`'s flag is bit 0 of 2Ch |
 | `eeprom top\|bottom ADDR [N]` | reads N 16-bit words of a board EEPROM (OP_3E), two bytes each in the order they come |
 | `sense` | gentle sense of the socket pins (OP_47, 12 bytes) |
 | `leds [orange] [red] [green] \| off` | LEDs (OP_40) |
@@ -104,8 +104,8 @@ out of step; `reset` brings it back.
 Measured: P1's Pin_State 1 = connect, 0 = disconnect, and Vn 0 = VCCP
 (findings, "The LT48 debugging tool"). Still to be confirmed:
 
-- `ilimit`'s enable byte and `pullen`'s value are sent raw (which of 0 and
-  15 is on is T.B.C.).
+- What `ilimit`'s flag does; presumably it controls the over-current
+  detection.
 
 ## Tried
 

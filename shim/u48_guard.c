@@ -47,7 +47,7 @@ static const struct { u8 op; unsigned short strobes; u8 then, confirm; } harmles
     { 0x4F, 3, PLAIN, 0 },      /* Delay, 0.1 ms */
     { 0x50, 3, PLAIN, 1 },      /* Soft reset: AA, 55 */
     { 0x51, 4, COUNT, 1 },      /* Firmware Version String: AA, 55, No, ... */
-    { 0x56, 3, SUPPLY, 0 },     /* Set Current Limit DAC and Enable: Vc, Di */
+    { 0x56, 3, SUPPLY, 0 },     /* Set Current Limit DAC and a flag: Vc, Di */
     { 0x54, 1, PLAIN, 0 },      /* To the safe state if over-current has occurred */
 };
 

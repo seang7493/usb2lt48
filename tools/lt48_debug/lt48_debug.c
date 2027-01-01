@@ -460,16 +460,18 @@ static int cmd_pullen(int argc, char **argv)
     return 1;
 }
 
+/* The flag: only bit 0 is used; it sets or clears bit 24 of the VHH1B shift
+   register. What that does is not known (parallel spec, section 8). */
 static int cmd_ilimit(int argc, char **argv)
 {
-    long code, enable;
+    long code, flag;
     BYTE p[2];
-    if (argc != 3 || !parse_number(argv[1], 0, 15, &code) || !parse_number(argv[2], 0, 255, &enable))
+    if (argc != 3 || !parse_number(argv[1], 0, 15, &code) || !parse_number(argv[2], 0, 1, &flag))
         return -1;
     p[0] = (BYTE)code;
-    p[1] = (BYTE)enable;
+    p[1] = (BYTE)flag;
     if (!command(OP_CURRENT_LIMIT, p, 2, NULL, 0)) return 0;
-    printf("  over-current DAC = %ld, enable byte %02lXh\n", code, enable);
+    printf("  over-current DAC = %ld, flag %ld\n", code, flag);
     return 1;
 }
 
@@ -687,7 +689,7 @@ static const Command commands[] = {
                                     "                              VCCP 50 mV, VHH 100 mV per code" },
     { "pullup",     cmd_pullup,     "pullup V                      pull-up DAC: 0..15, or volts (333 mV per code)" },
     { "pullen",     cmd_pullen,     "pullen 0|15                   pull-up on/off (the level: pullup)" },
-    { "ilimit",     cmd_ilimit,     "ilimit CODE ENABLE            over-current DAC 0..15 and its enable byte (OP_56)" },
+    { "ilimit",     cmd_ilimit,     "ilimit CODE 0|1               over-current DAC 0..15 and the flag in VHH1B (OP_56)" },
     { "connect",    cmd_connect,    "connect SUPPLY PIN            vccp gnd vgnd vhh1a vhh1b vhh2 to a socket pin;\n"
                                     "                              the other supplies on that pin go first" },
     { "disconnect", cmd_disconnect, "disconnect SUPPLY|all PIN" },

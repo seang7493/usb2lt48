@@ -2131,8 +2131,8 @@ resistors on the pins), socket empty, `lt48_debug`.
   byte switches the mechanical relays, not VHH1 (owner). Keep it 0: the FF FF FF FF
   written in earlier tests switched on every relay of that register as well
   as its VHH1 outputs, with several supplies on one pin. The highest byte of
-  VHH1B also holds the current limit's enable bit, set by OP_56 (owner:
-  speculative; seen as 2Ch = 01h).
+  VHH1B also holds the flag set by OP_56's second byte (seen as 2Ch = 01h);
+  that it enables the current limit is only presumed (owner).
 - **Drop from the rail to the pin: about 1.1 V**, constant from 8 V up:
 
   | Code (nominal) | Pin 42 | Below the rail (101.5 mV per code) |
@@ -3915,6 +3915,52 @@ about 15 s apart, the last one 39 s.
   left after the sixth short cycle, 97 were ones again after the 15 minutes;
   chance would give about 19.
 
+## LABTOOL_OP_56's flag and the over-current flip-flop (2027-01-01)
+
+The question (owner): does the flag set by LABTOOL_OP_56's second byte (bit
+24 of the VHH1B shift register) simulate an over-current? Measured with
+`lt48_debug`, ZIF socket empty, no supply routed to a pin. The flip-flop at
+E000h was armed with 01h, 00h, 06h before each try; bit 0 = tripped (the
+other bits read 1).
+
+- **The flag alone never trips it:** set and cleared at thresholds 0 and 15,
+  with LABTOOL_OP_56 and directly with LABTOOL_OP_45 (01 00 00 00), and 20
+  times in a row at threshold 0. Also not with all four rails standing at
+  code 100.
+- **Threshold 0 and a rail step do trip it.** Raising VCCP, VHH1A or VHH1B
+  from code 0 is enough, with nothing connected and the other two at 0:
+  every time, for VCCP and VHH1B from code 30 up (the limits are below). So an over-current can be simulated:
+  `ilimit 0 0`, `poke 0xE000 1`, `poke 0xE000 0`, `poke 0xE000 6`,
+  `dac vccp 100`, then `peek 0xE000 1` gives FFh. It may take some
+  milliseconds to show.
+- **Thresholds 1 to 5, and 15, never tripped** with the same step to code 100.
+- **The flag made no difference** to any of this: same thresholds, same steps.
+- **Once tripped it stays so,** whatever LABTOOL_OP_56 sets and with the rail
+  back at 0, until it is armed again.
+- **Not every step trips it, and a bigger one is not better** (owner's
+  question: VCCP has half the step size of the other rails). Threshold 0,
+  each tried 2 to 4 times with the same result (read after 50 ms; VCCP to
+  210..255 and the VHH1A cases also after about 1 s):
+
+  | Step | The other rails | Trips |
+  |---|---|---|
+  | VCCP 0 to 30..200 | 0 | yes |
+  | VCCP 0 to 210..255 | 0 | no |
+  | VCCP 0 to 60..200 | only VHH2 at 100 | yes |
+  | VCCP 0 to 60..200 | VHH1A or VHH1B at 100 | no |
+  | VCCP 0 to 100 | VHH1A at 30 | no |
+  | VCCP 0 to 30..255 | all VHH at 100 | no |
+  | VHH1A 0 to 100 | VCCP at 100 | no |
+  | VHH1A 0 to 255 | 0 | yes |
+  | VHH2 0 to 50..255 | 0 | no |
+
+  So it takes the first of VCCP, VHH1A and VHH1B to leave 0. That fits
+  something these three share, but not VHH2, and not simply the charge of the
+  rail itself. VCCP from 210 up is about where the rail stops rising
+  (10.67 V). Neither is explained.
+- Not tried: the flag with a supply routed to a pin and a real load. What the
+  flag does is still not known.
+
 ## The shim sets RAM 0Ch after a reset (2027-01-01)
 
 The work-around of erratum 1 in the session code, tried on the LT48: with
@@ -3950,7 +3996,30 @@ on pin 42.
   clear it. Bits 1 and 2 were not tried.
 - The LT48 stayed in step (version string) after every run. Whether D400h
   does something else on this unit is not known; nothing was seen.
-- Not tried: the sequence 3, 5, 0 itself, and a later firmware in this unit.
+- Not tried: a later firmware in this unit.
+- **The firmware does not use D400h as a version check** (owner): it reads
+  nothing back and does not branch on anything.
+
+**Can a side effect of it tell the hardware apart?** (owner's question). What
+this board (firmware 2.20) does, for comparison with another: a program at
+4800h wrote 3, 5, 0 to D400h and sampled what the MCU can read, before and
+right after each write (P3 three times, 1 us apart).
+
+| Read | Before | After 3, 5, 0 |
+|---|---|---|
+| P3 (P3.4 is a line from the CPLD, purpose unknown) | FFh | FFh |
+| P1 | FFh | FFh |
+| E000h (over-current) | FEh | FEh |
+| CC00h (modules) | FFh | FFh |
+| D400h itself (also DC00h) | | FFh |
+
+- **No side effect was seen on this board.** About 0.5 ms later P3 reads DBh,
+  Busy and nCommand low: the PC's next command byte. A control without the
+  writes gives the same.
+- The over-current trip (threshold 0, VCCP 0 to 100) works the same with
+  D400h left at 0, 3 or 5.
+- So the same readings on a later board would show a difference, if there is
+  one that the MCU can read. This board's are the reference.
 
 ## What the application's self-test does (2027-01-01)
 

@@ -200,7 +200,7 @@ no longer fits in 4 bits. That is why the parallel spec gives its Vc as
   reached.
 - **Measured:** no.
 - **Avoid:** keep Vc at 0Ah or below, or use LABTOOL_OP_56, which also sets
-  the enable.
+  or clears a flag in the VHH1B shift register.
 - **Source:** the owner, 2027-01-01; parallel spec, sections 8 and 9.4.
 
 ## 8. OP_54 corrupts the LEDs (version 4.10)

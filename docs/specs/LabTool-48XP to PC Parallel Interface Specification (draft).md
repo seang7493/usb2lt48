@@ -331,7 +331,7 @@ configuration and the meaning of a Default Mode byte are T.B.D.
 
 ## References
 
-- [1] LabTool-48 to PC Parallel Interface Specification 1.1, in this folder.
+- [1] LabTool-48 to PC Parallel Interface Specification 1.2, in this folder.
 - [2] LabTool-48XP: scoping note, `docs/notes/lt48xp-scoping.md`. The test
   on a real 48XP: `tools/xp_reset_test/`, results in the note's section
   "The reset sequence and the XP board".
