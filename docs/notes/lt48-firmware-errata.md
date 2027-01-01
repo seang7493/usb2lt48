@@ -108,19 +108,35 @@ intended.
 ## 4. OP_41: flawed interrupt routine
 
 LABTOOL_OP_41 starts and stops an oscillator on pins 2b, 2c and 2d, run by an
-interrupt routine. The routine does not save the processor's context
-(registers and flags), so it changes them under whatever code it interrupts.
+interrupt routine. The routine writes DPTR, A, R0 and TL1 without any
+apparent saving of what was in them (owner), so it changes DPTR, A and R0
+under whatever code it interrupts.
 The owner cannot see how it could work, and takes it for a forgotten work in
 progress.
 
 - **Effect:** while the oscillator runs, the command interpreter and any
-  other code on the LT48 may go wrong at any point.
+  other code on the LT48 may go wrong at any point. An interrupt between
+  loading DPTR and the MOVX that uses it sends the access to another address,
+  and the peripherals (DACs, relays, virtual grounds) are written that way.
+  R0 is that of the bank in use at the time.
 - **Measured:** no. It most likely ran once by accident, with the LT48 out of
   step; LABTOOL_OP_49 and then a soft reset (50h) brought the LT48 back
   ([findings](usb2lpt-findings.md), "LABTOOL_OP_39 and 3A take Count + 1
   bytes").
+- **Register banks:** the 8051 does not switch banks on an interrupt. It only
+  pushes the return address; PSW, A, B, DPTR and R0..R7 are up to the
+  routine. A replacement routine must save PSW and whatever it changes, and
+  cannot simply switch to another bank for its R0..R7:
+  - Bank 1 (08h..0Fh): its R4 is 0Ch, the relay counter's address
+    ([erratum 1](#1-op_1d-disconnecting-counts-at-a-leftover-eeprom-address)).
+  - Bank 2 (10h..17h): set to 0 by the bootstrap; whether the firmware uses
+    it is not recorded.
+  - Bank 3 (18h..1Fh): its R6 and R7 are the copies of C400h and F838h.
+
+  Pushing the registers it uses is the safe way: here PSW, A, DPL, DPH and
+  R0.
 - **Avoid:** don't use it.
-- **Source:** the owner, 2027-01-01; parallel spec, section 8.
+- **Source:** the owner, 2027-01-01; parallel spec, sections 8 and 9.3.
 
 ## 5. OP_48: changes the LEDs and the pull-up DAC
 
