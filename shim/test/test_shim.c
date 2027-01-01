@@ -349,6 +349,7 @@ typedef struct {
     int limit_violations;       /* packets or replies over the limits */
     u8 expected_seq;            /* SequenceNumbers count up (shim spec 4.3) */
     int sequence_errors;
+    int lt48_resets;            /* mode entries with LT48_RESET */
     u8 reply[1024];
     int reply_len;
 } SoftFx2;
@@ -408,6 +409,7 @@ static void fx2_packet(SoftFx2 *f, const u8 *p, int len)
             case OPT_HIGH_WORD: f->high_word = v; break;
             case OPT_CHANGE_MODE:
                 f->in_mode = v & MODE_USB2LT48;
+                if (v & MODE_LT48_RESET) { f->lt48_resets++; if (f->lt->busy) lt48_release(f->lt); }
                 f->ignore = 0xFE; f->period = 1; f->counter = 0;
                 f->expected_a = (v & MODE_RECOVERY_RESYNC) ? (op & ABORT_BIT) : 0;
                 break;
@@ -917,6 +919,46 @@ static void lost_packet_test(void)
     lt48_free(&shim_side.lt);
 }
 
+/* After an LT48 reset the session points the relay counter address in the
+   LT48's RAM (0Ch) at an unused EEPROM word: LABTOOL_OP_53 AA 55 0C 00 38,
+   the opcode as a command byte. Only after a reset, and if it fails the
+   LT48 is reset once more, without it. */
+static void counter_address_test(void)
+{
+    static const u8 expected[] = { 0x53, 0xAA, 0x55, 0x0C, 0x00, 0x38 };
+    static const u8 expected_ncommand[] = { 0, 1, 1, 1, 1, 1 };
+    static const struct { const char *what; int reset; long hang; u32 strobes; int resets; } cases[] = {
+        { "entering with an LT48 reset sets the LT48's relay counter address", 1, -1, 6, 1 },
+        { "entering without a reset sends the LT48 nothing", 0, -1, 0, 0 },
+        { "setting the address fails: one more reset, not sent again", 1, 3, 3, 2 },
+    };
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        Lt48 *lt = &shim_side.lt;
+        int rc, ok;
+        memset(&fx2, 0, sizeof fx2);
+        lt48_init(lt, 5, 0);
+        lt->hang_after = cases[i].hang;
+        fx2.lt = lt;
+        fx2.max_packet = tr.max_packet = 512;
+        tr.depth = 4;
+        transport.count = transport.head = 0;
+        u48_session_init(&session, &tr, MODE_USB2LT48 | MODE_DRIVER_POWER, 20000);
+        if (cases[i].reset) u48_session_request_reset(&session);
+        rc = u48_session_enter(&session);
+        ok = rc == RC_SUCCESS && !session.need_init && !session.reset_pending && !lt->busy
+             && lt->strobes == cases[i].strobes && fx2.lt48_resets == cases[i].resets
+             && lt->violations == 0 && fx2.sequence_errors == 0 && fx2.limit_violations == 0
+             && memcmp(lt->received, expected, lt->strobes) == 0
+             && memcmp(lt->received_command, expected_ncommand, lt->strobes) == 0;
+        runs++;
+        if (!ok) failures++;
+        printf("%s %s\n", ok ? "PASS" : "FAIL", cases[i].what);
+        if (!ok) printf("     rc %d, strobes %lu, resets %d\n", rc, (unsigned long)lt->strobes, fx2.lt48_resets);
+        lt48_free(lt);
+    }
+}
+
 /* A transfer of several packets on a fresh session in loopback, with the
    given dropout. Returns its dwResult; strobes and bytes as it left them. */
 static u32 dropout_run(int tt, u8 *bytes, u32 size, int send_fail, int arrives, int receive_fail,
@@ -1028,6 +1070,7 @@ int main(int argc, char **argv)
     if (!verbose) {
         golden_tests();
         lost_packet_test();
+        counter_address_test();
         dropout_tests();
     }
 

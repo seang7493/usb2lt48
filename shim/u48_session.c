@@ -22,6 +22,17 @@ void (*u48_log)(const char *format, ...);
 #define LT48_RESET_MAX_MS 3000      /* LT48_RESET in the firmware: at most 3
                                        attempts x (74 ms + 2 x 450 ms), 2.92 s */
 
+/* A fault in the LT48's firmware (docs/notes/lt48-firmware-errata.md, 1):
+   disconnecting a ground relay (LABTOOL_OP_1D) adds one to the EEPROM word
+   whose address is in internal RAM 0Ch. A relay connect sets that address,
+   but nothing does after power-on, so the count could go to any word. After
+   an LT48 reset the address is set to a word no relay's counter uses. */
+#define TT_OPCODE  0x1D
+#define TT_SEND_BYTES 0x2C
+#define LABTOOL_OP_53 0x53          /* write internal RAM: AA, 55, Xi, Nn, Di... */
+#define COUNTER_ADDRESS_RAM 0x0C
+#define UNUSED_COUNTER_WORD 0x38    /* and 39h: the count is 32 bits */
+
 /* An operation as sent: the core's operation, or one of the session's own
    (BusyDurationTimeout, ChangeOperatingMode), with its SequenceNumber. */
 typedef struct {
@@ -254,15 +265,45 @@ static void prepare(U48Session *s)
     }
 }
 
+/* Sets the address in the LT48's internal RAM 0Ch (above). Only right after
+   a confirmed LT48 reset: the command interpreter is then known to wait for
+   an opcode. Returns 1 if both transfers succeeded. */
+static int set_counter_address(U48Session *s)
+{
+    static const u8 parameters[] = { 0xAA, 0x55, COUNTER_ADDRESS_RAM, 1 - 1, UNUSED_COUNTER_WORD };
+    u8 buffer[sizeof parameters];
+    U48Transfer x;
+    memset(&x, 0, sizeof x);
+    x.opcode_byte = LABTOOL_OP_53;
+    if (u48_session_transfer(s, TT_OPCODE, &x) != 1) return 0;
+    memcpy(buffer, parameters, sizeof buffer);
+    memset(&x, 0, sizeof x);
+    x.buffer = buffer;
+    x.request_size = sizeof buffer;
+    return u48_session_transfer(s, TT_SEND_BYTES, &x) == 1;
+}
+
 int u48_session_enter(U48Session *s)
 {
-    int rc;
+    int rc, resetting = s->reset_pending && (s->mode & MODE_DRIVER_POWER);
     prepare(s);                     /* entering anyway: only clears the note */
     rc = enter_once(s);
     if (rc < 0) rc = enter_once(s);
     if (rc == RC_EXTENSION_CORRUPT && s->t->reload) {
         LOG(("u48: the extension is damaged; loading it again\n"));
         if (s->t->reload(s->t->ctx)) rc = enter_once(s);
+    }
+    if (rc == RC_SUCCESS && resetting && !s->reset_pending) {
+        if (set_counter_address(s)) {
+            LOG(("u48: the LT48's relay counter address (RAM 0Ch) set to the unused word %02Xh\n",
+                 UNUSED_COUNTER_WORD));
+        } else {
+            /* Perhaps cut off inside the command: reset the LT48 once more
+               and go on without it. */
+            LOG(("u48: setting the LT48's relay counter address failed; resetting the LT48 again\n"));
+            s->reset_pending = 1;
+            rc = enter_once(s);
+        }
     }
     return rc;
 }

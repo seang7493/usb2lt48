@@ -88,7 +88,8 @@ OP_1D disconnect (`disconnect gnd`, `disconnect all`, and the break before
 make of `connect`) the tool writes 38h there with OP_53: the count then goes
 to words 38h and 39h of the bottom board, which no relay uses. Not for
 `raw 0x1D ...`. Tried on the LT48 (2027-01-01): only word 38h
-went up.
+went up. To switch everything off at the end, `safe` (OP_49) is better: it
+turns off all relays and counts nothing.
 
 ## How commands are sent
 

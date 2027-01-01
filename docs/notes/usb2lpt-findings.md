@@ -3865,15 +3865,15 @@ changed, and the LT48 stayed in step.
 - **Only the low 6 bits count:** with 0Ch set to D8h, a raw 1D 2E took word
   18h from 34 to 35, and nothing else in the bottom board's EEPROM changed.
   So every value in 0Ch hits some word of it.
-- **D8h is most likely what 0Ch comes up with after hours without power.**
-  The self-tests, which leave 2Ch there, were run in the morning; the LT48
-  was then unplugged until the afternoon (owner), and D8h was the first
-  reading after that. Lost bits cannot make D8h of 2Ch. Seen once; in six
-  short power cycles (next section) it did not come up. To be repeated after
-  a night without power (0Ch was left at 38h).
-- So a ground disconnect before any relay connect, after a long time off,
-  counts at 18h on this LT48. Whether that made the 35 counts is not known:
-  no capture shows the application sending one.
+- **D8h was most likely left by a power-on.** The self-tests, which leave 2Ch
+  there, were run in the morning; the LT48 was then unplugged until the
+  afternoon (owner), and D8h was the first reading after that. Lost bits
+  cannot make D8h of 2Ch. But it is not a fixed value: after 15 minutes off
+  0Ch came up as 6Eh (next section).
+- So a ground disconnect before any relay connect, after a longer time off,
+  can count at any word. Whether that made the 35 counts on 18h is not known:
+  that takes the same low 6 bits many times, and no capture shows the
+  application sending such a disconnect.
 - **When the stray words were counted:** 18h (34) and 1Ch (5) were the same in
   every reading from the first, 2026-12-12 20:04, until the test above. All
   their counts are older than that.
@@ -3907,10 +3907,22 @@ about 15 s apart, the last one 39 s.
   longer time off (seen once). A disconnect would then count at a wrong
   counter, as 28h here, or at word 0. Word 0 of the bottom board is still
   blank, so that has not happened on this LT48.
-- **After a long time off it is different.** The reading before the first
-  cycle, on the same afternoon as the D8h (previous section) and with no
-  power cycle since, had more ones: 184 in 50h..EFh. They were lost in the
-  cycles and not regained.
+- **After 15 minutes off** (same day, 18:44; 0Ch was 38h before): 0Ch came up
+  as **6Eh**, low 6 bits 2Eh, the counter of GND pin 15. Bits were gained this
+  time (38h to 6Eh gains three), and 50h..EFh had 238 ones. The contents were
+  gone: 80h..AFh had held FEh or FFh, and only 79 of its 384 bits were still 1.
+- **The cells have a preference, but not a fixed value.** Of the 103 ones
+  left after the sixth short cycle, 97 were ones again after the 15 minutes;
+  chance would give about 19.
+
+## The shim sets RAM 0Ch after a reset (2027-01-01)
+
+The work-around of erratum 1 in the session code, tried on the LT48: with
+D8h put in 0Ch beforehand, it read 38h after a reset through nReset and
+after a first open with a reset; without a reset D8h stayed. The bottom
+board's EEPROM did not change. `test_shim_hw` passes, and so do 45 s of
+`test_shim_stress`; 0Ch was still 38h afterwards. Through the LT48 server
+only the build was checked.
 
 ## D400h is not D000h on a 2.20 unit (2027-01-01)
 

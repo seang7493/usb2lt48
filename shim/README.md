@@ -434,6 +434,11 @@ BufferPtr and ResumeData follow from the number of strobes produced.
   first session resets the LT48 (`tools/lt48_debug` uses it, so each run
   builds on what the last one set). If the reset is not
   confirmed, a message box says so and the session goes on.
+- After each of these resets the session writes 38h to the LT48's internal
+  RAM 0Ch (`set_counter_address`, `u48_session.c`; also in the LT48
+  server): a work-around for a fault in the LT48's firmware that counts
+  relay cycles at a leftover EEPROM address
+  ([errata](../docs/notes/lt48-firmware-errata.md), no. 1).
 
 ## CheckBitsActual
 

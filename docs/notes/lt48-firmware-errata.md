@@ -33,14 +33,19 @@ have the fault.
 - **After power-on:** the bootstrap sets internal RAM 10h..2Fh but never 0Ch
   (owner). Until the first relay connect it holds whatever the RAM powered
   up with, so a disconnect before that counts at an undefined address: the
-  old value with bits missing after a short time off, D8h after hours
-  without power (measured on one LT48, findings). A reset
-  does not put it right either. Only the low 6 bits count (measured), so any
+  old value with bits missing after a short time off, some other value after a
+  longer one (6Eh after 15 minutes, D8h after hours; one LT48, findings). A
+  reset does not put it right either. Only the low 6 bits count (measured), so any
   value hits some word.
 - **Measured:** yes. With 0Ch set to 38h, a disconnect took word 38h from 0
   to 1 and changed nothing else. Before that, the extra counts on 28h.
-- **Avoid:** let go of grounds with LABTOOL_OP_49 (safe state; it also
-  switches everything else off). Code run on the LT48 must leave 0Ch alone.
+- **Avoid (the simplest way, for new programs):** let go of grounds with
+  LABTOOL_OP_49 (`49 AA 55`, safe state) instead of 1Dh. It turns off all
+  relays without touching the counters (owner; no counter moved when that
+  was checked), so there is no false count at all. It also switches
+  everything else off, which fits: the ground is usually the last thing to
+  disconnect. It does not help the vendor's application, which uses 1Dh.
+  Code run on the LT48 must leave 0Ch alone.
 - **Workaround** (owner's idea; the second form tried, it works): set 0Ch before each 1Dh
   disconnect, so that the false count goes to a word nothing uses, e.g. 38h
   of the owner's LT48, which holds a stray value already. Either of:
@@ -52,6 +57,12 @@ have the fault.
   The next relay connect sets 0Ch again, so this is needed before every
   disconnect. The count itself cannot be stopped this way, only sent
   elsewhere. `lt48_debug` does it with LABTOOL_OP_53 since 2027-01-01.
+  The shim and the LT48 server write 38h there after every LT48 reset they
+  make (since 2027-01-01), for all programs: a disconnect before the first
+  relay connect then hits no other word, such as 3Eh and 3Fh, which may be a
+  serial number. After a relay connect the extra counts go to that relay's
+  counter again. If the LT48 is switched off and on while a program runs,
+  nothing sets it until the next reset.
   Version 4.10 uses 0Ch as well (owner), so the workaround should work there
   too; tried on 2.20 only.
 - **Source:** [findings](usb2lpt-findings.md), "Two faults in the LT48's
