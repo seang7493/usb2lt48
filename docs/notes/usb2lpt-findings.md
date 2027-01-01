@@ -3912,6 +3912,34 @@ about 15 s apart, the last one 39 s.
   power cycle since, had more ones: 184 in 50h..EFh. They were lost in the
   cycles and not regained.
 
+## D400h is not D000h on a 2.20 unit (2027-01-01)
+
+From firmware 3.10 on, the first thing the bootstrap does after a reset is
+write 3, 5, 0 to D400h, an address 2.20 does not use; the firmware never
+touches it again (owner). The owner's guess: it tells the CPLD that the
+bootstrap has started. The question was whether D400h acts as the serial
+clock select at D000h on an earlier unit.
+
+Test on the owner's LT48 (firmware 2.20, socket empty): a program at 4800h,
+called with LABTOOL_OP_3B, wrote one value to D000h and then one to the
+address under test, shifted 00 08 00 00 out of the serial port, strobed
+VHH1A's shift register (E800h) and read all 48 pins through the FPGA
+(pull-ups off). With its clock enabled, that puts VHH1A (code 50, about 4 V)
+on pin 42.
+
+| D000h first | Then | Pins high |
+|---|---|---|
+| 0 | D000h = 1 | 42 |
+| 1 | D000h = 0 | none |
+| 0 | D400h = 1 (twice) | none |
+| 1 | D400h = 0 (twice) | 42 |
+
+- **Writes to D400h do not reach D000h's bit 0**, neither to set nor to
+  clear it. Bits 1 and 2 were not tried.
+- The LT48 stayed in step (version string) after every run. Whether D400h
+  does something else on this unit is not known; nothing was seen.
+- Not tried: the sequence 3, 5, 0 itself, and a later firmware in this unit.
+
 ## What the application's self-test does (2027-01-01)
 
 A capture of one run (`usb2lt48_run --capture`, LabTool-48 software, ZIF
