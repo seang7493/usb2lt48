@@ -33,8 +33,9 @@ have the fault.
 - **After power-on:** the bootstrap sets internal RAM 10h..2Fh but never 0Ch
   (owner). Until the first relay connect it holds whatever the RAM powered
   up with, so a disconnect before that counts at an undefined address: the
-  old value with bits missing after a short time off, some other value after a
-  longer one (6Eh after 15 minutes, D8h after hours; one LT48, findings). A
+  old value with bits missing after a short time off, nearly the same value
+  after a longer one (6Eh after 15 minutes, 6Ah after a night; one LT48,
+  findings). A
   reset does not put it right either. Only the low 6 bits count (measured), so any
   value hits some word.
 - **Measured:** yes. With 0Ch set to 38h, a disconnect took word 38h from 0

@@ -3865,15 +3865,15 @@ changed, and the LT48 stayed in step.
 - **Only the low 6 bits count:** with 0Ch set to D8h, a raw 1D 2E took word
   18h from 34 to 35, and nothing else in the bottom board's EEPROM changed.
   So every value in 0Ch hits some word of it.
-- **D8h was most likely left by a power-on.** The self-tests, which leave 2Ch
-  there, were run in the morning; the LT48 was then unplugged until the
-  afternoon (owner), and D8h was the first reading after that. Lost bits
-  cannot make D8h of 2Ch. But it is not a fixed value: after 15 minutes off
-  0Ch came up as 6Eh (next section).
-- So a ground disconnect before any relay connect, after a longer time off,
-  can count at any word. Whether that made the 35 counts on 18h is not known:
-  that takes the same low 6 bits many times, and no capture shows the
-  application sending such a disconnect.
+- **Where D8h came from is not known.** The self-tests, which leave 2Ch there,
+  were run in the morning; the LT48 was then unplugged until the afternoon
+  (owner), and D8h was the first reading after that. But it does not look like
+  a power-on value: after 15 minutes off 0Ch came up as 6Eh and after a night
+  as 6Ah (next section), and D8h differs from 6Ah in four bits. So something
+  more likely wrote it. Left open (owner).
+- After a longer time off, a ground disconnect before any relay connect
+  counts at 2Ah or 2Eh on this LT48, the counters of VCCP pin 44 and GND pin
+  15. That does not explain the 35 counts on 18h.
 - **When the stray words were counted:** 18h (34) and 1Ch (5) were the same in
   every reading from the first, 2026-12-12 20:04, until the test above. All
   their counts are older than that.
@@ -3911,9 +3911,12 @@ about 15 s apart, the last one 39 s.
   as **6Eh**, low 6 bits 2Eh, the counter of GND pin 15. Bits were gained this
   time (38h to 6Eh gains three), and 50h..EFh had 238 ones. The contents were
   gone: 80h..AFh had held FEh or FFh, and only 79 of its 384 bits were still 1.
-- **The cells have a preference, but not a fixed value.** Of the 103 ones
-  left after the sixth short cycle, 97 were ones again after the 15 minutes;
-  chance would give about 19.
+- **After a night off** (2027-01-02, first reading, no reset): 0Ch came up as
+  **6Ah**, low 6 bits 2Ah, the counter of VCCP pin 44; 247 ones in 50h..EFh.
+- **The RAM comes up nearly the same each time.** Between the 15 minutes and
+  the night 39 of the 1280 bits in 50h..EFh differ (3 %), and one bit of 0Ch.
+  Of the 103 ones left after the sixth short cycle, 97 were ones after the 15
+  minutes too.
 
 ## LABTOOL_OP_56's flag and the over-current flip-flop (2027-01-01)
 
